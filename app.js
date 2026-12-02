@@ -17,6 +17,15 @@ let state = load();
 let session = null; // 演習セッション（メモリのみ）
 const ui = { mats: {}, notes: { mid: 'all', s: 'weak', p: 'all', sel: [] } };
 
+/* localStorage が使えない環境（プライベートブラウズ・埋め込み表示など）でも落ちないようにする。
+   その場合はメモリにだけ保持し、ページを閉じると消える。 */
+const memStore = {};
+let storageWarned = false;
+function warnVolatile(what) {
+  if (storageWarned) return;
+  storageWarned = true;
+  setTimeout(() => toast(`この環境では${what}を保存できません。ページを閉じると消えます`), 0);
+}
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
@@ -24,7 +33,10 @@ function load() {
   } catch (e) { /* ignore */ }
   return { materials: [] };
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function save() {
+  const text = JSON.stringify(state);
+  try { localStorage.setItem(KEY, text); } catch (e) { memStore[KEY] = text; warnVolatile('データ'); }
+}
 
 /* ---------- utils ---------- */
 const $app = document.getElementById('app');
@@ -43,6 +55,23 @@ const dueText = (s) => {
 };
 const find = (id) => state.materials.find((m) => m.id === id);
 const go = (h) => { location.hash = '#' + h; };
+
+/* confirm() の代わりに画面内ダイアログを使う（埋め込み表示やホーム画面アプリでは confirm が効かないことがある） */
+function ask(msg, okLabel = '削除') {
+  return new Promise((resolve) => {
+    const o = document.createElement('div');
+    o.className = 'modal';
+    o.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true"><p>${esc(msg)}</p>
+      <div class="row grow"><button class="btn" data-r="0">キャンセル</button><button class="btn danger" data-r="1">${esc(okLabel)}</button></div></div>`;
+    o.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (!b && e.target !== o) return;
+      o.remove();
+      resolve(!!b && b.dataset.r === '1');
+    });
+    document.body.appendChild(o);
+  });
+}
 
 function toast(msg) {
   const t = document.getElementById('toast');
@@ -71,17 +100,30 @@ const DB = (() => {
       t.onabort = () => rej(t.error);
     });
   };
+  // IndexedDB が使えないときはメモリに退避（ページを閉じると消える）
+  const mem = new Map();
   return {
-    put: (k, v) => tx('readwrite', (s) => s.put(v, k)),
-    get: (k) => tx('readonly', (s) => s.get(k)),
-    del: (k) => tx('readwrite', (s) => s.delete(k)),
+    async put(k, v) {
+      try { await tx('readwrite', (s) => s.put(v, k)); mem.delete(k); }
+      catch (e) { mem.set(k, v); warnVolatile('PDF'); }
+    },
+    async get(k) {
+      try { const r = await tx('readonly', (s) => s.get(k)); if (r !== undefined) return r; } catch (e) { /* fall through */ }
+      return mem.get(k);
+    },
+    async del(k) {
+      mem.delete(k);
+      try { await tx('readwrite', (s) => s.delete(k)); } catch (e) { /* ignore */ }
+    },
   };
 })();
 
 /* ---------- PDF rendering (pdf.js, vendor/ に同梱) ---------- */
 let pdfLibP;
-const pdfLib = () => pdfLibP || (pdfLibP = import('./vendor/pdfjs/pdf.min.mjs').then((l) => {
-  l.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
+// 埋め込み表示では相対パスの import() が解決できないことがあるため、絶対URLにしてから読み込む
+const vendorUrl = (f) => new URL('./vendor/pdfjs/' + f, location.href).href;
+const pdfLib = () => pdfLibP || (pdfLibP = import(vendorUrl('pdf.min.mjs')).then((l) => {
+  l.GlobalWorkerOptions.workerSrc = vendorUrl('pdf.worker.min.mjs');
   return l;
 }));
 const docCache = new Map(); // `${mid}:${k}` -> Promise<PDFDocumentProxy>
@@ -95,9 +137,9 @@ function loadDoc(mid, k) {
       const lib = await pdfLib();
       return lib.getDocument({
         data: new Uint8Array(buf.slice(0)),
-        cMapUrl: './vendor/pdfjs/cmaps/', cMapPacked: true,
-        standardFontDataUrl: './vendor/pdfjs/standard_fonts/',
-        wasmUrl: './vendor/pdfjs/wasm/', iccUrl: './vendor/pdfjs/iccs/',
+        cMapUrl: vendorUrl('cmaps/'), cMapPacked: true,
+        standardFontDataUrl: vendorUrl('standard_fonts/'),
+        wasmUrl: vendorUrl('wasm/'), iccUrl: vendorUrl('iccs/'),
       }).promise;
     })().catch((e) => { docCache.delete(key); throw e; }));
   }
@@ -113,7 +155,7 @@ async function attachPdf(m, k, file) {
   docCache.delete(key);
   m.pdf = { ...(m.pdf || {}), [k]: { name: file.name, pages: doc.numPages } };
   save();
-  navigator.storage?.persist?.();
+  try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch (e) { /* 非対応環境は無視 */ }
 }
 
 async function removePdf(m, k) {
@@ -702,7 +744,11 @@ function settingsView() {
       <div class="panel-title" style="font-size:15px">バックアップ</div>
       <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。添付したPDFはJSONに含まれないため、移行後は教材の設定から添付し直してください（ページ登録は残ります）。</p>
       <div class="row"><button class="btn primary" data-act="export">書き出す</button>
-        <label class="btn" style="margin:0;color:var(--text);font-size:14px">読み込む<input type="file" accept="application/json" id="import" hidden></label></div>
+        <label class="btn" style="margin:0;color:var(--text);font-size:14px">読み込む<input type="file" accept="application/json" id="import" hidden></label>
+        <button class="btn" data-act="export-copy">コピー</button></div>
+      <details style="margin-top:12px"><summary class="mute small" style="cursor:pointer">貼り付けて読み込む</summary>
+        <textarea id="import-text" style="margin-top:8px" placeholder="コピーしたバックアップを貼り付け"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn sm" data-act="import-text">読み込む</button></div></details>
     </section>
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>`;
   render({ title: '設定', tab: 'settings', body });
@@ -789,7 +835,7 @@ const acts = {
   },
   async 'pdf-del'(el) {
     const m = find(el.dataset.m);
-    if (!confirm(`${PDF_KINDS[el.dataset.k]}を削除しますか？`)) return;
+    if (!(await ask(`${PDF_KINDS[el.dataset.k]}を削除しますか？`))) return;
     await removePdf(m, el.dataset.k); route();
   },
   filter(el) { const u = mui(find(el.dataset.m)); u.filter = u.filter === el.dataset.s ? null : el.dataset.s; route(); },
@@ -808,20 +854,20 @@ const acts = {
     panel.querySelectorAll('[data-i]').forEach((f) => { it[f.dataset.i] = f.value; });
     save(); toast('保存しました'); route();
   },
-  'del-item'(el) {
-    if (!confirm('この項目を削除しますか？')) return;
+  async 'del-item'(el) {
+    if (!(await ask('この項目を削除しますか？'))) return;
     const m = find(el.dataset.m);
     m.chapters.forEach((c) => { c.items = c.items.filter((i) => i.id !== el.dataset.id); });
     mui(m).item = null; save(); route();
   },
-  'del-chapter'(el) {
-    if (!confirm('この章と中の項目をすべて削除しますか？')) return;
+  async 'del-chapter'(el) {
+    if (!(await ask('この章と中の項目をすべて削除しますか？'))) return;
     const m = find(el.dataset.m);
     m.chapters = m.chapters.filter((c) => c.id !== el.dataset.c); save(); route();
   },
-  'del-material'(el) {
+  async 'del-material'(el) {
     const m = find(el.dataset.m);
-    if (!confirm(`「${m.name}」と記録をすべて削除しますか？`)) return;
+    if (!(await ask(`「${m.name}」と記録をすべて削除しますか？`))) return;
     ['q', 'a'].forEach((k) => removePdf(m, k).catch(() => {}));
     state.materials = state.materials.filter((x) => x.id !== m.id); save(); go('/');
   },
@@ -862,11 +908,25 @@ const acts = {
     a.download = `jidouka-study-backup-${today().replace(/-/g, '')}.json`;
     a.click(); URL.revokeObjectURL(a.href);
   },
-  'reset-all'() {
-    if (!confirm('すべてのデータを削除します。元に戻せません。')) return;
+  async 'export-copy'() {
+    try { await navigator.clipboard.writeText(JSON.stringify(state)); toast('バックアップをコピーしました'); }
+    catch (e) { toast('コピーできませんでした。「書き出す」を使ってください'); }
+  },
+  'import-text'() { applyImport(document.getElementById('import-text').value); },
+  async 'reset-all'() {
+    if (!(await ask('すべてのデータを削除します。元に戻せません。'))) return;
     state = { materials: [] }; save(); go('/'); route();
   },
 };
+
+/* バックアップJSONの読み込み（ファイル・貼り付け共通） */
+async function applyImport(text) {
+  let s;
+  try { s = JSON.parse(text); } catch (e) { s = null; }
+  if (!s || !Array.isArray(s.materials)) return toast('読み込めませんでした');
+  if (!(await ask('今のデータを置き換えます。よろしいですか？', '置き換える'))) return;
+  state = s; save(); toast('読み込みました'); route();
+}
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -879,12 +939,7 @@ document.addEventListener('change', (e) => {
   if (el.dataset.act === 'nsel') return acts.nsel(el);
   if (el.id === 'import') {
     const file = el.files[0]; if (!file) return;
-    file.text().then((t) => {
-      const s = JSON.parse(t);
-      if (!s || !Array.isArray(s.materials)) throw new Error('bad');
-      if (!confirm('今のデータを置き換えます。よろしいですか？')) return;
-      state = s; save(); toast('読み込みました'); route();
-    }).catch(() => toast('読み込めませんでした'));
+    file.text().then(applyImport).catch(() => toast('読み込めませんでした'));
     return;
   }
   // 入力欄は変更時に静かに保存（再描画しない）
