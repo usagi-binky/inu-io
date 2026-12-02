@@ -2,13 +2,15 @@
 
 /* ============================================================
    自動化スタディ
-   参考書・過去問を「教材 → 問題番号 → 判定」で管理する学習アプリ。
-   問題文は持たない。番号・判定・メモ・範囲だけを端末内(localStorage)に保存する。
+   参考書で学び(インプット)、PDF・プリントで確認する(アウトプット)学習アプリ。
+   教材 → 問題番号 → 判定 を管理する。番号・判定・メモ・範囲は localStorage、
+   PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
-const KINDS = ['参考書', '過去問', '問題集', '自作プリント'];
+const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
+const PDF_KINDS = { q: '問題PDF', a: '解答PDF' };
 
 /* ---------- state ---------- */
 let state = load();
@@ -50,9 +52,144 @@ function toast(msg) {
   toast._t = setTimeout(() => t.classList.remove('show'), 1800);
 }
 
+/* ---------- PDF storage (IndexedDB) ---------- */
+const DB = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open('jidouka-study-pdf', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pdf');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('pdf', mode);
+      const rq = fn(t.objectStore('pdf'));
+      t.oncomplete = () => res(rq.result);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    put: (k, v) => tx('readwrite', (s) => s.put(v, k)),
+    get: (k) => tx('readonly', (s) => s.get(k)),
+    del: (k) => tx('readwrite', (s) => s.delete(k)),
+  };
+})();
+
+/* ---------- PDF rendering (pdf.js, vendor/ に同梱) ---------- */
+let pdfLibP;
+const pdfLib = () => pdfLibP || (pdfLibP = import('./vendor/pdfjs/pdf.min.mjs').then((l) => {
+  l.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
+  return l;
+}));
+const docCache = new Map(); // `${mid}:${k}` -> Promise<PDFDocumentProxy>
+
+function loadDoc(mid, k) {
+  const key = `${mid}:${k}`;
+  if (!docCache.has(key)) {
+    docCache.set(key, (async () => {
+      const buf = await DB.get(key);
+      if (!buf) throw new Error('missing');
+      const lib = await pdfLib();
+      return lib.getDocument({
+        data: new Uint8Array(buf.slice(0)),
+        cMapUrl: './vendor/pdfjs/cmaps/', cMapPacked: true,
+        standardFontDataUrl: './vendor/pdfjs/standard_fonts/',
+        wasmUrl: './vendor/pdfjs/wasm/', iccUrl: './vendor/pdfjs/iccs/',
+      }).promise;
+    })().catch((e) => { docCache.delete(key); throw e; }));
+  }
+  return docCache.get(key);
+}
+
+async function attachPdf(m, k, file) {
+  const buf = await file.arrayBuffer();
+  const key = `${m.id}:${k}`;
+  const lib = await pdfLib();
+  const doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; // 壊れたPDFはここで弾く
+  await DB.put(key, buf);
+  docCache.delete(key);
+  m.pdf = { ...(m.pdf || {}), [k]: { name: file.name, pages: doc.numPages } };
+  save();
+  navigator.storage?.persist?.();
+}
+
+async function removePdf(m, k) {
+  const key = `${m.id}:${k}`;
+  await DB.del(key);
+  docCache.delete(key);
+  if (m.pdf) delete m.pdf[k];
+  save();
+}
+
+/* PDFビューア。1ページずつcanvasに描画し、ページ送りだけを提供する。 */
+const viewers = {}; // 'q' | 'a' -> { mid, doc, page, token }
+async function mountViewer(k, el, m, startPage) {
+  const wrap = el.querySelector('.pdfv-wrap');
+  try {
+    const doc = await loadDoc(m.id, k);
+    const v = (viewers[k] = { mid: m.id, doc, page: Math.min(Math.max(1, startPage || 1), doc.numPages), token: 0, el });
+    await drawViewer(k);
+  } catch (e) {
+    wrap.innerHTML = `<div class="warn" style="margin:12px">${location.protocol === 'file:'
+      ? 'PDFの表示にはサーバー経由（http/https）で開く必要があります。'
+      : 'PDFを読み込めませんでした。設定画面から添付し直してください。'}</div>`;
+  }
+}
+
+async function drawViewer(k) {
+  const v = viewers[k];
+  if (!v || !v.el.isConnected) return;
+  const token = ++v.token;
+  const page = await v.doc.getPage(v.page);
+  if (token !== v.token) return;
+  const base = page.getViewport({ scale: 1 });
+  const wrap = v.el.querySelector('.pdfv-wrap');
+  const cssW = Math.max(200, wrap.clientWidth || 340);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const vp = page.getViewport({ scale: (cssW / base.width) * dpr });
+  const canvas = v.el.querySelector('canvas');
+  canvas.width = Math.floor(vp.width);
+  canvas.height = Math.floor(vp.height);
+  canvas.style.width = '100%';
+  if (v.task) { try { v.task.cancel(); } catch (e) { /* ignore */ } }
+  v.task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+  try { await v.task.promise; } catch (e) { return; }
+  if (token !== v.token) return;
+  v.el.querySelector('.pg').textContent = `${v.page} / ${v.doc.numPages}`;
+  if (session) session.lastPage[`${v.mid}:${k}`] = v.page;
+  updateRegButton(k);
+}
+
+function updateRegButton(k) {
+  const v = viewers[k];
+  if (!v || !session) return;
+  const btn = v.el.querySelector('[data-act="pv-reg"]');
+  if (!btn) return;
+  const { mid, n } = session.queue[session.i];
+  const q = getQ(find(mid), n);
+  const reg = k === 'q' ? q.page : q.apage;
+  const word = k === 'q' ? '問題' : '解答';
+  btn.textContent = reg === v.page ? `✓ ${word}ページ登録済み` : `このページを${word}ページに登録`;
+  btn.disabled = reg === v.page;
+}
+
+function viewerHtml(k, label) {
+  return `<section class="card pdfv" data-v="${k}">
+    <div class="pdfv-bar"><span class="mute small">${label}</span>
+      <div class="row"><button class="icon-btn sm" data-act="pv-prev" data-k="${k}" aria-label="前のページ">‹</button>
+      <span class="pg small">–</span>
+      <button class="icon-btn sm" data-act="pv-next" data-k="${k}" aria-label="次のページ">›</button></div></div>
+    <div class="pdfv-wrap"><canvas></canvas></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="pv-reg" data-k="${k}">このページを登録</button></div>
+  </section>`;
+}
+
 /* ---------- domain ---------- */
 const allNums = (m) => Array.from({ length: m.count }, (_, i) => i + 1);
-const blankQ = () => ({ status: 'new', streak: 0, due: null, last: null, n: 0, memo: '', title: '', loc: '' });
+const blankQ = () => ({ status: 'new', streak: 0, due: null, last: null, n: 0, memo: '', title: '', loc: '', page: null, apage: null });
 const getQ = (m, n) => ({ ...blankQ(), ...(m.questions[n] || {}) });
 function setQ(m, n, patch) { m.questions[n] = { ...getQ(m, n), ...patch }; save(); }
 
@@ -118,7 +255,41 @@ function dueList(mids) {
 }
 
 const itemsOf = (m) => (m.chapters || []).flatMap((c) => c.items);
-const itemsFor = (m, n) => itemsOf(m).filter((i) => parseRange(i.range, m.count).includes(n));
+
+/* 項目が指す問題: 自分の教材の範囲 + 他の教材(演習PDFなど)から紐づけた範囲 */
+function itemTargets(m, it) {
+  const out = [{ m, nums: parseRange(it.range, m.count) }];
+  for (const l of it.links || []) {
+    const lm = find(l.mid);
+    if (lm) out.push({ m: lm, nums: parseRange(l.range, lm.count) });
+  }
+  return out.filter((t) => t.nums.length);
+}
+function itemCounts(m, it) {
+  const c = { new: 0, weak: 0, ok: 0, auto: 0 };
+  let total = 0;
+  for (const t of itemTargets(m, it)) {
+    const k = counts(t.m, t.nums);
+    for (const s in c) c[s] += k[s];
+    total += t.nums.length;
+  }
+  return { c, total };
+}
+/* ある問題に関連する項目（どの参考書のどこを見直すか） */
+function relatedItems(mid, n) {
+  const out = [];
+  for (const book of state.materials) {
+    for (const it of itemsOf(book)) {
+      const own = book.id === mid && parseRange(it.range, book.count).includes(n);
+      const linked = (it.links || []).some((l) => {
+        const lm = find(l.mid);
+        return l.mid === mid && lm && parseRange(l.range, lm.count).includes(n);
+      });
+      if (own || linked) out.push({ book, it });
+    }
+  }
+  return out;
+}
 
 function parseToc(text) {
   const chapters = [];
@@ -130,7 +301,7 @@ function parseToc(text) {
     if (!isItem) { cur = { id: uid(), name: line, items: [] }; chapters.push(cur); continue; }
     if (!cur) { cur = { id: uid(), name: '未分類', items: [] }; chapters.push(cur); }
     const mm = line.match(/^(.*?)[\s　]+([\d０-９,、，\-〜~\s]+)$/);
-    cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '' });
+    cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '', links: [] });
   }
   return chapters;
 }
@@ -174,7 +345,7 @@ function home() {
   if (!state.materials.length) {
     body = `<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
-      <p>参考書・過去問・問題集を「名前＋問題数」だけで登録できます。問題文は入れません。紙やKindleで解いて、アプリでは判定と復習の管理だけを行います。</p>
+      <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
       <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
   } else {
@@ -188,14 +359,27 @@ function home() {
   render({ title: '自動化スタディ', tab: 'home', body });
 }
 
+/* 問題数0の教材（参考書など）は、章・項目とノートの状況をサマリーにする */
+function mapSummary(m) {
+  const items = itemsOf(m);
+  const withNote = items.filter((i) => (i.note || '').trim()).length;
+  return { total: items.length, withNote };
+}
+const pdfBadges = (m) => ['q', 'a'].filter((k) => m.pdf && m.pdf[k]).map((k) => `<span class="badge s-new">${PDF_KINDS[k]}</span>`).join('');
+
 function materialCard(m) {
   const c = counts(m, allNums(m));
   const dueN = dueList([m.id]).length;
+  const ms = mapSummary(m);
+  const sub = m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${ms.total}項目`;
+  const stat = m.count
+    ? `${bar(c, m.count)}${legend(c)}`
+    : `<div class="mute small">ノートあり ${ms.withNote} ・ 空白 ${ms.total - ms.withNote}</div>`;
   return `<a class="card mat" href="#/m/${m.id}">
     <div class="mat-head">
-      <div><div class="mat-name">${esc(m.name)}</div><div class="mute small">${esc(m.kind)} ・ ${m.count}問</div></div>
+      <div><div class="mat-name">${esc(m.name)}</div><div class="mute small">${sub}</div></div>
       ${dueN ? `<span class="pill">復習 ${dueN}</span>` : ''}
-    </div>${bar(c, m.count)}${legend(c)}</a>`;
+    </div>${stat}${m.pdf && (m.pdf.q || m.pdf.a) ? `<div class="chips" style="margin-top:8px">${pdfBadges(m)}</div>` : ''}</a>`;
 }
 
 function mui(m) { return (ui.mats[m.id] = ui.mats[m.id] || { filter: null, sel: null, item: null }); }
@@ -206,13 +390,13 @@ function detail(m, tab) {
   const c = counts(m, nums);
   const dueN = dueList([m.id]).length;
   const body = `
-    <section class="card">${bar(c, m.count)}${legend(c)}</section>
-    <nav class="tabs"><a href="#/m/${m.id}" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>
-    <div class="row grow">
+    ${m.count ? `<section class="card">${bar(c, m.count)}${legend(c)}</section>` : ''}
+    <nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>
+    ${m.count ? `<div class="row grow">
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
-    </div>
+    </div>` : ''}
     ${tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}`;
   render({
     title: m.name, back: '/', body,
@@ -221,6 +405,11 @@ function detail(m, tab) {
 }
 
 function questionsView(m, u, c) {
+  if (!m.count) {
+    return `<section class="card empty"><h2>問題数が0です</h2>
+      <p>この教材には問題がありません（参考書として使う場合は範囲マップを使ってください）。演習PDFを使う場合は、教材の設定で問題数を入れてください。</p>
+      <a class="btn" href="#/m/${m.id}/edit">教材の設定</a></section>`;
+  }
   const t = today();
   const chip = (s, label, n) => `<button class="chip ${u.filter === s ? 'on' : ''}" data-act="filter" data-m="${m.id}" data-s="${s}"><i class="dot ${s}"></i>${label} ${n}</button>`;
   const cells = allNums(m).map((n) => {
@@ -240,13 +429,16 @@ function questionsView(m, u, c) {
 
 function questionPanel(m, n) {
   const q = getQ(m, n);
-  const its = itemsFor(m, n);
+  const hasPdf = m.pdf && (m.pdf.q || m.pdf.a);
   return `<section class="card">
     <div class="mute small">選択中</div>
     <div class="panel-title">問${n} ${q.title ? esc(q.title) : ''}</div>
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
-    ${its.length ? `<div class="chips" style="margin:6px 0">${its.map((i) => `<span class="badge s-new">${esc(i.name)}</span>`).join('')}</div>` : ''}
+    ${relatedChips(m.id, n)}
     <label>一言タイトル（任意）</label><input class="inp" data-q="title" data-m="${m.id}" data-n="${n}" value="${esc(q.title)}" placeholder="例: 抵当権の物上代位">
+    ${hasPdf ? `<div class="field-row">
+      ${m.pdf.q ? `<div><label>問題PDFのページ</label><input class="inp" type="number" min="1" data-q="page" data-m="${m.id}" data-n="${n}" value="${q.page ?? ''}"></div>` : ''}
+      ${m.pdf.a ? `<div><label>解答PDFのページ</label><input class="inp" type="number" min="1" data-q="apage" data-m="${m.id}" data-n="${n}" value="${q.apage ?? ''}"></div>` : ''}</div>` : ''}
     <label>位置・ページ（任意）</label><input class="inp" data-q="loc" data-m="${m.id}" data-n="${n}" value="${esc(q.loc)}" placeholder="例: p.12 / Kindle位置No.1842">
     <label>分からなかった場所・メモ</label><textarea data-q="memo" data-m="${m.id}" data-n="${n}">${esc(q.memo)}</textarea>
     <div class="seg">
@@ -257,6 +449,14 @@ function questionPanel(m, n) {
     </div>
     <div class="row" style="margin-top:12px"><button class="btn primary" data-act="practice-one" data-m="${m.id}" data-n="${n}">この問題を演習</button></div>
   </section>`;
+}
+
+/* 関連する参考書の項目へのリンク（見直し用） */
+function relatedChips(mid, n) {
+  const rel = relatedItems(mid, n);
+  if (!rel.length) return '';
+  return `<div class="chips" style="margin:6px 0">${rel.map(({ book, it }) =>
+    `<button class="chip" data-act="open-item" data-m="${book.id}" data-id="${it.id}">📖 ${esc(book.name)} › ${esc(it.name)}</button>`).join('')}</div>`;
 }
 
 function mapView(m, u) {
@@ -271,20 +471,19 @@ function mapView(m, u) {
         <div class="panel-title">ノートあり${withNote}・空白${total - withNote}</div>
         <div class="progress"><i style="width:${(withNote / total) * 100}%"></i></div></section>`
     : `<section class="card empty"><h2>範囲マップはまだ空です</h2>
-        <p>章と項目を作って、問題番号の範囲を紐づけると、項目ごとの理解度が見えます。単元別の管理は任意なので、使わなくても大丈夫です。</p></section>`;
+        <p>章と項目を作ると、項目ごとにノートを書けます。演習PDFなどの問題を紐づけると、項目ごとの理解度が見えて、演習中に該当項目へすぐ戻れます。</p></section>`;
 
   const tree = chs.map((ch) => `
     <div class="chapter">
       <div class="chapter-head"><span>${esc(ch.name)}</span><button data-act="del-chapter" data-m="${m.id}" data-c="${ch.id}">章を削除</button></div>
       ${ch.items.map((it) => {
-        const nums = parseRange(it.range, m.count);
-        const ic = counts(m, nums);
+        const { c: ic, total } = itemCounts(m, it);
         const hasNote = (it.note || '').trim();
-        const pct = nums.length ? Math.round((ic.auto / nums.length) * 100) : null;
+        const pct = total ? Math.round((ic.auto / total) * 100) : null;
         return `<button class="node ${hasNote ? '' : 'empty'} ${sel && sel.id === it.id ? 'sel' : ''}" data-act="pick-item" data-m="${m.id}" data-id="${it.id}">
           <span class="circle ${hasNote ? 'on' : ''}"></span><span class="nm">${esc(it.name)}</span>
           <span class="sub">${hasNote ? 'ノート✓' : 'ノートなし'}</span>
-          <span class="sub">${nums.length ? `問題${nums.length}` : '問題なし'}</span>
+          <span class="sub">${total ? `問題${total}` : '問題なし'}</span>
           <span class="sub">${pct === null ? '' : `自動化${pct}%`}</span></button>`;
       }).join('')}
     </div>`).join('');
@@ -301,7 +500,7 @@ function mapView(m, u) {
         <label>章</label><input class="inp" name="chapter" list="chs-${m.id}" placeholder="例: 権利関係" required>
         <datalist id="chs-${m.id}">${chapterOptions}</datalist>
         <label>項目名</label><input class="inp" name="name" placeholder="例: 抵当権" required>
-        <label>問題番号の範囲（任意）</label><input class="inp" name="range" placeholder="例: 1-12, 15">
+        ${m.count ? '<label>問題番号の範囲（任意）</label><input class="inp" name="range" placeholder="例: 1-12, 15">' : ''}
         <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加</button></div>
       </form>
     </section>
@@ -315,23 +514,44 @@ function mapView(m, u) {
 }
 
 function itemPanel(m, it) {
-  const nums = parseRange(it.range, m.count);
-  const c = counts(m, nums);
+  const { c, total } = itemCounts(m, it);
   const hasNote = (it.note || '').trim();
+  const others = state.materials.filter((x) => x.id !== m.id && x.count > 0);
+  const links = (it.links || []).map((l, idx) => {
+    const lm = find(l.mid);
+    return lm ? `<span class="chip on" style="cursor:default">${esc(lm.name)} 問${esc(l.range)}
+      <button class="x" data-act="del-link" data-m="${m.id}" data-id="${it.id}" data-idx="${idx}" aria-label="紐づけを外す">×</button></span>` : '';
+  }).join('');
   return `<section class="card" data-itempanel="${it.id}">
     <div class="mute small">選択中</div>
     <label>項目名</label><input class="inp" data-i="name" data-m="${m.id}" data-id="${it.id}" value="${esc(it.name)}">
-    <label>問題番号の範囲（紐づく問題 ${nums.length}問）</label>
-    <input class="inp" data-i="range" data-m="${m.id}" data-id="${it.id}" value="${esc(it.range)}" placeholder="例: 1-12, 15">
+    ${m.count ? `<label>この教材の問題番号の範囲（任意）</label>
+    <input class="inp" data-i="range" data-m="${m.id}" data-id="${it.id}" value="${esc(it.range)}" placeholder="例: 1-12, 15">` : ''}
     <div class="stat3"><div class="weak"><b>${c.weak}</b><span>未理解</span></div><div class="ok"><b>${c.ok}</b><span>理解</span></div><div class="auto"><b>${c.auto}</b><span>自動化</span></div></div>
+    <label>演習の問題を紐づける（紐づく問題 ${total}問）</label>
+    ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
+    ${others.length ? `<div class="field-row">
+      <select id="link-mid">${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>
+      <input class="inp" id="link-range" placeholder="例: 1-12, 15"></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" data-act="add-link" data-m="${m.id}" data-id="${it.id}">紐づけを追加</button></div>`
+      : '<div class="mute small">問題数のある教材（演習PDFなど）を登録すると、ここから紐づけられます。</div>'}
     ${hasNote ? '' : '<div class="warn">ノートなし。要点を書いておくと見直しに使えます。</div>'}
     <label>ノート（要点メモ）</label>
     <textarea data-i="note" data-m="${m.id}" data-id="${it.id}" style="min-height:110px">${esc(it.note)}</textarea>
     <div class="row" style="margin-top:12px">
       <button class="btn primary" data-act="save-item" data-m="${m.id}" data-id="${it.id}">保存</button>
-      <button class="btn" data-act="practice-item" data-m="${m.id}" data-id="${it.id}" ${nums.length ? '' : 'disabled'}>この範囲を演習</button>
+      <button class="btn" data-act="practice-item" data-m="${m.id}" data-id="${it.id}" ${total ? '' : 'disabled'}>この範囲を演習</button>
       <button class="btn danger" data-act="del-item" data-m="${m.id}" data-id="${it.id}">削除</button>
     </div></section>`;
+}
+
+function pdfField(m, k) {
+  const info = m?.pdf?.[k];
+  return `<label>${PDF_KINDS[k]}（任意）</label>
+    ${info ? `<div class="row" style="margin-bottom:6px"><span class="badge s-new">${esc(info.name)} ・ ${info.pages}ページ</span>
+      <button class="btn sm danger" type="button" data-act="pdf-del" data-m="${m.id}" data-k="${k}">削除</button></div>` : ''}
+    <input class="inp" type="file" name="pdf_${k}" accept="application/pdf">
+    ${info ? '<div class="mute small">別のファイルを選ぶと置き換わります。</div>' : ''}`;
 }
 
 function materialForm(m) {
@@ -340,10 +560,19 @@ function materialForm(m) {
     <label>教材名</label><input class="inp" name="name" value="${esc(m?.name || '')}" placeholder="例: 宅建 過去問2023" required>
     <div class="field-row"><div><label>種類</label>
       <select name="kind">${KINDS.map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-      <div><label>問題数</label><input class="inp" name="count" type="number" min="1" max="3000" value="${m?.count || 50}" required></div></div>
-    <p class="mute small">問題数は後から増やせます（減らしても記録は残ります）。</p>
+      <div><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" required></div></div>
+    <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
+    ${pdfField(m, 'q')}${pdfField(m, 'a')}
+    <p class="mute small">PDFはこの端末のブラウザ内にだけ保存され、外部には送信されません。バックアップのJSONには含まれません。</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${isNew ? '追加する' : '保存'}</button></div>
   </form></section>
+  ${m && m.pdf && m.pdf.q ? `<section class="card"><form data-form="autopage" data-m="${m.id}">
+    <div class="panel-title" style="font-size:15px">問題ページをまとめて割り当て</div>
+    <p class="mute small" style="margin:4px 0 0">「1ページに何問」と開始ページから、各問題のページを自動で決めます。ずれた問題は演習中に登録し直せます。</p>
+    <div class="field-row"><div><label>開始ページ</label><input class="inp" name="start" type="number" min="1" value="1"></div>
+      <div><label>1ページあたりの問題数</label><input class="inp" name="per" type="number" min="1" value="1"></div></div>
+    <div class="row" style="margin-top:12px"><button class="btn" type="submit">割り当てる</button></div>
+  </form></section>` : ''}
   ${m ? `<button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
 }
@@ -351,7 +580,7 @@ function materialForm(m) {
 /* ---------- practice ---------- */
 function startPractice(queue, back) {
   if (!queue.length) return toast('対象の問題がありません');
-  session = { queue, i: 0, sel: null, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back };
+  session = { queue, i: 0, sel: null, showAns: false, lastPage: {}, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back };
   go('/practice');
 }
 
@@ -362,22 +591,32 @@ function practice() {
   const m = find(mid);
   if (!m) { session = null; return go('/'); }
   const q = getQ(m, n);
+  const hasQ = !!(m.pdf && m.pdf.q);
+  const hasA = !!(m.pdf && m.pdf.a);
   session.sel = null;
-  const label = (s, sub) => {
+  const label = (s) => {
     const r = schedule(q, s);
     const when = r.days === 1 ? '明日' : `${r.days}日後`;
-    return `<button data-act="judge-pick" data-s="${s}" class="${s}">${STATUS[s]}<small>${sub || when}${r.status !== s ? '（自動化へ）' : ''}</small></button>`;
+    return `<button data-act="judge-pick" data-s="${s}" class="${s}">${STATUS[s]}<small>${when}${r.status !== s ? '（自動化へ）' : ''}</small></button>`;
   };
+  const prev = q.status !== 'new' ? `<span class="badge s-${q.status}">前回: ${STATUS[q.status]}</span>` : '<span class="badge s-new">初回</span>';
   const pct = (session.i / session.queue.length) * 100;
+  const head = hasQ
+    ? `<section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between">
+        <div><div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
+        <div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>${prev}</div></section>
+      ${viewerHtml('q', '問題PDF')}`
+    : `<section class="card q-card">
+        <div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
+        <div class="q-num">問${n}</div>
+        <div>${q.title ? esc(q.title) : '&nbsp;'}</div>
+        <div class="row center" style="margin-top:8px">${prev}</div></section>
+      <div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>`;
   const body = `
     <div class="progress"><i style="width:${pct}%"></i></div>
-    <section class="card q-card">
-      <div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
-      <div class="q-num">問${n}</div>
-      <div>${q.title ? esc(q.title) : '&nbsp;'}</div>
-      <div class="row center" style="margin-top:8px">${q.status !== 'new' ? `<span class="badge s-${q.status}">前回: ${STATUS[q.status]}</span>` : '<span class="badge s-new">初回</span>'}</div>
-    </section>
-    <div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>
+    ${head}
+    ${relatedChips(mid, n)}
+    ${hasA ? `<button class="btn block" id="ans-btn" data-act="toggle-ans">${session.showAns ? '解答を閉じる' : '答え合わせ（解答PDF）'}</button><div id="ans-slot"></div>` : ''}
     <div class="judge" id="judge">${label('weak')}${label('ok')}${label('auto')}</div>
     <section class="card"><label style="margin-top:0">分からなかった場所・メモ</label>
       <textarea id="memo" placeholder="つまずいた理由を一言">${esc(q.memo)}</textarea></section>
@@ -386,6 +625,14 @@ function practice() {
     title: `演習 ${session.i + 1}/${session.queue.length}`, body,
     actions: '<button class="icon-btn" data-act="exit-practice" aria-label="終了">×</button>',
   });
+  if (hasQ) mountViewer('q', $app.querySelector('[data-v="q"]'), m, q.page || session.lastPage[`${mid}:q`]);
+  if (hasA && session.showAns) showAnswer(m, q);
+}
+
+function showAnswer(m, q) {
+  const slot = document.getElementById('ans-slot');
+  slot.innerHTML = viewerHtml('a', '解答PDF');
+  mountViewer('a', slot.firstElementChild, m, q.apage || session.lastPage[`${m.id}:a`]);
 }
 
 function practiceDone() {
@@ -453,7 +700,7 @@ function settingsView() {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
-      <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。</p>
+      <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。添付したPDFはJSONに含まれないため、移行後は教材の設定から添付し直してください（ページ登録は残ります）。</p>
       <div class="row"><button class="btn primary" data-act="export">書き出す</button>
         <label class="btn" style="margin:0;color:var(--text);font-size:14px">読み込む<input type="file" accept="application/json" id="import" hidden></label></div>
     </section>
@@ -471,7 +718,8 @@ function route() {
     const m = find(p[1]);
     if (!m) return go('/');
     if (p[2] === 'edit') return materialForm(m);
-    return detail(m, p[2] === 'map' ? 'map' : 'q');
+    // 参考書(問題数0)は範囲マップから開く
+    return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
   }
   if (p[0] === 'practice') return practice();
   if (p[0] === 'notes') return notesView();
@@ -483,11 +731,15 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
 /* ---------- events ---------- */
 const acts = {
   sample() {
-    const m = {
-      id: uid(), name: '宅建 過去問（サンプル）', kind: '過去問', count: 50, questions: {},
-      chapters: parseToc('権利関係\n  意思表示 1-5\n  抵当権 6-12\n  相続 13-14\n宅建業法\n  重要事項説明 15-30\n  8種制限 31-40\n法令上の制限\n  都市計画法 41-50'),
+    // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
+    const drill = { id: uid(), name: '宅建 確認プリント（サンプル）', kind: '演習プリント', count: 50, questions: {}, chapters: [] };
+    const book = {
+      id: uid(), name: '宅建 テキスト（サンプル）', kind: '参考書', count: 0, questions: {},
+      chapters: parseToc('権利関係\n  意思表示\n  抵当権\n  相続\n宅建業法\n  重要事項説明\n  8種制限\n法令上の制限\n  都市計画法'),
     };
-    state.materials.push(m); save(); route();
+    const ranges = ['1-5', '6-12', '13-14', '15-30', '31-40', '41-50'];
+    itemsOf(book).forEach((it, i) => { it.links = [{ mid: drill.id, range: ranges[i] }]; });
+    state.materials.push(book, drill); save(); route();
   },
   'practice-due'() { startPractice(dueList().map(({ mid, n }) => ({ mid, n })), '/'); },
   'practice-mat-due'(el) { startPractice(dueList([el.dataset.m]).map(({ mid, n }) => ({ mid, n })), `/m/${el.dataset.m}`); },
@@ -501,7 +753,44 @@ const acts = {
   'practice-item'(el) {
     const m = find(el.dataset.m);
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
-    startPractice(parseRange(it.range, m.count).map((n) => ({ mid: m.id, n })), `/m/${m.id}/map`);
+    const queue = itemTargets(m, it).flatMap((t) => t.nums.map((n) => ({ mid: t.m.id, n })));
+    startPractice(queue, `/m/${m.id}/map`);
+  },
+  'open-item'(el) { mui(find(el.dataset.m)).item = el.dataset.id; go(`/m/${el.dataset.m}/map`); },
+  'add-link'(el) {
+    const m = find(el.dataset.m);
+    const it = itemsOf(m).find((i) => i.id === el.dataset.id);
+    const mid = document.getElementById('link-mid').value;
+    const range = document.getElementById('link-range').value.trim();
+    const lm = find(mid);
+    if (!lm || !parseRange(range, lm.count).length) return toast('問題番号の範囲を入力してください');
+    it.links = [...(it.links || []), { mid, range }];
+    save(); toast('紐づけました'); route();
+  },
+  'del-link'(el) {
+    const m = find(el.dataset.m);
+    const it = itemsOf(m).find((i) => i.id === el.dataset.id);
+    it.links.splice(+el.dataset.idx, 1); save(); route();
+  },
+  'pv-prev'(el) { const v = viewers[el.dataset.k]; if (v && v.page > 1) { v.page--; drawViewer(el.dataset.k); } },
+  'pv-next'(el) { const v = viewers[el.dataset.k]; if (v && v.page < v.doc.numPages) { v.page++; drawViewer(el.dataset.k); } },
+  'pv-reg'(el) {
+    const k = el.dataset.k; const v = viewers[k];
+    const { mid, n } = session.queue[session.i];
+    setQ(find(mid), n, { [k === 'q' ? 'page' : 'apage']: v.page });
+    updateRegButton(k); toast(`${PDF_KINDS[k]} p.${v.page} を登録しました`);
+  },
+  'toggle-ans'(el) {
+    const { mid, n } = session.queue[session.i];
+    const m = find(mid);
+    session.showAns = !session.showAns;
+    el.textContent = session.showAns ? '解答を閉じる' : '答え合わせ（解答PDF）';
+    if (session.showAns) showAnswer(m, getQ(m, n)); else document.getElementById('ans-slot').innerHTML = '';
+  },
+  async 'pdf-del'(el) {
+    const m = find(el.dataset.m);
+    if (!confirm(`${PDF_KINDS[el.dataset.k]}を削除しますか？`)) return;
+    await removePdf(m, el.dataset.k); route();
   },
   filter(el) { const u = mui(find(el.dataset.m)); u.filter = u.filter === el.dataset.s ? null : el.dataset.s; route(); },
   'pick-q'(el) { const u = mui(find(el.dataset.m)); u.sel = u.sel === +el.dataset.n ? null : +el.dataset.n; route(); },
@@ -533,6 +822,7 @@ const acts = {
   'del-material'(el) {
     const m = find(el.dataset.m);
     if (!confirm(`「${m.name}」と記録をすべて削除しますか？`)) return;
+    ['q', 'a'].forEach((k) => removePdf(m, k).catch(() => {}));
     state.materials = state.materials.filter((x) => x.id !== m.id); save(); go('/');
   },
   'judge-pick'(el) {
@@ -545,9 +835,9 @@ const acts = {
     const { mid, n } = session.queue[session.i];
     judge(find(mid), n, session.sel, document.getElementById('memo').value);
     session.stats[session.sel]++;
-    session.i++; route();
+    session.i++; session.showAns = false; route();
   },
-  skip() { session.stats.skip++; session.i++; route(); },
+  skip() { session.stats.skip++; session.i++; session.showAns = false; route(); },
   'exit-practice'() { const b = session.back || '/'; session = null; go(b); },
   'end-session'() { session = null; },
   'nf-mid'(el) { ui.notes.mid = el.dataset.v; ui.notes.sel = []; route(); },
@@ -598,29 +888,50 @@ document.addEventListener('change', (e) => {
     return;
   }
   // 入力欄は変更時に静かに保存（再描画しない）
-  if (el.dataset.q) { setQ(find(el.dataset.m), +el.dataset.n, { [el.dataset.q]: el.value }); }
+  if (el.dataset.q) {
+    const key = el.dataset.q;
+    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : el.value;
+    setQ(find(el.dataset.m), +el.dataset.n, { [key]: val });
+  }
   else if (el.dataset.i) {
     const it = itemsOf(find(el.dataset.m)).find((i) => i.id === el.dataset.id);
     if (it) { it[el.dataset.i] = el.value; save(); }
   }
 });
-document.addEventListener('submit', (e) => {
+document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-form]');
   if (!f) return;
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
   const kind = f.dataset.form;
   if (kind === 'material') {
-    const count = Math.max(1, Math.min(3000, parseInt(d.count, 10) || 1));
-    if (f.dataset.m) {
-      Object.assign(find(f.dataset.m), { name: d.name.trim(), kind: d.kind, count }); save(); go(`/m/${f.dataset.m}`);
-    } else {
-      const m = { id: uid(), name: d.name.trim(), kind: d.kind, count, questions: {}, chapters: [] };
-      state.materials.push(m); save(); go(`/m/${m.id}`);
+    const parsed = parseInt(d.count, 10);
+    const count = Math.max(0, Math.min(3000, Number.isNaN(parsed) ? 0 : parsed));
+    let m = f.dataset.m ? find(f.dataset.m) : null;
+    if (m) Object.assign(m, { name: d.name.trim(), kind: d.kind, count });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, questions: {}, chapters: [] }; state.materials.push(m); }
+    save();
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const failed = [];
+    for (const k of ['q', 'a']) {
+      const file = d[`pdf_${k}`];
+      if (file && file.size > 0) {
+        try { await attachPdf(m, k, file); } catch (err) { failed.push(PDF_KINDS[k]); }
+      }
     }
+    if (failed.length) { toast(`${failed.join('・')}を読み込めませんでした`); btn.disabled = false; return route(); }
+    go(`/m/${m.id}`);
+  } else if (kind === 'autopage') {
+    const m = find(f.dataset.m);
+    const start = Math.max(1, parseInt(d.start, 10) || 1);
+    const per = Math.max(1, parseInt(d.per, 10) || 1);
+    const last = m.pdf?.q?.pages || Infinity;
+    for (const n of allNums(m)) setQ(m, n, { page: Math.min(last, start + Math.floor((n - 1) / per)) });
+    toast(`${m.count}問のページを割り当てました`);
   } else if (kind === 'add-item') {
     const m = find(f.dataset.m);
-    mergeChapters(m, [{ id: uid(), name: d.chapter.trim(), items: [{ id: uid(), name: d.name.trim(), range: (d.range || '').trim(), note: '' }] }]);
+    mergeChapters(m, [{ id: uid(), name: d.chapter.trim(), items: [{ id: uid(), name: d.name.trim(), range: (d.range || '').trim(), note: '', links: [] }] }]);
     toast('追加しました'); route();
   } else if (kind === 'toc') {
     const m = find(f.dataset.m);
