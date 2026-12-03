@@ -1,27 +1,26 @@
 :root {
-  --bg: #0e0f14;
-  --panel: #181a22;
-  --panel2: #222530;
-  --line: #2c303d;
-  --text: #f5f6fa;
-  --mute: #98a0b3;
-  --weak: #ff5a4d;
-  --ok: #ffc02e;
-  --auto: #2fd070;
-  --btn: #e8e8e8;
-  --on-btn: #111;
-  --bar: rgba(14, 15, 20, .92);
-  --inp: #12141b;
-  --overlay: rgba(0, 0, 0, .6);
+  --bg: #eef0f5;
+  --panel: #eef0f5;
+  --panel2: #e6e9f0;
+  --line: rgba(150, 160, 188, .32);
+  --text: #1c2b4f;
+  --mute: #7b859c;
+  --weak: #ff5247;
+  --ok: #ffa31a;
+  --auto: #1fc46a;
+  --btn: #0a7aff;
+  --on-btn: #fff;
+  --bar: rgba(238, 240, 245, .9);
+  --inp: #eef0f5;
+  --overlay: rgba(28, 43, 79, .32);
   --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
-  --radius: 14px;
-  color-scheme: dark;
-}
-:root[data-theme="light"] {
-  --bg: #f4f6fb; --panel: #ffffff; --panel2: #eaeef7; --line: #dde3ef;
-  --text: #0f1a3a; --mute: #6b7691;
-  --weak: #ff3b30; --ok: #ff9f0a; --auto: #1fc76a;
-  --bar: rgba(255, 255, 255, .86); --inp: #f4f6fb; --overlay: rgba(15, 26, 58, .35);
+  --radius: 22px;
+  --hi: #ffffff;
+  --lo: #cbd0dd;
+  --raise: -6px -6px 14px var(--hi), 7px 7px 16px var(--lo);
+  --raise-s: -3px -3px 8px var(--hi), 4px 4px 9px var(--lo);
+  --raise-xs: -2px -2px 5px var(--hi), 2px 2px 6px var(--lo);
+  --inset: inset 3px 3px 7px var(--lo), inset -3px -3px 7px var(--hi);
   color-scheme: light;
 }
 
@@ -248,3 +247,70 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 }
 .btn.primary { box-shadow: 0 6px 16px -6px var(--btn); }
 .tabs a.on { box-shadow: 0 4px 12px -4px var(--btn); }
+
+/* ===== ソフトUI：背景と同じ色の面を、影だけで浮かせる／凹ませる ===== */
+.top { border-bottom: none; box-shadow: 0 6px 14px -10px var(--lo); }
+.icon-btn { border: none; background: var(--bg); box-shadow: var(--raise-s); }
+.icon-btn:active { box-shadow: var(--inset); }
+.tabbar {
+  left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); padding: 0 8px;
+  background: var(--bg); border: none; border-radius: 34px; box-shadow: var(--raise);
+}
+.tabbar a { padding: 10px 0; margin: 8px 2px; border-radius: 26px; box-shadow: none; font-size: 12.5px; }
+.tabbar a.on { box-shadow: var(--inset); color: var(--btn); }
+body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+.card { border: none; box-shadow: var(--raise); }
+.card .card { box-shadow: var(--inset); }
+.btn { border: none; background: var(--bg); box-shadow: var(--raise-s); font-weight: 600; }
+.btn:active:not(:disabled) { box-shadow: var(--inset); }
+.btn.primary { background-color: var(--btn); box-shadow: -3px -3px 8px var(--hi), 5px 6px 14px -4px var(--btn); }
+.btn.danger { border: none; }
+.pill { box-shadow: 0 4px 10px -4px var(--btn); }
+.bar { background: var(--bg); box-shadow: var(--inset); height: 10px; }
+.progress { background: var(--bg); box-shadow: var(--inset); height: 8px; }
+.chip { border: none; background: var(--bg); box-shadow: var(--raise-xs); color: var(--mute); }
+.chip.on { background-image: none; background: var(--bg); box-shadow: var(--inset); color: var(--btn); border: none; }
+.chip.on .dot.new { border-color: var(--btn); }
+.tabs { border: none; background: var(--bg); box-shadow: var(--inset); }
+.tabs a.on { background-image: none; background: var(--bg); box-shadow: var(--raise-xs); color: var(--btn); }
+.cell { border: none; background: var(--bg); box-shadow: var(--raise-xs); }
+.cell.s-new { border: none; background: var(--bg); box-shadow: var(--inset); }
+.cell.s-weak, .cell.s-ok, .cell.s-auto { border: none; font-weight: 700; }
+.cell.s-weak { background: rgba(255, 82, 71, .16); color: #c8362c; }
+.cell.s-ok { background: rgba(255, 163, 26, .2); color: #a8680a; }
+.cell.s-auto { background: rgba(31, 196, 106, .18); color: #12844a; }
+.cell.sel { outline: none; box-shadow: var(--inset), 0 0 0 2px var(--btn); }
+.badge { border: none; background: rgba(123, 133, 156, .14); }
+.badge.s-weak { background: rgba(255, 82, 71, .14); } .badge.s-ok { background: rgba(255, 163, 26, .18); } .badge.s-auto { background: rgba(31, 196, 106, .16); }
+.inp, select, textarea { border: none; box-shadow: var(--inset); border-radius: 14px; }
+.inp:focus, select:focus, textarea:focus { outline: 2px solid var(--btn); outline-offset: 1px; }
+.seg button { border: none; background: var(--bg); box-shadow: var(--raise-xs); }
+.seg button:active { box-shadow: var(--inset); }
+.stat3 div { border: none; background: var(--bg); box-shadow: var(--inset); }
+.node { border: none; }
+.node.empty { border: none; box-shadow: var(--inset); }
+.node.sel { background: var(--bg); box-shadow: var(--inset); border: none; }
+.node .circle { border-color: var(--lo); box-shadow: var(--inset); }
+.warn { border: none; box-shadow: var(--inset); border-radius: 14px; }
+.judge button { border: none; background: var(--bg); box-shadow: var(--raise-s); }
+.judge button:active, .judge button.on { box-shadow: var(--inset); }
+.judge button.on.weak { background: rgba(255, 82, 71, .14); } .judge button.on.ok { background: rgba(255, 163, 26, .18); } .judge button.on.auto { background: rgba(31, 196, 106, .16); }
+.modal-box { border: none; box-shadow: var(--raise); background: var(--bg); }
+.fontopt { border: none; background: var(--bg); box-shadow: var(--raise-xs); }
+.fontopt.on { box-shadow: var(--inset), 0 0 0 2px var(--btn); }
+.sw { border: none; box-shadow: var(--raise-xs); }
+.sw.on { outline: none; box-shadow: var(--inset), 0 0 0 3px var(--btn); }
+.chapter-head { border-bottom-color: var(--line); }
+.pdfv-wrap { box-shadow: var(--inset); }
+#toast { box-shadow: 0 8px 18px -8px var(--btn); }
+
+/* ===== iPad・横長：左にメニューを常駐させ、広く使う ===== */
+@media (min-width: 900px) {
+  body { padding-left: 110px; padding-bottom: 24px; }
+  #app { max-width: 860px; }
+  .tabbar { left: 16px; right: auto; top: 50%; bottom: auto; transform: translateY(-50%); width: 80px; flex-direction: column; padding: 8px 0; border-radius: 28px; }
+  .tabbar a { margin: 6px 8px; padding: 16px 0; }
+  main { padding: 22px 28px; }
+  .top { padding-left: 28px; padding-right: 28px; }
+  #toast { bottom: 28px; }
+}

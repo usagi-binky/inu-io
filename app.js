@@ -72,7 +72,7 @@ function onColor(hex) {
   return (0.299 * r + 0.587 * g + 0.114 * b) > 170 ? '#0f1a3a' : '#fff';
 }
 function applyTheme() {
-  const mode = MODES[theme.mode] ? theme.mode : 'dark';
+  const mode = 'light';
   const acc = accentOf(theme.accent, mode);
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
   const r = document.documentElement;
@@ -81,7 +81,7 @@ function applyTheme() {
   r.style.setProperty('--on-btn', onColor(acc));
   r.style.setProperty('--font', font);
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = mode === 'light' ? '#f4f6fb' : '#0e0f14';
+  if (meta) meta.content = '#eef0f5';
 }
 function saveTheme() {
   const text = JSON.stringify(theme);
@@ -789,8 +789,6 @@ function settingsView() {
   const body = `
     <section class="card">
       <div class="panel-title" style="font-size:15px">表示</div>
-      <label>外観</label>
-      <div class="chips">${Object.entries(MODES).map(([k, v]) => `<button class="chip ${theme.mode === k ? 'on' : ''}" data-act="theme" data-k="mode" data-v="${k}">${v}</button>`).join('')}</div>
       <label>アクセントの色</label>
       <div class="swatches">${ACCENTS.map((a) => `<button class="sw ${theme.accent === a.id ? 'on' : ''}" data-act="theme" data-k="accent" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${accentOf(a.id, theme.mode)}"></button>`).join('')}</div>
       <label>フォント</label>
