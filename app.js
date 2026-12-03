@@ -337,6 +337,8 @@ function judge(m, n, picked, memo) {
     ...q, status: r.status, streak: r.streak, due: addDays(r.days),
     last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
   };
+  state.days = state.days || {};
+  state.days[today()] = (state.days[today()] || 0) + 1; // 日ごとの演習数（ダッシュボード用）
   save();
   return r;
 }
@@ -439,6 +441,57 @@ const legend = (c) => `<div class="legend small">
   <span><i class="dot auto"></i>自動化 ${c.auto}</span><span><i class="dot ok"></i>理解 ${c.ok}</span>
   <span><i class="dot weak"></i>未理解 ${c.weak}</span><span><i class="dot new"></i>未着手 ${c.new}</span></div>`;
 
+
+/* ---------- dashboard ---------- */
+function streakDays() {
+  const days = state.days || {};
+  let n = 0, d = new Date();
+  if (!days[ymd(d)]) d.setDate(d.getDate() - 1); // 今日まだなら昨日から数える
+  while (days[ymd(d)]) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function weekBars() {
+  const days = state.days || {}, out = [], names = '日月火水木金土';
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    out.push({ n: days[ymd(d)] || 0, label: i === 0 ? '今日' : names[d.getDay()] });
+  }
+  return out;
+}
+function totals() {
+  const t = { new: 0, weak: 0, ok: 0, auto: 0 };
+  for (const m of state.materials) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
+  return t;
+}
+function dashboard(due) {
+  const t = totals(), wk = weekBars(), max = Math.max(1, ...wk.map((x) => x.n)), week = wk.reduce((s, x) => s + x.n, 0);
+  const topDue = due.slice(0, 4).map((x) => {
+    const m = find(x.mid), q = getQ(m, x.n);
+    return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-one" data-m="${m.id}" data-n="${x.n}">
+      <span class="dotp"><i class="dot ${q.status}"></i></span>
+      <span class="qmain"><b>${esc(m.name)} 問${x.n}</b><small>${esc(q.title || '') || STATUS[q.status]}</small></span>
+      <span class="badge s-${q.status}">${STATUS[q.status]}</span></button>`;
+  }).join('');
+  return `<div class="dash">
+    <section class="card dash-hero">
+      <div class="knob"><div class="knob-in"><b>${due.length}</b><span>今日の復習</span></div></div>
+      <div class="dash-side"><div class="mute small">${new Date().getMonth() + 1}月${new Date().getDate()}日　${'日月火水木金土'[new Date().getDay()]}曜日</div>
+        <div class="dash-msg">${due.length ? `${due.length}問が待っています` : '今日の復習は完了です'}</div>
+        <button class="btn primary" data-act="practice-due" ${due.length ? '' : 'disabled'}>はじめる</button></div>
+    </section>
+    <section class="kpis">
+      <div class="kpi"><span class="mute small">連続日数</span><b>${streakDays()}<small>日</small></b></div>
+      <div class="kpi"><span class="mute small">自動化</span><b>${t.auto}</b></div>
+      <div class="kpi"><span class="mute small">理解</span><b>${t.ok}</b></div>
+      <div class="kpi"><span class="mute small">未理解</span><b>${t.weak}</b></div>
+    </section>
+    <section class="card dash-week"><div class="dash-h"><b>直近7日の演習</b><span class="mute small">${week}問</span></div>
+      <div class="tubes">${wk.map((x) => `<div><u><i style="height:${x.n ? Math.max(8, Math.round(x.n / max * 100)) : 0}%"></i></u><span>${x.label}</span></div>`).join('')}</div></section>
+    <section class="card dash-queue"><div class="dash-h"><b>今日のキュー</b><span class="mute small">${due.length ? `上位${Math.min(4, due.length)}件` : ''}</span></div>
+      ${topDue || '<div class="mute small" style="padding:6px 2px">復習する問題はありません</div>'}</section>
+  </div>`;
+}
+
 /* ---------- screens ---------- */
 function home() {
   const due = dueList();
@@ -450,11 +503,9 @@ function home() {
       <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
   } else {
-    body = `<section class="card hero">
-        <div><div class="mute small">今日の復習</div><div class="big">${due.length}<small>問</small></div></div>
-        <button class="btn primary" data-act="practice-due" ${due.length ? '' : 'disabled'}>はじめる</button>
-      </section>
-      ${state.materials.map(materialCard).join('')}
+    body = `${dashboard(due)}
+      <div class="section-title">教材</div>
+      <div class="mats">${state.materials.map(materialCard).join('')}</div>
       <a class="btn block" href="#/new">＋ 教材を追加</a>`;
   }
   render({ title: '自動化スタディ', tab: 'home', body });
