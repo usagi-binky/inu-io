@@ -77,12 +77,12 @@ function applyTheme() {
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
   const btn = hsl(h, 75, 62);
   const v = {
-    '--bg': hex(hsl(h, 70, 96)), '--panel': hex(hsl(h, 70, 96)), '--panel2': hex(hsl(h, 60, 92)),
-    '--hi': hex(hsl(h, 100, 99)), '--lo': hex(hsl(h, 40, 84)), '--line': `rgba(${hsl(h, 35, 70).join(',')}, .35)`,
+    '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70, 96)),
+    '--hi': '#ffffff', '--lo': hex(hsl(h, 35, 90)), '--line': `rgba(${hsl(h, 35, 70).join(',')}, .35)`,
     '--text': hex(hsl(h, 50, 22)), '--mute': hex(hsl(h, 20, 50)),
     '--weak': hex(hsl(h, 85, 78)), '--ok': hex(btn), '--auto': hex(hsl(h, 70, 40)), '--deep': hex(hsl(h, 70, 40)),
     '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50, 22)) : '#fff',
-    '--bar': `rgba(${hsl(h, 70, 96).join(',')}, .9)`, '--inp': hex(hsl(h, 70, 96)), '--overlay': `rgba(${hsl(h, 50, 22).join(',')}, .32)`,
+    '--bar': 'rgba(255,255,255,.9)', '--inp': '#ffffff', '--overlay': `rgba(${hsl(h, 50, 22).join(',')}, .32)`,
     '--font': font,
   };
   const r = document.documentElement;
