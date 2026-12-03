@@ -43,12 +43,13 @@ function save() {
 const THEME_KEY = 'jidouka-study-theme';
 const MODES = { dark: 'ダーク', light: 'ライト' };
 const ACCENTS = [
-  { id: 'gray', name: 'グレー', dark: '#e8e8e8', light: '#4b5468' },
-  { id: 'blue', name: 'ブルー', dark: '#6f9bea', light: '#4a6fb5' },
-  { id: 'green', name: 'グリーン', dark: '#5fc08a', light: '#2f9e5f' },
-  { id: 'orange', name: 'オレンジ', dark: '#f2a04a', light: '#d9822b' },
-  { id: 'violet', name: 'パープル', dark: '#a48df2', light: '#7a5bd6' },
-  { id: 'pink', name: 'ピンク', dark: '#f27aa6', light: '#d9487f' },
+  { id: 'blue', name: 'ブルー', dark: '#4d9bff', light: '#0a7aff' },
+  { id: 'green', name: 'グリーン', dark: '#34d27b', light: '#12b85c' },
+  { id: 'orange', name: 'オレンジ', dark: '#ffa033', light: '#ff8a00' },
+  { id: 'violet', name: 'パープル', dark: '#b08cff', light: '#8a5cf5' },
+  { id: 'pink', name: 'ピンク', dark: '#ff5c93', light: '#ff3d7f' },
+  { id: 'teal', name: 'ティール', dark: '#2fd8cf', light: '#06b6ae' },
+  { id: 'gray', name: 'グレー', dark: '#f2f2f7', light: '#3b4660' },
 ];
 const FONTS = [
   { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
@@ -56,7 +57,7 @@ const FONTS = [
   { id: 'mincho', name: '明朝', note: '明朝体', css: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif' },
   { id: 'mono', name: '等幅', note: '数字がそろって見やすい', css: 'ui-monospace, "SF Mono", Menlo, "Hiragino Sans", "Noto Sans JP", monospace' },
 ];
-const themeDefault = { mode: 'dark', accent: 'gray', font: 'system' };
+const themeDefault = { mode: 'light', accent: 'blue', font: 'system' };
 function loadTheme() {
   try {
     const t = JSON.parse(localStorage.getItem(THEME_KEY));
@@ -68,7 +69,7 @@ let theme = loadTheme();
 const accentOf = (id, mode) => { const a = ACCENTS.find((x) => x.id === id) || ACCENTS[0]; return a[mode === 'light' ? 'light' : 'dark']; };
 function onColor(hex) {
   const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111' : '#fff';
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 170 ? '#0f1a3a' : '#fff';
 }
 function applyTheme() {
   const mode = MODES[theme.mode] ? theme.mode : 'dark';
@@ -80,7 +81,7 @@ function applyTheme() {
   r.style.setProperty('--on-btn', onColor(acc));
   r.style.setProperty('--font', font);
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = mode === 'light' ? '#eef0f5' : '#161616';
+  if (meta) meta.content = mode === 'light' ? '#f4f6fb' : '#0e0f14';
 }
 function saveTheme() {
   const text = JSON.stringify(theme);

@@ -1,27 +1,27 @@
 :root {
-  --bg: #161616;
-  --panel: #1f1f1f;
-  --panel2: #262626;
-  --line: #333;
-  --text: #ececec;
-  --mute: #9a9a9a;
-  --weak: #e0786b;
-  --ok: #e0b45a;
-  --auto: #5fb88a;
+  --bg: #0e0f14;
+  --panel: #181a22;
+  --panel2: #222530;
+  --line: #2c303d;
+  --text: #f5f6fa;
+  --mute: #98a0b3;
+  --weak: #ff5a4d;
+  --ok: #ffc02e;
+  --auto: #2fd070;
   --btn: #e8e8e8;
   --on-btn: #111;
-  --bar: rgba(22, 22, 22, .94);
-  --inp: #191919;
+  --bar: rgba(14, 15, 20, .92);
+  --inp: #12141b;
   --overlay: rgba(0, 0, 0, .6);
   --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
   --radius: 14px;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #eef0f5; --panel: #ffffff; --panel2: #e8ebf2; --line: #d7dbe5;
-  --text: #1c2b4f; --mute: #7a849b;
-  --weak: #e5604f; --ok: #d9922b; --auto: #2f9e5f;
-  --bar: rgba(238, 240, 245, .94); --inp: #f6f7fa; --overlay: rgba(28, 43, 79, .35);
+  --bg: #f4f6fb; --panel: #ffffff; --panel2: #eaeef7; --line: #dde3ef;
+  --text: #0f1a3a; --mute: #6b7691;
+  --weak: #ff3b30; --ok: #ff9f0a; --auto: #1fc76a;
+  --bar: rgba(255, 255, 255, .86); --inp: #f4f6fb; --overlay: rgba(15, 26, 58, .35);
   color-scheme: light;
 }
 
@@ -130,9 +130,9 @@ main { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--mute);
   font: inherit; font-size: 13px; cursor: pointer; padding: 0;
 }
-.cell.s-weak { background: rgba(224, 120, 107, .22); border-color: var(--weak); color: var(--text); }
-.cell.s-ok { background: rgba(224, 180, 90, .2); border-color: var(--ok); color: var(--text); }
-.cell.s-auto { background: rgba(95, 184, 138, .22); border-color: var(--auto); color: var(--text); }
+.cell.s-weak { background: rgba(255, 90, 77, .2); border-color: var(--weak); color: var(--text); }
+.cell.s-ok { background: rgba(255, 192, 46, .2); border-color: var(--ok); color: var(--text); }
+.cell.s-auto { background: rgba(47, 208, 112, .2); border-color: var(--auto); color: var(--text); }
 .cell.s-new { background: transparent; border-style: dashed; }
 .cell.dim { opacity: .22; }
 .cell.sel { outline: 2px solid var(--btn); outline-offset: 1px; }
@@ -194,9 +194,9 @@ details.card[open] summary { margin-bottom: 8px; }
   color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
 }
 .judge button small { display: block; font-weight: 400; font-size: 11.5px; color: var(--mute); margin-top: 2px; }
-.judge button.on.weak { background: rgba(224, 120, 107, .25); border-color: var(--weak); }
-.judge button.on.ok { background: rgba(224, 180, 90, .25); border-color: var(--ok); }
-.judge button.on.auto { background: rgba(95, 184, 138, .25); border-color: var(--auto); }
+.judge button.on.weak { background: rgba(255, 90, 77, .24); border-color: var(--weak); }
+.judge button.on.ok { background: rgba(255, 192, 46, .24); border-color: var(--ok); }
+.judge button.on.auto { background: rgba(47, 208, 112, .24); border-color: var(--auto); }
 .progress { height: 4px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--btn); }
 
@@ -241,3 +241,10 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .fontopt { display: block; width: 100%; text-align: left; padding: 11px 14px; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 16px; cursor: pointer; }
 .fontopt small { display: block; font-family: var(--font); font-size: 11.5px; color: var(--mute); margin-top: 1px; }
 .fontopt.on { border-color: var(--btn); box-shadow: inset 0 0 0 1px var(--btn); }
+
+/* 勢いのある面：塗りのボタンに明るいグラデーションと光彩 */
+.btn.primary, .chip.on, .tabs a.on, .pill, .seg button.on {
+  background-image: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 60%);
+}
+.btn.primary { box-shadow: 0 6px 16px -6px var(--btn); }
+.tabs a.on { box-shadow: 0 4px 12px -4px var(--btn); }
