@@ -1,22 +1,12 @@
 :root {
-  --bg: #eef0f5;
-  --panel: #eef0f5;
-  --panel2: #e6e9f0;
-  --line: rgba(150, 160, 188, .32);
-  --text: #1c2b4f;
-  --mute: #7b859c;
-  --weak: #ff5247;
-  --ok: #ffa31a;
-  --auto: #1fc46a;
-  --btn: #0a7aff;
-  --on-btn: #fff;
-  --bar: rgba(238, 240, 245, .9);
-  --inp: #eef0f5;
-  --overlay: rgba(28, 43, 79, .32);
+  --bg: #fdeef3; --panel: #fdeef3; --panel2: #fbe2eb;
+  --hi: #fffafc; --lo: #efc4d3; --line: rgba(215, 150, 177, .35);
+  --text: #5c1d36; --mute: #a1647c;
+  --weak: #f6a0bd; --ok: #ee5f95; --auto: #b32463; --deep: #b32463;
+  --btn: #ee5f95; --on-btn: #fff;
+  --bar: rgba(253, 238, 243, .9); --inp: #fdeef3; --overlay: rgba(92, 29, 54, .32);
   --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
   --radius: 22px;
-  --hi: #ffffff;
-  --lo: #cbd0dd;
   --raise: -6px -6px 14px var(--hi), 7px 7px 16px var(--lo);
   --raise-s: -3px -3px 8px var(--hi), 4px 4px 9px var(--lo);
   --raise-xs: -2px -2px 5px var(--hi), 2px 2px 6px var(--lo);
@@ -100,7 +90,7 @@ main { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   background: var(--panel2); color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
 }
 .btn.primary { background: var(--btn); color: var(--on-btn); border-color: var(--btn); font-weight: 600; }
-.btn.danger { color: var(--weak); border-color: var(--weak); }
+.btn.danger { color: var(--deep); }
 .btn.block { display: flex; width: 100%; }
 .btn.sm { padding: 6px 12px; font-size: 12.5px; }
 .btn:disabled { opacity: .4; cursor: default; }
@@ -129,9 +119,6 @@ main { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--mute);
   font: inherit; font-size: 13px; cursor: pointer; padding: 0;
 }
-.cell.s-weak { background: rgba(255, 90, 77, .2); border-color: var(--weak); color: var(--text); }
-.cell.s-ok { background: rgba(255, 192, 46, .2); border-color: var(--ok); color: var(--text); }
-.cell.s-auto { background: rgba(47, 208, 112, .2); border-color: var(--auto); color: var(--text); }
 .cell.s-new { background: transparent; border-style: dashed; }
 .cell.dim { opacity: .22; }
 .cell.sel { outline: 2px solid var(--btn); outline-offset: 1px; }
@@ -165,7 +152,7 @@ details.card[open] summary { margin-bottom: 8px; }
 .stat3 div { text-align: center; padding: 8px 0; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); }
 .stat3 b { display: block; font-size: 20px; }
 .stat3 span { font-size: 11.5px; color: var(--mute); }
-.stat3 .weak b { color: var(--weak); } .stat3 .ok b { color: var(--ok); } .stat3 .auto b { color: var(--auto); }
+.stat3 b { color: var(--deep); }
 
 /* map tree */
 .chapter { margin-top: 4px; }
@@ -193,7 +180,6 @@ details.card[open] summary { margin-bottom: 8px; }
   color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
 }
 .judge button small { display: block; font-weight: 400; font-size: 11.5px; color: var(--mute); margin-top: 2px; }
-.judge button.on.weak { background: rgba(255, 90, 77, .24); border-color: var(--weak); }
 .judge button.on.ok { background: rgba(255, 192, 46, .24); border-color: var(--ok); }
 .judge button.on.auto { background: rgba(47, 208, 112, .24); border-color: var(--auto); }
 .progress { height: 4px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
@@ -275,13 +261,8 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .tabs a.on { background-image: none; background: var(--bg); box-shadow: var(--raise-xs); color: var(--btn); }
 .cell { border: none; background: var(--bg); box-shadow: var(--raise-xs); }
 .cell.s-new { border: none; background: var(--bg); box-shadow: var(--inset); }
-.cell.s-weak, .cell.s-ok, .cell.s-auto { border: none; font-weight: 700; }
-.cell.s-weak { background: rgba(255, 82, 71, .16); color: #c8362c; }
-.cell.s-ok { background: rgba(255, 163, 26, .2); color: #a8680a; }
-.cell.s-auto { background: rgba(31, 196, 106, .18); color: #12844a; }
-.cell.sel { outline: none; box-shadow: var(--inset), 0 0 0 2px var(--btn); }
+.cell.s-weak, .cell.s-ok, .cell.sel { outline: none; box-shadow: var(--inset), 0 0 0 2px var(--btn); }
 .badge { border: none; background: rgba(123, 133, 156, .14); }
-.badge.s-weak { background: rgba(255, 82, 71, .14); } .badge.s-ok { background: rgba(255, 163, 26, .18); } .badge.s-auto { background: rgba(31, 196, 106, .16); }
 .inp, select, textarea { border: none; box-shadow: var(--inset); border-radius: 14px; }
 .inp:focus, select:focus, textarea:focus { outline: 2px solid var(--btn); outline-offset: 1px; }
 .seg button { border: none; background: var(--bg); box-shadow: var(--raise-xs); }
@@ -294,7 +275,6 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .warn { border: none; box-shadow: var(--inset); border-radius: 14px; }
 .judge button { border: none; background: var(--bg); box-shadow: var(--raise-s); }
 .judge button:active, .judge button.on { box-shadow: var(--inset); }
-.judge button.on.weak { background: rgba(255, 82, 71, .14); } .judge button.on.ok { background: rgba(255, 163, 26, .18); } .judge button.on.auto { background: rgba(31, 196, 106, .16); }
 .modal-box { border: none; box-shadow: var(--raise); background: var(--bg); }
 .fontopt { border: none; background: var(--bg); box-shadow: var(--raise-xs); }
 .fontopt.on { box-shadow: var(--inset), 0 0 0 2px var(--btn); }
@@ -314,3 +294,17 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
   .top { padding-left: 28px; padding-right: 28px; }
   #toast { bottom: 28px; }
 }
+
+/* ===== 単色の濃淡：未理解（うすい）→ 理解 → 自動化（こい） ===== */
+.cell.s-weak, .cell.s-ok, .cell.s-auto { color: var(--text); font-weight: 700; }
+.cell.s-weak { background: color-mix(in srgb, var(--weak) 45%, var(--bg)); }
+.cell.s-ok { background: color-mix(in srgb, var(--ok) 65%, var(--bg)); color: var(--on-btn); }
+.cell.s-auto { background: var(--auto); color: #fff; }
+.badge.s-weak { color: var(--deep); background: color-mix(in srgb, var(--weak) 40%, var(--bg)); }
+.badge.s-ok { color: var(--deep); background: color-mix(in srgb, var(--ok) 38%, var(--bg)); }
+.badge.s-auto { color: #fff; background: var(--auto); }
+.judge button.on.weak { background: color-mix(in srgb, var(--weak) 40%, var(--bg)); }
+.judge button.on.ok { background: color-mix(in srgb, var(--ok) 45%, var(--bg)); }
+.judge button.on.auto { background: color-mix(in srgb, var(--auto) 40%, var(--bg)); }
+.cell.due::after { background: var(--deep); }
+.tabbar a.on, .chip.on, .tabs a.on { color: var(--deep); }

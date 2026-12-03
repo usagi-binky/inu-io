@@ -41,15 +41,13 @@ function save() {
 
 /* ---------- theme（外観・アクセント色・フォント） ---------- */
 const THEME_KEY = 'jidouka-study-theme';
-const MODES = { dark: 'ダーク', light: 'ライト' };
-const ACCENTS = [
-  { id: 'blue', name: 'ブルー', dark: '#4d9bff', light: '#0a7aff' },
-  { id: 'green', name: 'グリーン', dark: '#34d27b', light: '#12b85c' },
-  { id: 'orange', name: 'オレンジ', dark: '#ffa033', light: '#ff8a00' },
-  { id: 'violet', name: 'パープル', dark: '#b08cff', light: '#8a5cf5' },
-  { id: 'pink', name: 'ピンク', dark: '#ff5c93', light: '#ff3d7f' },
-  { id: 'teal', name: 'ティール', dark: '#2fd8cf', light: '#06b6ae' },
-  { id: 'gray', name: 'グレー', dark: '#f2f2f7', light: '#3b4660' },
+const HUES = [
+  { id: 'pink', name: 'ピンク', h: 340 },
+  { id: 'peach', name: 'ピーチ', h: 18 },
+  { id: 'lemon', name: 'レモン', h: 46 },
+  { id: 'mint', name: 'ミント', h: 160 },
+  { id: 'sky', name: 'ブルー', h: 212 },
+  { id: 'lavender', name: 'ラベンダー', h: 268 },
 ];
 const FONTS = [
   { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
@@ -57,7 +55,7 @@ const FONTS = [
   { id: 'mincho', name: '明朝', note: '明朝体', css: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif' },
   { id: 'mono', name: '等幅', note: '数字がそろって見やすい', css: 'ui-monospace, "SF Mono", Menlo, "Hiragino Sans", "Noto Sans JP", monospace' },
 ];
-const themeDefault = { mode: 'light', accent: 'blue', font: 'system' };
+const themeDefault = { hue: 'pink', font: 'system' };
 function loadTheme() {
   try {
     const t = JSON.parse(localStorage.getItem(THEME_KEY));
@@ -66,22 +64,32 @@ function loadTheme() {
   return { ...themeDefault };
 }
 let theme = loadTheme();
-const accentOf = (id, mode) => { const a = ACCENTS.find((x) => x.id === id) || ACCENTS[0]; return a[mode === 'light' ? 'light' : 'dark']; };
-function onColor(hex) {
-  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-  return (0.299 * r + 0.587 * g + 0.114 * b) > 170 ? '#0f1a3a' : '#fff';
+function hsl(h, s, l) {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12, f = (n) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
 }
+const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+const lum = (rgb) => 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+const hueColor = (id) => hex(hsl((HUES.find((x) => x.id === id) || HUES[0]).h, 75, 62));
 function applyTheme() {
-  const mode = 'light';
-  const acc = accentOf(theme.accent, mode);
+  const h = (HUES.find((x) => x.id === theme.hue) || HUES[0]).h;
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
+  const btn = hsl(h, 75, 62);
+  const v = {
+    '--bg': hex(hsl(h, 70, 96)), '--panel': hex(hsl(h, 70, 96)), '--panel2': hex(hsl(h, 60, 92)),
+    '--hi': hex(hsl(h, 100, 99)), '--lo': hex(hsl(h, 40, 84)), '--line': `rgba(${hsl(h, 35, 70).join(',')}, .35)`,
+    '--text': hex(hsl(h, 50, 22)), '--mute': hex(hsl(h, 20, 50)),
+    '--weak': hex(hsl(h, 85, 78)), '--ok': hex(btn), '--auto': hex(hsl(h, 70, 40)), '--deep': hex(hsl(h, 70, 40)),
+    '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50, 22)) : '#fff',
+    '--bar': `rgba(${hsl(h, 70, 96).join(',')}, .9)`, '--inp': hex(hsl(h, 70, 96)), '--overlay': `rgba(${hsl(h, 50, 22).join(',')}, .32)`,
+    '--font': font,
+  };
   const r = document.documentElement;
-  r.dataset.theme = mode;
-  r.style.setProperty('--btn', acc);
-  r.style.setProperty('--on-btn', onColor(acc));
-  r.style.setProperty('--font', font);
+  r.dataset.theme = 'light';
+  for (const k in v) r.style.setProperty(k, v[k]);
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = '#eef0f5';
+  if (meta) meta.content = v['--bg'];
 }
 function saveTheme() {
   const text = JSON.stringify(theme);
@@ -789,8 +797,8 @@ function settingsView() {
   const body = `
     <section class="card">
       <div class="panel-title" style="font-size:15px">表示</div>
-      <label>アクセントの色</label>
-      <div class="swatches">${ACCENTS.map((a) => `<button class="sw ${theme.accent === a.id ? 'on' : ''}" data-act="theme" data-k="accent" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${accentOf(a.id, theme.mode)}"></button>`).join('')}</div>
+      <label>カラー（同じ色の濃さ違いで統一されます）</label>
+      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
       <label>フォント</label>
       ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
       <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
