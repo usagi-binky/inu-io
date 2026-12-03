@@ -38,6 +38,56 @@ function save() {
   try { localStorage.setItem(KEY, text); } catch (e) { memStore[KEY] = text; warnVolatile('データ'); }
 }
 
+
+/* ---------- theme（外観・アクセント色・フォント） ---------- */
+const THEME_KEY = 'jidouka-study-theme';
+const MODES = { dark: 'ダーク', light: 'ライト' };
+const ACCENTS = [
+  { id: 'gray', name: 'グレー', dark: '#e8e8e8', light: '#4b5468' },
+  { id: 'blue', name: 'ブルー', dark: '#6f9bea', light: '#4a6fb5' },
+  { id: 'green', name: 'グリーン', dark: '#5fc08a', light: '#2f9e5f' },
+  { id: 'orange', name: 'オレンジ', dark: '#f2a04a', light: '#d9822b' },
+  { id: 'violet', name: 'パープル', dark: '#a48df2', light: '#7a5bd6' },
+  { id: 'pink', name: 'ピンク', dark: '#f27aa6', light: '#d9487f' },
+];
+const FONTS = [
+  { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
+  { id: 'round', name: 'まるい', note: '丸ゴシック体', css: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif' },
+  { id: 'mincho', name: '明朝', note: '明朝体', css: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif' },
+  { id: 'mono', name: '等幅', note: '数字がそろって見やすい', css: 'ui-monospace, "SF Mono", Menlo, "Hiragino Sans", "Noto Sans JP", monospace' },
+];
+const themeDefault = { mode: 'dark', accent: 'gray', font: 'system' };
+function loadTheme() {
+  try {
+    const t = JSON.parse(localStorage.getItem(THEME_KEY));
+    if (t && typeof t === 'object') return { ...themeDefault, ...t };
+  } catch (e) { /* ignore */ }
+  return { ...themeDefault };
+}
+let theme = loadTheme();
+const accentOf = (id, mode) => { const a = ACCENTS.find((x) => x.id === id) || ACCENTS[0]; return a[mode === 'light' ? 'light' : 'dark']; };
+function onColor(hex) {
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111' : '#fff';
+}
+function applyTheme() {
+  const mode = MODES[theme.mode] ? theme.mode : 'dark';
+  const acc = accentOf(theme.accent, mode);
+  const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
+  const r = document.documentElement;
+  r.dataset.theme = mode;
+  r.style.setProperty('--btn', acc);
+  r.style.setProperty('--on-btn', onColor(acc));
+  r.style.setProperty('--font', font);
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.content = mode === 'light' ? '#eef0f5' : '#161616';
+}
+function saveTheme() {
+  const text = JSON.stringify(theme);
+  try { localStorage.setItem(THEME_KEY, text); } catch (e) { memStore[THEME_KEY] = text; warnVolatile('表示設定'); }
+}
+applyTheme();
+
 /* ---------- utils ---------- */
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -737,6 +787,16 @@ function settingsView() {
   const q = state.materials.reduce((a, m) => a + Object.keys(m.questions).length, 0);
   const body = `
     <section class="card">
+      <div class="panel-title" style="font-size:15px">表示</div>
+      <label>外観</label>
+      <div class="chips">${Object.entries(MODES).map(([k, v]) => `<button class="chip ${theme.mode === k ? 'on' : ''}" data-act="theme" data-k="mode" data-v="${k}">${v}</button>`).join('')}</div>
+      <label>アクセントの色</label>
+      <div class="swatches">${ACCENTS.map((a) => `<button class="sw ${theme.accent === a.id ? 'on' : ''}" data-act="theme" data-k="accent" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${accentOf(a.id, theme.mode)}"></button>`).join('')}</div>
+      <label>フォント</label>
+      ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
+      <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
+    </section>
+    <section class="card">
       <div class="panel-title" style="font-size:15px">復習のルール</div>
       <p class="mute small" style="margin:4px 0 0">未理解 → 翌日 ／ 理解 → 3日後 → 7日後 ／ 理解を3回連続で自動化（30日後）。自動化を直接選んでも30日後に出題されます。自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。</p>
     </section>
@@ -776,6 +836,7 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
 
 /* ---------- events ---------- */
 const acts = {
+  theme(el) { theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route(); },
   sample() {
     // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
     const drill = { id: uid(), name: '宅建 確認プリント（サンプル）', kind: '演習プリント', count: 50, questions: {}, chapters: [] };
