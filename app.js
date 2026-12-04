@@ -664,6 +664,8 @@ function mapView(m, u) {
     <details class="card"><summary>目次をまとめて取り込む</summary>
       <form data-form="toc" data-m="${m.id}">
         <p class="mute small" style="margin:0 0 6px">章はそのまま、項目は行頭をインデント（または「-」）にして、末尾に問題番号の範囲を書きます。</p>
+        <div class="row" style="margin:0 0 8px"><button class="btn sm" type="button" data-act="toc-copy">AI用のプロンプトをコピー</button></div>
+        <p class="mute small" style="margin:0 0 8px">目次の写真やPDFと一緒にAIに送ると、この形式で返してくれます。返答をそのまま下に貼り付けてください。</p>
         <textarea name="toc" style="min-height:150px" placeholder="権利関係&#10;  意思表示 1-18&#10;  抵当権 19-30&#10;宅建業法&#10;  重要事項説明 31-54"></textarea>
         <div class="row" style="margin-top:10px"><button class="btn primary" type="submit">取り込む</button></div>
       </form>
@@ -788,9 +790,17 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
     },
     {
       "key": "drill",
-      "name": "教材名（例: 宅建 確認プリント）",
-      "kind": "演習プリント",
+      "name": "教材名（例: 数学 解法集）",
+      "kind": "問題集",
       "count": 50,
+      "chapters": [
+        {
+          "name": "章の名前（例: 第1章 数と式）",
+          "items": [
+            { "name": "項目の名前（例: 因数分解）", "range": "1-6", "pages": "p.8-15", "note": "この項目のポイントを1〜2行で" }
+          ]
+        }
+      ],
       "questions": [{ "n": 1, "title": "問題の短い見出し（10字程度）", "page": 1 }]
     }
   ]
@@ -802,11 +812,35 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
 - kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
 - 参考書は count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
 - pages は参考書のページ範囲。わからなければ省略する。
-- 問題のある教材は、count を問題の数にする。問題番号は 1 から順に数える。
+- 問題のある教材は、count を問題の数にする。問題番号は 1 から順に数える（例題・練習問題などを通し番号にする）。
+- 問題のある教材でも、目次や見出しがあれば chapters と items を作る。項目の range には、その教材の中の問題番号（例「1-6」「5,8」）を書く。すべての問題がどれかの項目に入るようにする。
 - questions は、問題ごとの見出しとPDF上のページ。わからない項目は省略してよい。
-- links は「参考書の項目」と「問題番号の範囲」の対応。material には問題側の key、range には「1-5」「3,7,10」のような番号を書く。対応がはっきりしないときは書かない。
+- links は「参考書の項目」と「別の問題の教材の問題番号」の対応。参考書と問題の教材を別々に添付したときだけ書く。material には問題側の key、range には「1-5」「3,7,10」のような番号を書く。対応がはっきりしないときは書かない。
 - 推測で内容を作らない。PDFに書かれていることだけを使う。
 - 出力はJSONのコードブロック1つだけにする。`;
+
+/* 範囲マップの「目次をまとめて取り込む」に貼る文章を、AIに作ってもらうためのプロンプト */
+const TOC_PROMPT = `添付した本の目次（と問題のページ）を読んで、学習アプリに取り込む目次を、下の形式のテキストだけで出力してください。説明文は不要です。
+
+## 形式
+章の名前
+  項目の名前 問題番号の範囲
+  項目の名前 問題番号の範囲
+
+## 例
+第1章 数と式
+  整式の計算 1-5
+  因数分解 6-12
+第2章 2次関数
+  グラフと最大・最小 13-20
+
+## ルール
+- 章は行頭にスペースを入れない。項目は行頭に半角スペース2つを入れる。
+- 項目は、1回の勉強で扱える細かさにする。
+- 問題番号は、本の中の例題・練習問題を1から通しで数えた番号にする。範囲は「1-5」、とびとびなら「3,7,10」と書く。
+- 問題がない項目は、番号を書かない。
+- 本に書かれていることだけを使い、推測で作らない。
+- 出力はコードブロック1つだけにする。`;
 
 function extractJson(text) {
   const s = String(text || '').trim();
@@ -1145,6 +1179,10 @@ async function exportFull() {
 
 /* ---------- events ---------- */
 const acts = {
+  async 'toc-copy'() {
+    try { await navigator.clipboard.writeText(TOC_PROMPT); toast('プロンプトをコピーしました'); }
+    catch (e) { const t = document.querySelector('form[data-form=toc] textarea'); if (t) { t.value = TOC_PROMPT; t.focus(); t.select(); } toast('自動でコピーできませんでした。欄に表示した文章をコピーしてください'); }
+  },
   async 'ai-copy'() {
     try { await navigator.clipboard.writeText(AI_PROMPT); toast('プロンプトをコピーしました'); }
     catch (e) {
@@ -1429,7 +1467,9 @@ document.addEventListener('submit', async (e) => {
     toast('追加しました'); route();
   } else if (kind === 'toc') {
     const m = find(f.dataset.m);
-    const chapters = parseToc(d.toc || '');
+    const raw = String(d.toc || '');
+    const fence = raw.match(/```[a-z]*\s*([\s\S]*?)```/i);
+    const chapters = parseToc(fence ? fence[1] : raw);
     if (!chapters.length) return toast('読み取れる行がありません');
     mergeChapters(m, chapters); toast('取り込みました'); route();
   }
