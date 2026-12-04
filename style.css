@@ -382,3 +382,11 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .sw.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--btn); }
 .fontopt.on { box-shadow: inset 0 0 0 2px var(--btn); }
 .inp:focus, select:focus, textarea:focus { box-shadow: none; }
+
+/* ===== バックアップ ===== */
+.bk-opt { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.bk-opt > div:first-child { flex: 1; min-width: 0; }
+.bk-opt b, .bk-remind b { display: block; font-size: 14.5px; }
+.bk-remind { display: flex; align-items: center; gap: 12px; background: var(--panel2); }
+.bk-remind > div:first-child { flex: 1; min-width: 0; }
+@media (max-width: 420px) { .bk-opt, .bk-remind { flex-direction: column; align-items: stretch; } }
