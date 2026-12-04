@@ -15,7 +15,7 @@ const PDF_KINDS = { q: '問題PDF', a: '解答PDF' };
 /* ---------- state ---------- */
 let state = load();
 let session = null; // 演習セッション（メモリのみ）
-const ui = { mats: {}, notes: { mid: 'all', s: 'weak', p: 'all', sel: [] } };
+const ui = { mats: {}, notes: { mid: 'all', s: 'weak', p: 'all', sel: [] }, ai: { text: '', result: null } };
 
 /* localStorage が使えない環境（プライベートブラウズ・埋め込み表示など）でも落ちないようにする。
    その場合はメモリにだけ保持し、ページを閉じると消える。 */
@@ -500,7 +500,7 @@ function home() {
     body = `<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
       <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
-      <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
+      <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
   } else {
     body = `${dashboard(due)}
@@ -708,7 +708,9 @@ function pdfField(m, k) {
 
 function materialForm(m) {
   const isNew = !m;
-  const body = `<section class="card"><form data-form="material" ${m ? `data-m="${m.id}"` : ''}>
+  const body = `${isNew ? `<a class="card ai-entry" href="#/ai"><div><div class="mat-name">AIでまとめて作る</div>
+      <div class="mute small">PDFをAIに読ませて、教材・範囲マップ・問題の紐づけを一度に作成</div></div><span class="ai-arrow">›</span></a>` : ''}
+  <section class="card"><form data-form="material" ${m ? `data-m="${m.id}"` : ''}>
     <label>教材名</label><input class="inp" name="name" value="${esc(m?.name || '')}" placeholder="例: 宅建 過去問2023" required>
     <div class="field-row"><div><label>種類</label>
       <select name="kind">${KINDS.map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
@@ -727,6 +729,153 @@ function materialForm(m) {
   </form></section>` : ''}
   ${m ? `<button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
+}
+
+
+/* ---------- AIでまとめて作る ----------
+   プロンプトをコピー → AIアプリにPDFと一緒に送る → 返ってきたJSONを貼り付けて、教材・範囲マップ・紐づけを一括作成。
+   PDFはこのアプリからAIへは送らない（ユーザーが自分でAIアプリに添付する）。 */
+const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデータ作成を手伝います。
+添付したPDF（参考書・テキスト、問題集・演習プリント・過去問など）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
+
+## 形式
+\`\`\`json
+{
+  "materials": [
+    {
+      "key": "book",
+      "name": "教材名（例: 宅建 テキスト）",
+      "kind": "参考書",
+      "count": 0,
+      "chapters": [
+        {
+          "name": "章の名前",
+          "items": [
+            {
+              "name": "項目（節・テーマ）の名前",
+              "pages": "p.12-18",
+              "note": "この項目の要点を1〜3行で",
+              "links": [{ "material": "drill", "range": "1-5" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "drill",
+      "name": "教材名（例: 宅建 確認プリント）",
+      "kind": "演習プリント",
+      "count": 50,
+      "questions": [{ "n": 1, "title": "問題の短い見出し（10字程度）", "page": 1 }]
+    }
+  ]
+}
+\`\`\`
+
+## ルール
+- 添付したPDF1つにつき、materials を1つ作る。
+- kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
+- 参考書は count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
+- pages は参考書のページ範囲。わからなければ省略する。
+- 問題のある教材は、count を問題の数にする。問題番号は 1 から順に数える。
+- questions は、問題ごとの見出しとPDF上のページ。わからない項目は省略してよい。
+- links は「参考書の項目」と「問題番号の範囲」の対応。material には問題側の key、range には「1-5」「3,7,10」のような番号を書く。対応がはっきりしないときは書かない。
+- 推測で内容を作らない。PDFに書かれていることだけを使う。
+- 出力はJSONのコードブロック1つだけにする。`;
+
+function extractJson(text) {
+  const s = String(text || '').trim();
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fence ? fence[1] : s;
+  const i = body.indexOf('{'), j = body.lastIndexOf('}');
+  if (i < 0 || j <= i) return null;
+  try { return JSON.parse(body.slice(i, j + 1)); } catch (e) { return null; }
+}
+const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+
+/* AIの出力を検証して、作成予定のデータにする（まだ state には入れない） */
+function parseAi(text) {
+  const j = extractJson(text);
+  if (!j || !Array.isArray(j.materials) || !j.materials.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
+  const mats = j.materials.slice(0, 20).map((x, i) => {
+    const count = Math.max(0, Math.min(3000, parseInt(x.count, 10) || 0));
+    const rawKind = clip(x.kind, 20);
+    const kind = KINDS.includes(rawKind) ? rawKind
+      : /プリント|確認|小テスト/.test(rawKind) ? '演習プリント'
+      : /過去/.test(rawKind) ? '過去問'
+      : /参考|テキスト|教科書/.test(rawKind) ? '参考書'
+      : (count ? '問題集' : '参考書');
+    const name = clip(x.name, 80) || `教材${i + 1}`;
+    const chapters = (Array.isArray(x.chapters) ? x.chapters : []).slice(0, 200).map((c) => ({
+      id: uid(), name: clip(c.name, 80) || '未分類',
+      items: (Array.isArray(c.items) ? c.items : []).slice(0, 300).map((it) => ({
+        id: uid(), name: clip(it.name, 120) || '項目',
+        range: count ? clip(it.range, 200) : '',
+        note: [it.pages ? `📖 ${clip(it.pages, 60)}` : '', clip(it.note, 2000)].filter(Boolean).join('\n'),
+        links: [], _links: Array.isArray(it.links) ? it.links.slice(0, 20) : [],
+      })),
+    }));
+    const questions = {};
+    for (const q of (Array.isArray(x.questions) ? x.questions : [])) {
+      const n = parseInt(q.n, 10);
+      if (!(n >= 1 && n <= count)) continue;
+      const p = { ...blankQ() };
+      if (q.title) p.title = clip(q.title, 60);
+      if (parseInt(q.page, 10) > 0) p.page = parseInt(q.page, 10);
+      questions[n] = p;
+    }
+    return { key: clip(x.key, 40) || name, m: { id: uid(), name, kind, count, questions, chapters } };
+  });
+  // links: key か教材名で問題側を探し、範囲が有効なものだけ残す
+  let linkN = 0;
+  for (const { m } of mats) for (const it of itemsOf(m)) {
+    for (const l of it._links) {
+      const t = mats.find((x) => x.key === l.material || x.m.name === l.material);
+      const range = clip(l.range, 200);
+      if (t && t.m.count && parseRange(range, t.m.count).length) { it.links.push({ mid: t.m.id, range }); linkN++; }
+    }
+    delete it._links;
+  }
+  return { mats: mats.map((x) => x.m), linkN };
+}
+
+function aiView() {
+  const r = ui.ai.result;
+  const preview = r && r.mats ? `<section class="card"><form data-form="ai-create">
+      <div class="panel-title" style="font-size:15px">④ この内容で作成</div>
+      <p class="mute small" style="margin:4px 0 6px">紐づけ ${r.linkN}件。PDFもここで選んでおくと、作成と同時に添付されます（あとから教材の設定でも添付できます）。</p>
+      ${r.mats.map((m, i) => {
+        const items = itemsOf(m).length;
+        return `<div class="ai-mat"><div class="mat-name">${esc(m.name)}</div>
+          <div class="mute small">${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
+          ${m.chapters.length ? `<details><summary class="mute small">範囲マップを見る</summary><div class="ai-toc">${m.chapters.map((c) => `<b>${esc(c.name)}</b>${c.items.map((it) => `<div>・${esc(it.name)}${it.links.length ? ' <span class="badge s-ok">紐づけあり</span>' : ''}</div>`).join('')}`).join('')}</div></details>` : ''}
+          ${m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
+            <label>解答PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_a" accept="application/pdf">`
+          : `<label>参考書のPDF（任意・表示用）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">`}
+        </div>`;
+      }).join('')}
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${r.mats.length}件の教材を作成</button></div>
+    </form></section>` : r && r.error ? `<div class="warn">${esc(r.error)}</div>` : '';
+  const body = `
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
+      <p class="mute small" style="margin:4px 0 10px">ChatGPT・Claude・GeminiなどのAIアプリで使います。</p>
+      <div class="row"><button class="btn primary" data-act="ai-copy">プロンプトをコピー</button></div>
+      <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
+        <textarea id="ai-prompt" class="ai-prompt" readonly>${esc(AI_PROMPT)}</textarea></details>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">② AIに送る</div>
+      <p class="mute small" style="margin:4px 0 0">AIアプリで、参考書や演習プリントのPDFを添付して、コピーしたプロンプトを貼り付けて送信します。参考書と問題のPDFを一緒に送ると、項目と問題番号の紐づけまで作られます。</p>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
+      <textarea id="ai-input" style="margin-top:8px;min-height:140px" placeholder="AIの返答をそのまま全部貼り付け">${esc(ui.ai.text)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="ai-parse">読み取る</button></div>
+      <p class="mute small" style="margin:8px 0 0">AIの読み取りは間違うことがあります。作成後に範囲マップや問題数を確認してください。</p>
+    </section>
+    ${preview}`;
+  render({ title: 'AIでまとめて作る', back: '/new', body });
 }
 
 /* ---------- practice ---------- */
@@ -878,6 +1027,7 @@ function route() {
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
   if (!p.length) return home();
   if (p[0] === 'new') return materialForm(null);
+  if (p[0] === 'ai') return aiView();
   if (p[0] === 'm' && p[1]) {
     const m = find(p[1]);
     if (!m) return go('/');
@@ -894,6 +1044,20 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
 
 /* ---------- events ---------- */
 const acts = {
+  async 'ai-copy'() {
+    try { await navigator.clipboard.writeText(AI_PROMPT); toast('プロンプトをコピーしました'); }
+    catch (e) {
+      const d = document.querySelector('#ai-prompt')?.closest('details'); if (d) d.open = true;
+      const t = document.getElementById('ai-prompt'); if (t) { t.focus(); t.select(); }
+      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
+    }
+  },
+  'ai-parse'() {
+    ui.ai.text = document.getElementById('ai-input').value;
+    ui.ai.result = parseAi(ui.ai.text);
+    route();
+    if (ui.ai.result.mats) setTimeout(() => document.querySelector('form[data-form=ai-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  },
   theme(el) { theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route(); },
   sample() {
     // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
@@ -1096,6 +1260,22 @@ document.addEventListener('submit', async (e) => {
     }
     if (failed.length) { toast(`${failed.join('・')}を読み込めませんでした`); btn.disabled = false; return route(); }
     go(`/m/${m.id}`);
+  } else if (kind === 'ai-create') {
+    const r = ui.ai.result;
+    if (!r || !r.mats) return;
+    f.querySelector('button[type=submit]').disabled = true;
+    state.materials.push(...r.mats); save();
+    const failed = [];
+    for (const [i, m] of r.mats.entries()) {
+      for (const k of ['q', 'a']) {
+        const file = d[`aipdf_${i}_${k}`];
+        if (file && file.size > 0) { try { await attachPdf(m, k, file); } catch (err) { failed.push(`${m.name}の${PDF_KINDS[k]}`); } }
+      }
+    }
+    const first = r.mats[0];
+    ui.ai = { text: '', result: null };
+    toast(failed.length ? `${failed.join('・')}を読み込めませんでした` : `${r.mats.length}件の教材を作成しました`);
+    go(r.mats.length === 1 ? `/m/${first.id}` : '/');
   } else if (kind === 'autopage') {
     const m = find(f.dataset.m);
     const start = Math.max(1, parseInt(d.start, 10) || 1);
