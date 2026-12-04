@@ -113,6 +113,7 @@ const dueText = (s) => {
   return d <= 0 ? '今日' : d === 1 ? '明日' : `${d}日後`;
 };
 const find = (id) => state.materials.find((m) => m.id === id);
+const shown = () => state.materials.filter((m) => !m.hidden); // 非表示の教材は、ホーム・今日の復習・集計から外す
 const go = (h) => { location.hash = '#' + h; };
 
 /* confirm() の代わりに画面内ダイアログを使う（埋め込み表示やホーム画面アプリでは confirm が効かないことがある） */
@@ -347,7 +348,7 @@ function dueList(mids) {
   const t = today();
   const out = [];
   for (const m of state.materials) {
-    if (mids && !mids.includes(m.id)) continue;
+    if (mids ? !mids.includes(m.id) : m.hidden) continue;
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
       if (q.due && q.due <= t && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due });
@@ -460,7 +461,7 @@ function weekBars() {
 }
 function totals() {
   const t = { new: 0, weak: 0, ok: 0, auto: 0 };
-  for (const m of state.materials) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
+  for (const m of shown()) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
   return t;
 }
 function dashboard(due) {
@@ -504,11 +505,12 @@ function home() {
     </section>`;
   } else {
     const bk = needBackup();
+    const hiddenN = state.materials.length - shown().length;
     body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
       ${dashboard(due)}
-      <div class="section-title">教材</div>
-      <div class="mats">${state.materials.map(materialCard).join('')}</div>
+      <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
+      <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
       <a class="btn block" href="#/new">＋ 教材を追加</a>`;
   }
   render({ title: '自動化スタディ', tab: 'home', body });
@@ -730,10 +732,30 @@ function materialForm(m) {
       <div><label>1ページあたりの問題数</label><input class="inp" name="per" type="number" min="1" value="1"></div></div>
     <div class="row" style="margin-top:12px"><button class="btn" type="submit">割り当てる</button></div>
   </form></section>` : ''}
-  ${m ? `<button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
+  ${m ? `<button class="btn block" data-act="hide-one" data-m="${m.id}">${m.hidden ? 'ホームに表示する' : 'ホームから非表示にする'}</button>
+  <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
 }
 
+
+
+/* ---------- 教材の整理（表示・非表示） ---------- */
+function manageView() {
+  const rows = state.materials.map((m) => {
+    const sub = m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${itemsOf(m).length}項目`;
+    return `<div class="mg-row ${m.hidden ? 'off' : ''}">
+      <div class="mg-main"><div class="mat-name">${esc(m.name)}</div><div class="mute small">${sub}</div></div>
+      <button class="switch ${m.hidden ? '' : 'on'}" role="switch" aria-checked="${!m.hidden}" aria-label="${esc(m.name)}をホームに表示" data-act="toggle-hidden" data-m="${m.id}"><i></i></button>
+    </div>`;
+  }).join('');
+  const body = `
+    <section class="card">
+      <p class="mute small" style="margin:0 0 6px">オフにした教材は、ホーム・今日の復習・集計に出なくなります。記録やPDFは消えず、いつでも戻せます。</p>
+      <div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="show-all">すべて表示</button><button class="btn sm" data-act="hide-all">すべて非表示</button></div>
+      ${rows || '<div class="mute small">教材がありません</div>'}
+    </section>`;
+  render({ title: '教材の整理', back: '/', body });
+}
 
 /* ---------- AIでまとめて作る ----------
    プロンプトをコピー → AIアプリにPDFと一緒に送る → 返ってきたJSONを貼り付けて、教材・範囲マップ・紐づけを一括作成。
@@ -1033,6 +1055,7 @@ function route() {
   if (!p.length) return home();
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
+  if (p[0] === 'manage') return manageView();
   if (p[0] === 'm' && p[1]) {
     const m = find(p[1]);
     if (!m) return go('/');
@@ -1195,6 +1218,16 @@ const acts = {
     if (!(await ask('この章と中の項目をすべて削除しますか？'))) return;
     const m = find(el.dataset.m);
     m.chapters = m.chapters.filter((c) => c.id !== el.dataset.c); save(); route();
+  },
+  'toggle-hidden'(el) {
+    const m = find(el.dataset.m); if (!m) return;
+    m.hidden = !m.hidden; save(); route();
+  },
+  'show-all'() { state.materials.forEach((m) => { delete m.hidden; }); save(); route(); },
+  'hide-all'() { state.materials.forEach((m) => { m.hidden = true; }); save(); route(); },
+  'hide-one'(el) {
+    const m = find(el.dataset.m); if (!m) return;
+    m.hidden = !m.hidden; save(); toast(m.hidden ? 'ホームから非表示にしました' : 'ホームに表示します'); route();
   },
   async 'del-material'(el) {
     const m = find(el.dataset.m);
