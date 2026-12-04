@@ -864,16 +864,46 @@ function parseAi(text) {
   return { mats: mats.map((x) => x.m), linkN };
 }
 
+
+/* 既存の教材をAIの結果で上書きする。判定の記録・自分のノート・PDFは残す */
+function overwriteMaterial(ex, m) {
+  ex.name = m.name; ex.kind = m.kind; ex.count = m.count;
+  const old = ex.chapters || [];
+  ex.chapters = m.chapters.map((c) => {
+    const oc = old.find((x) => x.name === c.name);
+    return {
+      ...c, id: oc ? oc.id : c.id,
+      items: c.items.map((it) => {
+        const oi = oc && oc.items.find((x) => x.name === it.name);
+        if (!oi) return it;
+        return { ...it, id: oi.id, note: (oi.note || '').trim() ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []) };
+      }),
+    };
+  });
+  for (const [n, q] of Object.entries(m.questions)) {
+    const cur = getQ(ex, +n);
+    ex.questions[n] = { ...cur, title: q.title || cur.title, page: q.page ?? cur.page };
+  }
+  return ex;
+}
+
 function aiView() {
   const r = ui.ai.result;
   const preview = r && r.mats ? `<section class="card"><form data-form="ai-create">
       <div class="panel-title" style="font-size:15px">④ この内容で作成</div>
       <p class="mute small" style="margin:4px 0 6px">紐づけ ${r.linkN}件。PDFもここで選んでおくと、作成と同時に添付されます（あとから教材の設定でも添付できます）。</p>
+      ${state.materials.length ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いたノート・添付済みのPDFは残ります。</p>' : ''}
       ${r.mats.map((m, i) => {
         const items = itemsOf(m).length;
+        const same = state.materials.find((x) => x.name.trim() === m.name.trim());
+        const target = `<label>入れ方</label><select name="aitarget_${i}">
+            <option value="">新しい教材として追加</option>
+            ${state.materials.map((x) => `<option value="${x.id}" ${same && same.id === x.id ? 'selected' : ''}>上書き：${esc(x.name)}</option>`).join('')}
+          </select>`;
         return `<div class="ai-mat"><div class="mat-name">${esc(m.name)}</div>
           <div class="mute small">${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
           ${m.chapters.length ? `<details><summary class="mute small">範囲マップを見る</summary><div class="ai-toc">${m.chapters.map((c) => `<b>${esc(c.name)}</b>${c.items.map((it) => `<div>・${esc(it.name)}${it.links.length ? ' <span class="badge s-ok">紐づけあり</span>' : ''}</div>`).join('')}`).join('')}</div></details>` : ''}
+          ${state.materials.length ? target : ''}
           ${m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
             <label>解答PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_a" accept="application/pdf">`
           : `<label>参考書のPDF（任意・表示用）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">`}
@@ -1365,18 +1395,27 @@ document.addEventListener('submit', async (e) => {
     const r = ui.ai.result;
     if (!r || !r.mats) return;
     f.querySelector('button[type=submit]').disabled = true;
-    state.materials.push(...r.mats); save();
+    // 上書き先を決めて、紐づけの教材IDを最終的なIDに付け替える
+    const targets = r.mats.map((m, i) => find(d[`aitarget_${i}`] || '') || null);
+    const idMap = {};
+    r.mats.forEach((m, i) => { idMap[m.id] = targets[i] ? targets[i].id : m.id; });
+    for (const m of r.mats) for (const it of itemsOf(m)) it.links = it.links.map((l) => ({ ...l, mid: idMap[l.mid] || l.mid }));
+    const finals = r.mats.map((m, i) => (targets[i] ? overwriteMaterial(targets[i], m) : (state.materials.push(m), m)));
+    save();
+    let updated = targets.filter(Boolean).length;
     const failed = [];
-    for (const [i, m] of r.mats.entries()) {
+    for (const [i, m] of finals.entries()) {
       for (const k of ['q', 'a']) {
         const file = d[`aipdf_${i}_${k}`];
         if (file && file.size > 0) { try { await attachPdf(m, k, file); } catch (err) { failed.push(`${m.name}の${PDF_KINDS[k]}`); } }
       }
     }
-    const first = r.mats[0];
+    const first = finals[0];
     ui.ai = { text: '', result: null };
-    toast(failed.length ? `${failed.join('・')}を読み込めませんでした` : `${r.mats.length}件の教材を作成しました`);
-    go(r.mats.length === 1 ? `/m/${first.id}` : '/');
+    const added = finals.length - updated;
+    toast(failed.length ? `${failed.join('・')}を読み込めませんでした`
+      : [added ? `${added}件を追加` : '', updated ? `${updated}件を上書き` : ''].filter(Boolean).join('・') + 'しました');
+    go(finals.length === 1 ? `/m/${first.id}` : '/');
   } else if (kind === 'autopage') {
     const m = find(f.dataset.m);
     const start = Math.max(1, parseInt(d.start, 10) || 1);
