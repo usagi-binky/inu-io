@@ -1040,7 +1040,8 @@ function practiceDone() {
 function notesView() {
   const f = ui.notes;
   const rows = [];
-  for (const m of state.materials) {
+  if (f.mid !== 'all' && !shown().some((m) => m.id === f.mid)) f.mid = 'all'; // 非表示にした教材が選ばれていたら「すべて」に戻す
+  for (const m of shown()) {
     if (f.mid !== 'all' && f.mid !== m.id) continue;
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
@@ -1061,7 +1062,7 @@ function notesView() {
 
   const chip = (act, k, v, label) => `<button class="chip ${f[k] === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${esc(label)}</button>`;
   const body = `
-    <div class="chips"><span class="mute small" style="align-self:center">教材</span>${chip('nf-mid', 'mid', 'all', 'すべて')}${state.materials.map((m) => chip('nf-mid', 'mid', m.id, m.name)).join('')}</div>
+    <div class="chips"><span class="mute small" style="align-self:center">教材</span>${chip('nf-mid', 'mid', 'all', 'すべて')}${shown().map((m) => chip('nf-mid', 'mid', m.id, m.name)).join('')}</div>
     <div class="chips"><span class="mute small" style="align-self:center">判定</span>${chip('nf-s', 's', 'weak', '未理解')}${chip('nf-s', 's', 'ok', '理解')}${chip('nf-s', 's', 'all', 'すべて')}</div>
     <div class="chips"><span class="mute small" style="align-self:center">期間</span>${chip('nf-p', 'p', 'today', '今日')}${chip('nf-p', 'p', 'week', '今週')}${chip('nf-p', 'p', 'all', 'すべて')}</div>
     <section class="card">
