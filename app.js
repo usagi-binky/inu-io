@@ -503,7 +503,10 @@ function home() {
       <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
   } else {
-    body = `${dashboard(due)}
+    const bk = needBackup();
+    body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
+        <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
+      ${dashboard(due)}
       <div class="section-title">教材</div>
       <div class="mats">${state.materials.map(materialCard).join('')}</div>
       <a class="btn block" href="#/new">＋ 教材を追加</a>`;
@@ -1009,10 +1012,12 @@ function settingsView() {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
-      <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。添付したPDFはJSONに含まれないため、移行後は教材の設定から添付し直してください（ページ登録は残ります）。</p>
-      <div class="row"><button class="btn primary" data-act="export">書き出す</button>
-        <label class="btn" style="margin:0;color:var(--text);font-size:14px">読み込む<input type="file" accept="application/json" id="import" hidden></label>
-        <button class="btn" data-act="export-copy">コピー</button></div>
+      <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。<br>最後のバックアップ：${state.lastBackup ? `${state.lastBackup.replace(/-/g, '/')}（${agoText(state.lastBackup)}）` : 'まだありません'}</p>
+      <div class="bk-opt"><div><b>まるごと（PDFも含む）</b><span class="mute small">読み込むとPDFまで元通りになります。PDFが多いとファイルが大きくなります。</span></div>
+        <button class="btn primary" data-act="export-full">書き出す</button></div>
+      <div class="bk-opt"><div><b>データだけ（軽い）</b><span class="mute small">判定・メモ・範囲マップのみ。PDFは移行後に教材の設定から添付し直します。</span></div>
+        <div class="row" style="flex-wrap:nowrap"><button class="btn" data-act="export">書き出す</button><button class="btn" data-act="export-copy">コピー</button></div></div>
+      <div class="row" style="margin-top:12px"><label class="btn" style="margin:0;color:var(--text);font-size:14px">バックアップを読み込む<input type="file" accept="application/json,.json" id="import" hidden></label></div>
       <details style="margin-top:12px"><summary class="mute small" style="cursor:pointer">貼り付けて読み込む</summary>
         <textarea id="import-text" style="margin-top:8px" placeholder="コピーしたバックアップを貼り付け"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-act="import-text">読み込む</button></div></details>
@@ -1041,6 +1046,49 @@ function route() {
   go('/');
 }
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
+
+
+/* ---------- backup ---------- */
+const BACKUP_DAYS = 7;
+function markBackup() { state.lastBackup = today(); save(); }
+function needBackup() {
+  if (ui.backupLater || !state.materials.length) return null;
+  const used = state.materials.some((m) => Object.keys(m.questions).length || itemsOf(m).some((i) => (i.note || '').trim()));
+  if (!used) return null;
+  if (!state.lastBackup) return 'まだバックアップしていません';
+  const d = daysAgo(state.lastBackup);
+  return d >= BACKUP_DAYS ? `最後のバックアップから${d}日たっています` : null;
+}
+const bufToB64 = (buf) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).split(',')[1] || '');
+  r.onerror = () => rej(r.error);
+  r.readAsDataURL(new Blob([buf]));
+});
+function b64ToBuf(b64) {
+  const s = atob(b64), u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u.buffer;
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function exportFull() {
+  const pdfs = {};
+  let missing = 0;
+  for (const m of state.materials) for (const k of ['q', 'a']) {
+    if (!m.pdf || !m.pdf[k]) continue;
+    const buf = await DB.get(`${m.id}:${k}`);
+    if (buf) pdfs[`${m.id}:${k}`] = await bufToB64(buf); else missing++;
+  }
+  markBackup();
+  const n = Object.keys(pdfs).length;
+  download(new Blob([JSON.stringify({ ...state, pdfs })], { type: 'application/json' }), `jidouka-study-full-${today().replace(/-/g, '')}.json`);
+  return { n, missing };
+}
 
 /* ---------- events ---------- */
 const acts = {
@@ -1186,13 +1234,21 @@ const acts = {
     toast('コピーしました');
   },
   export() {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-    a.download = `jidouka-study-backup-${today().replace(/-/g, '')}.json`;
-    a.click(); URL.revokeObjectURL(a.href);
+    markBackup();
+    download(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), `jidouka-study-backup-${today().replace(/-/g, '')}.json`);
+    route();
   },
+  async 'export-full'(el) {
+    el.disabled = true; el.textContent = '準備中…';
+    try {
+      const r = await exportFull();
+      toast(r.missing ? `PDF ${r.n}件を含めました（${r.missing}件はこの端末に見つかりませんでした）` : `PDF ${r.n}件を含めて書き出しました`);
+    } catch (e) { toast('書き出せませんでした'); }
+    route();
+  },
+  'backup-later'() { ui.backupLater = true; route(); },
   async 'export-copy'() {
-    try { await navigator.clipboard.writeText(JSON.stringify(state)); toast('バックアップをコピーしました'); }
+    try { await navigator.clipboard.writeText(JSON.stringify(state)); markBackup(); toast('バックアップをコピーしました'); route(); }
     catch (e) { toast('コピーできませんでした。「書き出す」を使ってください'); }
   },
   'import-text'() { applyImport(document.getElementById('import-text').value); },
@@ -1207,8 +1263,20 @@ async function applyImport(text) {
   let s;
   try { s = JSON.parse(text); } catch (e) { s = null; }
   if (!s || !Array.isArray(s.materials)) return toast('読み込めませんでした');
-  if (!(await ask('今のデータを置き換えます。よろしいですか？', '置き換える'))) return;
-  state = s; save(); toast('読み込みました'); route();
+  const pdfs = s.pdfs && typeof s.pdfs === 'object' ? s.pdfs : null;
+  const nPdf = pdfs ? Object.keys(pdfs).length : 0;
+  if (!(await ask(`今のデータを置き換えます。${nPdf ? `（PDF ${nPdf}件も復元します）` : ''}よろしいですか？`, '置き換える'))) return;
+  delete s.pdfs;
+  let failed = 0;
+  if (pdfs) {
+    for (const [key, b64] of Object.entries(pdfs)) {
+      if (!/^[\w-]+:[qa]$/.test(key) || typeof b64 !== 'string') continue;
+      try { await DB.put(key, b64ToBuf(b64)); docCache.delete(key); } catch (e) { failed++; }
+    }
+  }
+  state = s; save();
+  toast(failed ? `読み込みました（PDF ${failed}件は復元できませんでした）` : nPdf ? `PDF ${nPdf}件も含めて読み込みました` : '読み込みました');
+  route();
 }
 
 document.addEventListener('click', (e) => {
