@@ -113,6 +113,7 @@ const dueText = (s) => {
   return d <= 0 ? '今日' : d === 1 ? '明日' : `${d}日後`;
 };
 const find = (id) => state.materials.find((m) => m.id === id);
+const shown = () => state.materials.filter((m) => !m.hidden); // 非表示の教材は、ホーム・今日の復習・集計から外す
 const go = (h) => { location.hash = '#' + h; };
 
 /* confirm() の代わりに画面内ダイアログを使う（埋め込み表示やホーム画面アプリでは confirm が効かないことがある） */
@@ -347,7 +348,7 @@ function dueList(mids) {
   const t = today();
   const out = [];
   for (const m of state.materials) {
-    if (mids && !mids.includes(m.id)) continue;
+    if (mids ? !mids.includes(m.id) : m.hidden) continue;
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
       if (q.due && q.due <= t && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due });
@@ -460,7 +461,7 @@ function weekBars() {
 }
 function totals() {
   const t = { new: 0, weak: 0, ok: 0, auto: 0 };
-  for (const m of state.materials) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
+  for (const m of shown()) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
   return t;
 }
 function dashboard(due) {
@@ -504,11 +505,12 @@ function home() {
     </section>`;
   } else {
     const bk = needBackup();
+    const hiddenN = state.materials.length - shown().length;
     body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
       ${dashboard(due)}
-      <div class="section-title">教材</div>
-      <div class="mats">${state.materials.map(materialCard).join('')}</div>
+      <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
+      <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
       <a class="btn block" href="#/new">＋ 教材を追加</a>`;
   }
   render({ title: '自動化スタディ', tab: 'home', body });
@@ -730,10 +732,30 @@ function materialForm(m) {
       <div><label>1ページあたりの問題数</label><input class="inp" name="per" type="number" min="1" value="1"></div></div>
     <div class="row" style="margin-top:12px"><button class="btn" type="submit">割り当てる</button></div>
   </form></section>` : ''}
-  ${m ? `<button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
+  ${m ? `<button class="btn block" data-act="hide-one" data-m="${m.id}">${m.hidden ? 'ホームに表示する' : 'ホームから非表示にする'}</button>
+  <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
 }
 
+
+
+/* ---------- 教材の整理（表示・非表示） ---------- */
+function manageView() {
+  const rows = state.materials.map((m) => {
+    const sub = m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${itemsOf(m).length}項目`;
+    return `<div class="mg-row ${m.hidden ? 'off' : ''}">
+      <div class="mg-main"><div class="mat-name">${esc(m.name)}</div><div class="mute small">${sub}</div></div>
+      <button class="switch ${m.hidden ? '' : 'on'}" role="switch" aria-checked="${!m.hidden}" aria-label="${esc(m.name)}をホームに表示" data-act="toggle-hidden" data-m="${m.id}"><i></i></button>
+    </div>`;
+  }).join('');
+  const body = `
+    <section class="card">
+      <p class="mute small" style="margin:0 0 6px">オフにした教材は、ホーム・今日の復習・集計に出なくなります。記録やPDFは消えず、いつでも戻せます。</p>
+      <div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="show-all">すべて表示</button><button class="btn sm" data-act="hide-all">すべて非表示</button></div>
+      ${rows || '<div class="mute small">教材がありません</div>'}
+    </section>`;
+  render({ title: '教材の整理', back: '/', body });
+}
 
 /* ---------- AIでまとめて作る ----------
    プロンプトをコピー → AIアプリにPDFと一緒に送る → 返ってきたJSONを貼り付けて、教材・範囲マップ・紐づけを一括作成。
@@ -842,16 +864,46 @@ function parseAi(text) {
   return { mats: mats.map((x) => x.m), linkN };
 }
 
+
+/* 既存の教材をAIの結果で上書きする。判定の記録・自分のノート・PDFは残す */
+function overwriteMaterial(ex, m) {
+  ex.name = m.name; ex.kind = m.kind; ex.count = m.count;
+  const old = ex.chapters || [];
+  ex.chapters = m.chapters.map((c) => {
+    const oc = old.find((x) => x.name === c.name);
+    return {
+      ...c, id: oc ? oc.id : c.id,
+      items: c.items.map((it) => {
+        const oi = oc && oc.items.find((x) => x.name === it.name);
+        if (!oi) return it;
+        return { ...it, id: oi.id, note: (oi.note || '').trim() ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []) };
+      }),
+    };
+  });
+  for (const [n, q] of Object.entries(m.questions)) {
+    const cur = getQ(ex, +n);
+    ex.questions[n] = { ...cur, title: q.title || cur.title, page: q.page ?? cur.page };
+  }
+  return ex;
+}
+
 function aiView() {
   const r = ui.ai.result;
   const preview = r && r.mats ? `<section class="card"><form data-form="ai-create">
       <div class="panel-title" style="font-size:15px">④ この内容で作成</div>
       <p class="mute small" style="margin:4px 0 6px">紐づけ ${r.linkN}件。PDFもここで選んでおくと、作成と同時に添付されます（あとから教材の設定でも添付できます）。</p>
+      ${state.materials.length ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いたノート・添付済みのPDFは残ります。</p>' : ''}
       ${r.mats.map((m, i) => {
         const items = itemsOf(m).length;
+        const same = state.materials.find((x) => x.name.trim() === m.name.trim());
+        const target = `<label>入れ方</label><select name="aitarget_${i}">
+            <option value="">新しい教材として追加</option>
+            ${state.materials.map((x) => `<option value="${x.id}" ${same && same.id === x.id ? 'selected' : ''}>上書き：${esc(x.name)}</option>`).join('')}
+          </select>`;
         return `<div class="ai-mat"><div class="mat-name">${esc(m.name)}</div>
           <div class="mute small">${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
           ${m.chapters.length ? `<details><summary class="mute small">範囲マップを見る</summary><div class="ai-toc">${m.chapters.map((c) => `<b>${esc(c.name)}</b>${c.items.map((it) => `<div>・${esc(it.name)}${it.links.length ? ' <span class="badge s-ok">紐づけあり</span>' : ''}</div>`).join('')}`).join('')}</div></details>` : ''}
+          ${state.materials.length ? target : ''}
           ${m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
             <label>解答PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_a" accept="application/pdf">`
           : `<label>参考書のPDF（任意・表示用）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">`}
@@ -1033,6 +1085,7 @@ function route() {
   if (!p.length) return home();
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
+  if (p[0] === 'manage') return manageView();
   if (p[0] === 'm' && p[1]) {
     const m = find(p[1]);
     if (!m) return go('/');
@@ -1196,6 +1249,16 @@ const acts = {
     const m = find(el.dataset.m);
     m.chapters = m.chapters.filter((c) => c.id !== el.dataset.c); save(); route();
   },
+  'toggle-hidden'(el) {
+    const m = find(el.dataset.m); if (!m) return;
+    m.hidden = !m.hidden; save(); route();
+  },
+  'show-all'() { state.materials.forEach((m) => { delete m.hidden; }); save(); route(); },
+  'hide-all'() { state.materials.forEach((m) => { m.hidden = true; }); save(); route(); },
+  'hide-one'(el) {
+    const m = find(el.dataset.m); if (!m) return;
+    m.hidden = !m.hidden; save(); toast(m.hidden ? 'ホームから非表示にしました' : 'ホームに表示します'); route();
+  },
   async 'del-material'(el) {
     const m = find(el.dataset.m);
     if (!(await ask(`「${m.name}」と記録をすべて削除しますか？`))) return;
@@ -1332,18 +1395,27 @@ document.addEventListener('submit', async (e) => {
     const r = ui.ai.result;
     if (!r || !r.mats) return;
     f.querySelector('button[type=submit]').disabled = true;
-    state.materials.push(...r.mats); save();
+    // 上書き先を決めて、紐づけの教材IDを最終的なIDに付け替える
+    const targets = r.mats.map((m, i) => find(d[`aitarget_${i}`] || '') || null);
+    const idMap = {};
+    r.mats.forEach((m, i) => { idMap[m.id] = targets[i] ? targets[i].id : m.id; });
+    for (const m of r.mats) for (const it of itemsOf(m)) it.links = it.links.map((l) => ({ ...l, mid: idMap[l.mid] || l.mid }));
+    const finals = r.mats.map((m, i) => (targets[i] ? overwriteMaterial(targets[i], m) : (state.materials.push(m), m)));
+    save();
+    let updated = targets.filter(Boolean).length;
     const failed = [];
-    for (const [i, m] of r.mats.entries()) {
+    for (const [i, m] of finals.entries()) {
       for (const k of ['q', 'a']) {
         const file = d[`aipdf_${i}_${k}`];
         if (file && file.size > 0) { try { await attachPdf(m, k, file); } catch (err) { failed.push(`${m.name}の${PDF_KINDS[k]}`); } }
       }
     }
-    const first = r.mats[0];
+    const first = finals[0];
     ui.ai = { text: '', result: null };
-    toast(failed.length ? `${failed.join('・')}を読み込めませんでした` : `${r.mats.length}件の教材を作成しました`);
-    go(r.mats.length === 1 ? `/m/${first.id}` : '/');
+    const added = finals.length - updated;
+    toast(failed.length ? `${failed.join('・')}を読み込めませんでした`
+      : [added ? `${added}件を追加` : '', updated ? `${updated}件を上書き` : ''].filter(Boolean).join('・') + 'しました');
+    go(finals.length === 1 ? `/m/${first.id}` : '/');
   } else if (kind === 'autopage') {
     const m = find(f.dataset.m);
     const start = Math.max(1, parseInt(d.start, 10) || 1);

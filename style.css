@@ -390,3 +390,15 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .bk-remind { display: flex; align-items: center; gap: 12px; background: var(--panel2); }
 .bk-remind > div:first-child { flex: 1; min-width: 0; }
 @media (max-width: 420px) { .bk-opt, .bk-remind { flex-direction: column; align-items: stretch; } }
+
+/* ===== 教材の整理 ===== */
+.section-head { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 2px 0; }
+.section-head .section-title { margin: 0; }
+.link-sm { font-size: 13px; color: var(--deep); font-weight: 600; }
+.mg-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.mg-main { flex: 1; min-width: 0; }
+.mg-row.off .mg-main { opacity: .45; }
+.switch { position: relative; width: 50px; height: 30px; border-radius: 15px; border: none; padding: 0; cursor: pointer; background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line); flex: none; transition: background .15s; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--line); transition: left .15s; }
+.switch.on { background: var(--btn); box-shadow: none; }
+.switch.on i { left: 23px; box-shadow: none; }
