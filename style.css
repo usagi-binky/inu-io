@@ -350,3 +350,13 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
   .tubes u { height: 150px; }
   .dash-hero { justify-content: center; gap: 28px; }
 }
+
+/* ===== AIでまとめて作る ===== */
+.ai-entry { display: flex; align-items: center; gap: 12px; }
+.ai-entry > div { flex: 1; }
+.ai-arrow { font-size: 26px; color: var(--btn); line-height: 1; }
+.ai-prompt { margin-top: 8px; min-height: 220px; font-size: 12.5px; line-height: 1.6; }
+.ai-mat { padding: 14px 0; border-top: 1px solid var(--line); }
+.ai-mat:first-of-type { border-top: none; }
+.ai-toc { margin-top: 8px; font-size: 13px; line-height: 1.7; }
+.ai-toc b { display: block; margin-top: 6px; }
