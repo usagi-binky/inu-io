@@ -26,10 +26,17 @@ function warnVolatile(what) {
   storageWarned = true;
   setTimeout(() => toast(`この環境では${what}を保存できません。ページを閉じると消えます`), 0);
 }
+// AIで取り込んだままのノート（📖で始まる）を noteBase に控え、自分で書いたノートと区別する
+function markAiNotes(s) {
+  for (const m of s.materials || []) for (const c of m.chapters || []) for (const it of c.items || []) {
+    if (it.noteBase === undefined && /^📖/.test(it.note || '')) it.noteBase = it.note;
+  }
+  return s;
+}
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.materials)) return s;
+    if (s && Array.isArray(s.materials)) return markAiNotes(s);
   } catch (e) { /* ignore */ }
   return { materials: [] };
 }
@@ -585,7 +592,11 @@ function questionsView(m, u, c) {
 }
 
 // AI取り込みで付く「📖 ページ」行だけならノートなし扱い
-const noted = (i) => (i.note || '').replace(/^📖[^\n]*\n?/, '').trim();
+const noted = (i) => {
+  const n = (i.note || '').trim();
+  if (!n || n === (i.noteBase || '').trim()) return '';
+  return n.replace(/^📖[^\n]*\n?/, '').trim();
+};
 
 function questionPanel(m, n) {
   const q = getQ(m, n);
@@ -856,6 +867,8 @@ function extractJson(text) {
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
 
 /* AIの出力を検証して、作成予定のデータにする（まだ state には入れない） */
+const aiNote = (it) => [it.pages ? `📖 ${clip(it.pages, 60)}` : '', clip(it.note, 2000)].filter(Boolean).join('\n');
+
 function parseAi(text) {
   const j = extractJson(text);
   if (!j || !Array.isArray(j.materials) || !j.materials.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
@@ -873,7 +886,7 @@ function parseAi(text) {
       items: (Array.isArray(c.items) ? c.items : []).slice(0, 300).map((it) => ({
         id: uid(), name: clip(it.name, 120) || '項目',
         range: count ? clip(it.range, 200) : '',
-        note: [it.pages ? `📖 ${clip(it.pages, 60)}` : '', clip(it.note, 2000)].filter(Boolean).join('\n'),
+        note: aiNote(it), noteBase: aiNote(it),
         links: [], _links: Array.isArray(it.links) ? it.links.slice(0, 20) : [],
       })),
     }));
@@ -1379,7 +1392,7 @@ async function applyImport(text) {
       try { await DB.put(key, b64ToBuf(b64)); docCache.delete(key); } catch (e) { failed++; }
     }
   }
-  state = s; save();
+  state = markAiNotes(s); save();
   toast(failed ? `読み込みました（PDF ${failed}件は復元できませんでした）` : nPdf ? `PDF ${nPdf}件も含めて読み込みました` : '読み込みました');
   route();
 }
