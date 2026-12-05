@@ -751,7 +751,7 @@ function materialForm(m) {
   </form></section>` : ''}
   ${m ? `<button class="btn block" data-act="hide-one" data-m="${m.id}">${m.hidden ? 'ホームに表示する' : 'ホームから非表示にする'}</button>
   <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>
-  ${wipePanel(m)}` : ''}`;
+  ${WIPES.some((w) => w.has(m)) ? `<a class="btn block" style="margin-top:18px" href="#/m/${m.id}/wipe">まとめて消す…</a>` : ''}` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
 }
 
@@ -768,14 +768,14 @@ const WIPES = [
   { k: 'page', label: '問題・解答PDFのページ登録', has: (m) => Object.values(m.questions).some((q) => q.page || q.apage) },
   { k: 'pdf', label: '添付したPDF', has: (m) => !!(m.pdf && (m.pdf.q || m.pdf.a)) },
 ];
-function wipePanel(m) {
+function wipeView(m) {
   const opts = WIPES.filter((w) => w.has(m));
-  if (!opts.length) return '';
-  return `<details class="card" style="margin-top:18px"><summary class="mute small">まとめて消す</summary>
-    <p class="mute small" style="margin:8px 0">選んだものだけ消えます。元に戻せないので、心配なら先にバックアップしてください。</p>
-    ${opts.map((w) => `<label class="row" style="gap:8px;margin:8px 0;font-weight:400"><input type="checkbox" class="wipe" value="${w.k}">${w.label}</label>`).join('')}
-    <button class="btn danger block" style="margin-top:10px" data-act="wipe" data-m="${m.id}">選んだものを消す</button>
-  </details>`;
+  const body = opts.length ? `<section class="card">
+    <p class="mute small" style="margin:0 0 8px">消したいものを選んでください。選んだものだけ消えます。元に戻せないので、心配なら先に設定からバックアップしてください。</p>
+    ${opts.map((w) => `<label class="row" style="gap:10px;margin:12px 0;font-weight:400;font-size:15px"><input type="checkbox" class="wipe" value="${w.k}">${w.label}</label>`).join('')}
+    <button class="btn danger block" style="margin-top:14px" data-act="wipe" data-m="${m.id}">選んだものを消す</button>
+  </section>` : '<section class="card empty"><p>消せるものはありません。</p></section>';
+  render({ title: 'まとめて消す', back: `/m/${m.id}/edit`, body });
 }
 async function wipe(m, keys) {
   const has = (k) => keys.includes(k);
@@ -1197,6 +1197,7 @@ function route() {
     const m = find(p[1]);
     if (!m) return go('/');
     if (p[2] === 'edit') return materialForm(m);
+    if (p[2] === 'wipe') return wipeView(m);
     // 参考書(問題数0)は範囲マップから開く
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
   }
