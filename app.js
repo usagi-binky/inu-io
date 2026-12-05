@@ -519,7 +519,7 @@ function home() {
 /* 問題数0の教材（参考書など）は、章・項目とノートの状況をサマリーにする */
 function mapSummary(m) {
   const items = itemsOf(m);
-  const withNote = items.filter((i) => (i.note || '').trim()).length;
+  const withNote = items.filter((i) => noted(i)).length;
   return { total: items.length, withNote };
 }
 const pdfBadges = (m) => ['q', 'a'].filter((k) => m.pdf && m.pdf[k]).map((k) => `<span class="badge s-new">${PDF_KINDS[k]}</span>`).join('');
@@ -584,6 +584,9 @@ function questionsView(m, u, c) {
     ${u.sel ? questionPanel(m, u.sel) : '<div class="mute small" style="text-align:center">番号をタップすると詳細が出ます</div>'}`;
 }
 
+// AI取り込みで付く「📖 ページ」行だけならノートなし扱い
+const noted = (i) => (i.note || '').replace(/^📖[^\n]*\n?/, '').trim();
+
 function questionPanel(m, n) {
   const q = getQ(m, n);
   const hasPdf = m.pdf && (m.pdf.q || m.pdf.a);
@@ -620,7 +623,7 @@ function mapView(m, u) {
   const chs = m.chapters || [];
   const items = itemsOf(m);
   const total = items.length;
-  const withNote = items.filter((i) => (i.note || '').trim()).length;
+  const withNote = items.filter((i) => noted(i)).length;
   const sel = items.find((i) => i.id === u.item);
 
   const summary = total
@@ -635,7 +638,7 @@ function mapView(m, u) {
       <div class="chapter-head"><span>${esc(ch.name)}</span><button data-act="del-chapter" data-m="${m.id}" data-c="${ch.id}">章を削除</button></div>
       ${ch.items.map((it) => {
         const { c: ic, total } = itemCounts(m, it);
-        const hasNote = (it.note || '').trim();
+        const hasNote = noted(it);
         const pct = total ? Math.round((ic.auto / total) * 100) : null;
         return `<button class="node ${hasNote ? '' : 'empty'} ${sel && sel.id === it.id ? 'sel' : ''}" data-act="pick-item" data-m="${m.id}" data-id="${it.id}">
           <span class="circle ${hasNote ? 'on' : ''}"></span><span class="nm">${esc(it.name)}</span>
@@ -674,7 +677,7 @@ function mapView(m, u) {
 
 function itemPanel(m, it) {
   const { c, total } = itemCounts(m, it);
-  const hasNote = (it.note || '').trim();
+  const hasNote = noted(it);
   const others = state.materials.filter((x) => x.id !== m.id && x.count > 0);
   const links = (it.links || []).map((l, idx) => {
     const lm = find(l.mid);
@@ -910,7 +913,7 @@ function overwriteMaterial(ex, m) {
       items: c.items.map((it) => {
         const oi = oc && oc.items.find((x) => x.name === it.name);
         if (!oi) return it;
-        return { ...it, id: oi.id, note: (oi.note || '').trim() ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []) };
+        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []) };
       }),
     };
   });
@@ -1141,7 +1144,7 @@ const BACKUP_DAYS = 7;
 function markBackup() { state.lastBackup = today(); save(); }
 function needBackup() {
   if (ui.backupLater || !state.materials.length) return null;
-  const used = state.materials.some((m) => Object.keys(m.questions).length || itemsOf(m).some((i) => (i.note || '').trim()));
+  const used = state.materials.some((m) => Object.keys(m.questions).length || itemsOf(m).some((i) => noted(i)));
   if (!used) return null;
   if (!state.lastBackup) return 'まだバックアップしていません';
   const d = daysAgo(state.lastBackup);
