@@ -739,7 +739,7 @@ function materialForm(m) {
       <div><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" required></div></div>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     ${pdfField(m, 'q')}${pdfField(m, 'a')}
-    <p class="mute small">PDFはこの端末のブラウザ内にだけ保存され、外部には送信されません。バックアップのJSONには含まれません。</p>
+    <p class="mute small">PDFはこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${isNew ? '追加する' : '保存'}</button></div>
   </form></section>
   ${m && m.pdf && m.pdf.q ? `<section class="card"><form data-form="autopage" data-m="${m.id}">
@@ -750,7 +750,8 @@ function materialForm(m) {
     <div class="row" style="margin-top:12px"><button class="btn" type="submit">割り当てる</button></div>
   </form></section>` : ''}
   ${m ? `<button class="btn block" data-act="hide-one" data-m="${m.id}">${m.hidden ? 'ホームに表示する' : 'ホームから非表示にする'}</button>
-  <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>` : ''}`;
+  <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>
+  ${itemsOf(m).some((i) => (i.note || '').trim()) ? `<div style="text-align:center;margin-top:18px"><button class="link-sm" style="background:none;border:0;box-shadow:none;color:var(--mute);font-weight:400;text-decoration:underline;cursor:pointer" data-act="clear-notes" data-m="${m.id}">範囲マップのノートをすべて消す</button></div>` : ''}` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
 }
 
@@ -1326,6 +1327,12 @@ const acts = {
   },
   'show-all'() { state.materials.forEach((m) => { delete m.hidden; }); save(); route(); },
   'hide-all'() { state.materials.forEach((m) => { m.hidden = true; }); save(); route(); },
+  async 'clear-notes'(el) {
+    const m = find(el.dataset.m);
+    if (!(await ask(`「${m.name}」の範囲マップのノートをすべて消しますか？（問題の判定やメモは消えません）`, '消す'))) return;
+    itemsOf(m).forEach((i) => { i.note = ''; delete i.noteBase; });
+    save(); toast('ノートを消しました'); route();
+  },
   'hide-one'(el) {
     const m = find(el.dataset.m); if (!m) return;
     m.hidden = !m.hidden; save(); toast(m.hidden ? 'ホームから非表示にしました' : 'ホームに表示します'); route();
