@@ -312,6 +312,7 @@ function parseRange(str, max) {
   const set = new Set();
   String(str || '')
     .replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0))
+    .replace(/[－−—―]/g, '-')
     .split(/[,、，\s]+/)
     .forEach((tok) => {
       const mm = tok.match(/^(\d+)(?:[-〜~ー–](\d+))?$/);
@@ -411,7 +412,7 @@ function parseToc(text) {
     const line = raw.trim().replace(/^[-・*]\s*/, '');
     if (!isItem) { cur = { id: uid(), name: line, items: [] }; chapters.push(cur); continue; }
     if (!cur) { cur = { id: uid(), name: '未分類', items: [] }; chapters.push(cur); }
-    const mm = line.match(/^(.*?)[\s　]+([\d０-９,、，\-〜~\s]+)$/);
+    const mm = line.match(/^(.*?)[\s　]+([\d０-９,、，\-〜~ー–－−—―\s]+)$/);
     cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '', links: [] });
   }
   return chapters;
@@ -1041,6 +1042,15 @@ function showAnswer(m, q) {
   mountViewer('a', slot.firstElementChild, m, q.apage || session.lastPage[`${m.id}:a`]);
 }
 
+// スキップ・終了でも、書きかけのメモは残す（判定はしない）
+function keepMemo() {
+  const memo = document.getElementById('memo');
+  if (!memo || !session || session.i >= session.queue.length) return;
+  const { mid, n } = session.queue[session.i];
+  const m = find(mid);
+  if (m && memo.value !== getQ(m, n).memo) setQ(m, n, { memo: memo.value });
+}
+
 function practiceDone() {
   const s = session.stats;
   const back = session.back || '/';
@@ -1332,8 +1342,8 @@ const acts = {
     session.stats[session.sel]++;
     session.i++; session.showAns = false; route();
   },
-  skip() { session.stats.skip++; session.i++; session.showAns = false; route(); },
-  'exit-practice'() { const b = session.back || '/'; session = null; go(b); },
+  skip() { keepMemo(); session.stats.skip++; session.i++; session.showAns = false; route(); },
+  'exit-practice'() { keepMemo(); const b = session.back || '/'; session = null; go(b); },
   'end-session'() { session = null; },
   'nf-mid'(el) { ui.notes.mid = el.dataset.v; ui.notes.sel = []; route(); },
   'nf-s'(el) { ui.notes.s = el.dataset.v; route(); },
@@ -1372,6 +1382,7 @@ const acts = {
   'import-text'() { applyImport(document.getElementById('import-text').value); },
   async 'reset-all'() {
     if (!(await ask('すべてのデータを削除します。元に戻せません。'))) return;
+    state.materials.forEach((m) => ['q', 'a'].forEach((k) => removePdf(m, k).catch(() => {})));
     state = { materials: [] }; save(); go('/'); route();
   },
 };
@@ -1403,6 +1414,26 @@ document.addEventListener('click', (e) => {
   const fn = acts[el.dataset.act];
   if (fn) fn(el);
 });
+// 入力中もこまめに保存（アプリを閉じても書いた分が消えないように）
+let typingTimer;
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.dataset || !(el.dataset.q || el.dataset.i)) return;
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => saveField(el), 400);
+});
+function saveField(el) {
+  if (el.dataset.q) {
+    const m = find(el.dataset.m); if (!m) return;
+    const key = el.dataset.q;
+    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : el.value;
+    setQ(m, +el.dataset.n, { [key]: val });
+  } else if (el.dataset.i) {
+    const m = find(el.dataset.m); if (!m) return;
+    const it = itemsOf(m).find((i) => i.id === el.dataset.id);
+    if (it) { it[el.dataset.i] = el.value; save(); }
+  }
+}
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.act === 'nsel') return acts.nsel(el);
@@ -1412,15 +1443,7 @@ document.addEventListener('change', (e) => {
     return;
   }
   // 入力欄は変更時に静かに保存（再描画しない）
-  if (el.dataset.q) {
-    const key = el.dataset.q;
-    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : el.value;
-    setQ(find(el.dataset.m), +el.dataset.n, { [key]: val });
-  }
-  else if (el.dataset.i) {
-    const it = itemsOf(find(el.dataset.m)).find((i) => i.id === el.dataset.id);
-    if (it) { it[el.dataset.i] = el.value; save(); }
-  }
+  if (el.dataset.q || el.dataset.i) { clearTimeout(typingTimer); saveField(el); }
 });
 document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-form]');
