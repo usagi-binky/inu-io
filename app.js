@@ -128,7 +128,7 @@ function ask(msg, okLabel = '削除') {
   return new Promise((resolve) => {
     const o = document.createElement('div');
     o.className = 'modal';
-    o.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true"><p>${esc(msg)}</p>
+    o.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true"><p style="white-space:pre-line">${esc(msg)}</p>
       <div class="row grow"><button class="btn" data-r="0">キャンセル</button><button class="btn danger" data-r="1">${esc(okLabel)}</button></div></div>`;
     o.addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');
@@ -751,11 +751,50 @@ function materialForm(m) {
   </form></section>` : ''}
   ${m ? `<button class="btn block" data-act="hide-one" data-m="${m.id}">${m.hidden ? 'ホームに表示する' : 'ホームから非表示にする'}</button>
   <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>
-  ${itemsOf(m).some((i) => (i.note || '').trim()) ? `<div style="text-align:center;margin-top:18px"><button class="link-sm" style="background:none;border:0;box-shadow:none;color:var(--mute);font-weight:400;text-decoration:underline;cursor:pointer" data-act="clear-notes" data-m="${m.id}">範囲マップのノートをすべて消す</button></div>` : ''}` : ''}`;
+  ${wipePanel(m)}` : ''}`;
   render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
 }
 
 
+
+/* ---------- まとめて消す（教材の設定のいちばん下） ---------- */
+const WIPES = [
+  { k: 'notes', label: '範囲マップのノート', has: (m) => itemsOf(m).some((i) => (i.note || '').trim()) },
+  { k: 'links', label: '範囲マップの紐づけ', has: (m) => itemsOf(m).some((i) => (i.links || []).length) },
+  { k: 'map', label: '範囲マップ（章と項目まるごと）', has: (m) => (m.chapters || []).length },
+  { k: 'memo', label: 'つまずきメモ（問題のメモ）', has: (m) => Object.values(m.questions).some((q) => (q.memo || '').trim()) },
+  { k: 'judge', label: '判定と演習の記録（未着手に戻す）', has: (m) => Object.values(m.questions).some((q) => q.status !== 'new' || q.n) },
+  { k: 'title', label: '問題の一言タイトル', has: (m) => Object.values(m.questions).some((q) => (q.title || '').trim()) },
+  { k: 'page', label: '問題・解答PDFのページ登録', has: (m) => Object.values(m.questions).some((q) => q.page || q.apage) },
+  { k: 'pdf', label: '添付したPDF', has: (m) => !!(m.pdf && (m.pdf.q || m.pdf.a)) },
+];
+function wipePanel(m) {
+  const opts = WIPES.filter((w) => w.has(m));
+  if (!opts.length) return '';
+  return `<details class="card" style="margin-top:18px"><summary class="mute small">まとめて消す</summary>
+    <p class="mute small" style="margin:8px 0">選んだものだけ消えます。元に戻せないので、心配なら先にバックアップしてください。</p>
+    ${opts.map((w) => `<label class="row" style="gap:8px;margin:8px 0;font-weight:400"><input type="checkbox" class="wipe" value="${w.k}">${w.label}</label>`).join('')}
+    <button class="btn danger block" style="margin-top:10px" data-act="wipe" data-m="${m.id}">選んだものを消す</button>
+  </details>`;
+}
+async function wipe(m, keys) {
+  const has = (k) => keys.includes(k);
+  if (has('map')) { m.chapters = []; ui.mats[m.id] && (ui.mats[m.id].item = null); }
+  for (const it of itemsOf(m)) {
+    if (has('notes')) { it.note = ''; delete it.noteBase; }
+    if (has('links')) it.links = [];
+  }
+  for (const [n, q] of Object.entries(m.questions)) {
+    if (has('memo')) q.memo = '';
+    if (has('title')) q.title = '';
+    if (has('page')) { q.page = null; q.apage = null; }
+    if (has('judge')) Object.assign(q, { status: 'new', streak: 0, due: null, last: null, n: 0 });
+    // 何も残っていない問題は記録ごと外す
+    if (q.status === 'new' && !q.n && !q.memo && !q.title && !q.loc && !q.page && !q.apage) delete m.questions[n];
+  }
+  if (has('pdf')) for (const k of ['q', 'a']) await removePdf(m, k).catch(() => {});
+  save();
+}
 
 /* ---------- 教材の整理（表示・非表示） ---------- */
 function manageView() {
@@ -1327,11 +1366,13 @@ const acts = {
   },
   'show-all'() { state.materials.forEach((m) => { delete m.hidden; }); save(); route(); },
   'hide-all'() { state.materials.forEach((m) => { m.hidden = true; }); save(); route(); },
-  async 'clear-notes'(el) {
+  async wipe(el) {
     const m = find(el.dataset.m);
-    if (!(await ask(`「${m.name}」の範囲マップのノートをすべて消しますか？（問題の判定やメモは消えません）`, '消す'))) return;
-    itemsOf(m).forEach((i) => { i.note = ''; delete i.noteBase; });
-    save(); toast('ノートを消しました'); route();
+    const keys = [...$app.querySelectorAll('input.wipe:checked')].map((x) => x.value);
+    if (!keys.length) return toast('消すものを選んでください');
+    const names = WIPES.filter((w) => keys.includes(w.k)).map((w) => '・' + w.label).join('\n');
+    if (!(await ask(`「${m.name}」から次を消します。元に戻せません。\n${names}`, '消す'))) return;
+    await wipe(m, keys); toast('消しました'); route();
   },
   'hide-one'(el) {
     const m = find(el.dataset.m); if (!m) return;
