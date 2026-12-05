@@ -825,7 +825,8 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
 ## ルール
 - 添付したPDF1つにつき、materials を1つ作る。
 - kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
-- 参考書は count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
+- 番号付きの問題が1問もない解説だけの本は、count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
+- 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
 - pages は参考書のページ範囲。わからなければ省略する。
 - 問題のある教材は、count を問題の数にする。問題番号は 1 から順に数える（例題・練習問題などを通し番号にする）。
 - 問題のある教材でも、目次や見出しがあれば chapters と items を作る。項目の range には、その教材の中の問題番号（例「1-6」「5,8」）を書く。すべての問題がどれかの項目に入るようにする。
@@ -874,7 +875,12 @@ function parseAi(text) {
   const j = extractJson(text);
   if (!j || !Array.isArray(j.materials) || !j.materials.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
   const mats = j.materials.slice(0, 20).map((x, i) => {
-    const count = Math.max(0, Math.min(3000, parseInt(x.count, 10) || 0));
+    let count = Math.max(0, Math.min(3000, parseInt(x.count, 10) || 0));
+    // count が0でも項目に問題番号の範囲があれば、いちばん大きい番号を問題数にする
+    if (!count) {
+      const ranges = (Array.isArray(x.chapters) ? x.chapters : []).flatMap((c) => (Array.isArray(c.items) ? c.items : []).map((it) => it.range));
+      count = Math.min(3000, Math.max(0, ...ranges.map((r) => Math.max(0, ...parseRange(r, 3000)))));
+    }
     const rawKind = clip(x.kind, 20);
     const kind = KINDS.includes(rawKind) ? rawKind
       : /プリント|確認|小テスト/.test(rawKind) ? '演習プリント'
