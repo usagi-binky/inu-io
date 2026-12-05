@@ -596,7 +596,7 @@ function questionPanel(m, n) {
     ${hasPdf ? `<div class="field-row">
       ${m.pdf.q ? `<div><label>問題PDFのページ</label><input class="inp" type="number" min="1" data-q="page" data-m="${m.id}" data-n="${n}" value="${q.page ?? ''}"></div>` : ''}
       ${m.pdf.a ? `<div><label>解答PDFのページ</label><input class="inp" type="number" min="1" data-q="apage" data-m="${m.id}" data-n="${n}" value="${q.apage ?? ''}"></div>` : ''}</div>` : ''}
-    <label>位置・ページ（任意）</label><input class="inp" data-q="loc" data-m="${m.id}" data-n="${n}" value="${esc(q.loc)}" placeholder="例: p.12 / Kindle位置No.1842">
+    ${m.pdf && m.pdf.q && !q.loc ? '' : `<label>位置・ページ（任意）</label><input class="inp" data-q="loc" data-m="${m.id}" data-n="${n}" value="${esc(q.loc)}" placeholder="例: p.12 / Kindle位置No.1842">`}
     <label>分からなかった場所・メモ</label><textarea data-q="memo" data-m="${m.id}" data-n="${n}">${esc(q.memo)}</textarea>
     <div class="seg">
       <button data-act="set-status" data-m="${m.id}" data-n="${n}" data-s="new">未着手</button>
