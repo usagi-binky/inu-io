@@ -1177,15 +1177,6 @@ function notesView() {
 function settingsView() {
   const q = state.materials.reduce((a, m) => a + Object.keys(m.questions).length, 0);
   const body = `
-    <details class="card fold" data-fold="look">
-      <summary class="panel-title" style="font-size:15px">表示</summary>
-      <label>カラー（同じ色の濃さ違いで統一されます）</label>
-      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
-      <label>フォント</label>
-      ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
-      <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
-    </details>
-    ${guideCard()}
     <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
       <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。<br>最後のバックアップ：${state.lastBackup ? `${state.lastBackup.replace(/-/g, '/')}（${agoText(state.lastBackup)}）` : 'まだありません'}</p>
@@ -1198,6 +1189,15 @@ function settingsView() {
         <textarea id="import-text" style="margin-top:8px" placeholder="コピーしたバックアップを貼り付け"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-act="import-text">読み込む</button></div></details>
     </section>
+    <details class="card fold" data-fold="look">
+      <summary class="panel-title" style="font-size:15px">表示</summary>
+      <label>カラー（同じ色の濃さ違いで統一されます）</label>
+      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
+      <label>フォント</label>
+      ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
+      <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
+    </details>
+    ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>`;
   render({ title: '設定', tab: 'settings', body });
 }
