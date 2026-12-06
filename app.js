@@ -503,7 +503,7 @@ function dashboard(due) {
 
 /* ---------- 使い方（設定画面に置く） ---------- */
 function guideCard() {
-  return `<details class="card guide">
+  return `<details class="card fold" data-fold="guide">
     <summary class="panel-title" style="font-size:15px">使い方</summary>
     <ol class="guide-steps">
       <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ノートを作る</li>
@@ -1177,14 +1177,14 @@ function notesView() {
 function settingsView() {
   const q = state.materials.reduce((a, m) => a + Object.keys(m.questions).length, 0);
   const body = `
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">表示</div>
+    <details class="card fold" data-fold="look">
+      <summary class="panel-title" style="font-size:15px">表示</summary>
       <label>カラー（同じ色の濃さ違いで統一されます）</label>
       <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
       <label>フォント</label>
       ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
       <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
-    </section>
+    </details>
     ${guideCard()}
     <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
@@ -1287,7 +1287,12 @@ const acts = {
     route();
     if (ui.ai.result.mats) setTimeout(() => document.querySelector('form[data-form=ai-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
   },
-  theme(el) { theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route(); },
+  theme(el) {
+    // 描き直しで折りたたみが閉じないように、開いていたものを開き直す
+    const open = [...document.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold);
+    theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route();
+    open.forEach((k) => { const d = document.querySelector(`details[data-fold="${k}"]`); if (d) d.open = true; });
+  },
   sample() {
     // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
     const drill = { id: uid(), name: '宅建 確認プリント（サンプル）', kind: '演習プリント', count: 50, questions: {}, chapters: [] };
