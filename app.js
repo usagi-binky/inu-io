@@ -501,20 +501,51 @@ function dashboard(due) {
   </div>`;
 }
 
+/* ---------- 使い方カード（ホームのいちばん上。閉じるまで出す） ----------
+   閉じたかどうかは教材データとは別のキーに置く（保存データの形は変えない）。 */
+const GUIDE_KEY = 'jidouka-study-guide';
+function guideClosed() {
+  try { return localStorage.getItem(GUIDE_KEY) === 'closed'; } catch (e) { return memStore[GUIDE_KEY] === 'closed'; }
+}
+function setGuideClosed(v) {
+  try { v ? localStorage.setItem(GUIDE_KEY, 'closed') : localStorage.removeItem(GUIDE_KEY); }
+  catch (e) { if (v) memStore[GUIDE_KEY] = 'closed'; else delete memStore[GUIDE_KEY]; }
+}
+function guideCard() {
+  if (guideClosed()) return '';
+  return `<section class="card guide">
+    <div class="guide-h"><b>使い方</b><button class="btn sm" data-act="guide-close">閉じる</button></div>
+    <ol class="guide-steps">
+      <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ノートを作る</li>
+      <li><b>問題で確かめる</b>　問題PDFの教材を登録して、問題を参考書の項目に紐づける</li>
+      <li><b>判定する</b>　解いたら、未理解・理解・自動化のどれかを選ぶ</li>
+      <li><b>間隔をあけて復習</b>　「今日の復習」に出てきた問題を解く</li>
+    </ol>
+    <div class="guide-sub">判定の目安</div>
+    <dl class="guide-defs">
+      <div><dt><i class="dot weak"></i>未理解</dt><dd>解けなかった。または答えを見ても、なぜそうなるか説明できない<span>翌日にもう一度</span></dd></div>
+      <div><dt><i class="dot ok"></i>理解</dt><dd>考えれば解けて、理由も説明できる。でも少し迷ったり時間がかかったりする<span>3日後 → 7日後。3回連続で自動化</span></dd></div>
+      <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>30日後に確認</span></dd></div>
+    </dl>
+    <p class="mute small" style="margin:10px 0 0">閉じても、設定の「使い方を表示する」からいつでも戻せます。</p>
+  </section>`;
+}
+
 /* ---------- screens ---------- */
 function home() {
   const due = dueList();
   let body;
   if (!state.materials.length) {
-    body = `<section class="card empty">
+    const g = guideCard();
+    body = `${g}<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
-      <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
+      ${g ? '' : '<p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>'}
       <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
   } else {
     const bk = needBackup();
     const hiddenN = state.materials.length - shown().length;
-    body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
+    body = `${guideCard()}${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
       ${dashboard(due)}
       <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
@@ -1167,7 +1198,9 @@ function settingsView() {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">復習のルール</div>
-      <p class="mute small" style="margin:4px 0 0">未理解 → 翌日 ／ 理解 → 3日後 → 7日後 ／ 理解を3回連続で自動化（30日後）。自動化を直接選んでも30日後に出題されます。自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。</p>
+      <p class="mute small" style="margin:4px 0 0">未理解：解けなかった・説明できない ／ 理解：考えれば解けて説明できる ／ 自動化：見た瞬間に迷わず解ける</p>
+      <p class="mute small" style="margin:6px 0 0">未理解 → 翌日 ／ 理解 → 3日後 → 7日後 ／ 理解を3回連続で自動化（30日後）。自動化を直接選んでも30日後に出題されます。自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。</p>
+      ${guideClosed() ? '<button class="btn sm" style="margin-top:10px" data-act="guide-open">ホームに使い方を表示する</button>' : ''}
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
@@ -1270,6 +1303,8 @@ const acts = {
     route();
     if (ui.ai.result.mats) setTimeout(() => document.querySelector('form[data-form=ai-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
   },
+  'guide-close'() { setGuideClosed(true); toast('使い方は設定からまた表示できます'); route(); },
+  'guide-open'() { setGuideClosed(false); go('/'); },
   theme(el) { theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route(); },
   sample() {
     // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
