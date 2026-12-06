@@ -501,6 +501,26 @@ function dashboard(due) {
   </div>`;
 }
 
+/* ---------- 使い方（設定画面に置く） ---------- */
+function guideCard() {
+  return `<details class="card fold" data-fold="guide">
+    <summary class="panel-title" style="font-size:15px">使い方</summary>
+    <ol class="guide-steps">
+      <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ノートを作る</li>
+      <li><b>問題で確かめる</b>　問題PDFの教材を登録して、問題を参考書の項目に紐づける</li>
+      <li><b>判定する</b>　解いたら、未理解・理解・自動化のどれかを選ぶ</li>
+      <li><b>間隔をあけて復習</b>　「今日の復習」に出てきた問題を解く</li>
+    </ol>
+    <div class="guide-sub">判定の目安</div>
+    <dl class="guide-defs">
+      <div><dt><i class="dot weak"></i>未理解</dt><dd>解けなかった。または答えを見ても、なぜそうなるか説明できない<span>翌日にもう一度</span></dd></div>
+      <div><dt><i class="dot ok"></i>理解</dt><dd>考えれば解けて、理由も説明できる。でも少し迷ったり時間がかかったりする<span>3日後 → 7日後。3回連続で自動化</span></dd></div>
+      <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>30日後に確認</span></dd></div>
+    </dl>
+    <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
+  </details>`;
+}
+
 /* ---------- screens ---------- */
 function home() {
   const due = dueList();
@@ -1158,18 +1178,6 @@ function settingsView() {
   const q = state.materials.reduce((a, m) => a + Object.keys(m.questions).length, 0);
   const body = `
     <section class="card">
-      <div class="panel-title" style="font-size:15px">表示</div>
-      <label>カラー（同じ色の濃さ違いで統一されます）</label>
-      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
-      <label>フォント</label>
-      ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
-      <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
-    </section>
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">復習のルール</div>
-      <p class="mute small" style="margin:4px 0 0">未理解 → 翌日 ／ 理解 → 3日後 → 7日後 ／ 理解を3回連続で自動化（30日後）。自動化を直接選んでも30日後に出題されます。自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。</p>
-    </section>
-    <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
       <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。<br>最後のバックアップ：${state.lastBackup ? `${state.lastBackup.replace(/-/g, '/')}（${agoText(state.lastBackup)}）` : 'まだありません'}</p>
       <div class="bk-opt"><div><b>まるごと（PDFも含む）</b><span class="mute small">読み込むとPDFまで元通りになります。PDFが多いとファイルが大きくなります。</span></div>
@@ -1181,6 +1189,15 @@ function settingsView() {
         <textarea id="import-text" style="margin-top:8px" placeholder="コピーしたバックアップを貼り付け"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-act="import-text">読み込む</button></div></details>
     </section>
+    <details class="card fold" data-fold="look">
+      <summary class="panel-title" style="font-size:15px">表示</summary>
+      <label>カラー（同じ色の濃さ違いで統一されます）</label>
+      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
+      <label>フォント</label>
+      ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
+      <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
+    </details>
+    ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>`;
   render({ title: '設定', tab: 'settings', body });
 }
@@ -1270,7 +1287,12 @@ const acts = {
     route();
     if (ui.ai.result.mats) setTimeout(() => document.querySelector('form[data-form=ai-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
   },
-  theme(el) { theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route(); },
+  theme(el) {
+    // 描き直しで折りたたみが閉じないように、開いていたものを開き直す
+    const open = [...document.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold);
+    theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route();
+    open.forEach((k) => { const d = document.querySelector(`details[data-fold="${k}"]`); if (d) d.open = true; });
+  },
   sample() {
     // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
     const drill = { id: uid(), name: '宅建 確認プリント（サンプル）', kind: '演習プリント', count: 50, questions: {}, chapters: [] };
