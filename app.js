@@ -362,7 +362,9 @@ function dueList(mids) {
       if (q.due && q.due <= t && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due });
     }
   }
-  out.sort((a, b) => (a.status === 'weak' ? 0 : 1) - (b.status === 'weak' ? 0 : 1) || a.due.localeCompare(b.due) || a.n - b.n);
+  // 教材ごとにまとめる（参考書を何度も持ち替えないように）。順番はホームの教材一覧と同じ
+  const order = new Map(state.materials.map((m, i) => [m.id, i]));
+  out.sort((a, b) => order.get(a.mid) - order.get(b.mid) || (a.status === 'weak' ? 0 : 1) - (b.status === 'weak' ? 0 : 1) || a.due.localeCompare(b.due) || a.n - b.n);
   return out;
 }
 
@@ -476,7 +478,7 @@ function dashboard(due) {
   const t = totals(), wk = weekBars(), max = Math.max(1, ...wk.map((x) => x.n)), week = wk.reduce((s, x) => s + x.n, 0);
   const topDue = due.slice(0, 4).map((x) => {
     const m = find(x.mid), q = getQ(m, x.n);
-    return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-one" data-m="${m.id}" data-n="${x.n}">
+    return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-queue" data-m="${m.id}" data-n="${x.n}">
       <span class="dotp"><i class="dot ${q.status}"></i></span>
       <span class="qmain"><b>${esc(m.name)} 問${x.n}</b><small>${esc(q.title || '') || STATUS[q.status]}</small></span>
       <span class="badge s-${q.status}">${STATUS[q.status]}</span></button>`;
@@ -1054,7 +1056,7 @@ function aiView() {
 function startPractice(queue, back) {
   if (!queue.length) return toast('対象の問題がありません');
   session = { queue, i: 0, sel: null, showAns: false, lastPage: {}, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back };
-  go('/practice');
+  if (location.hash === '#/practice') { window.scrollTo(0, 0); route(); } else go('/practice'); // 「次の教材へ」は同じ画面から始まる
 }
 
 function practice() {
@@ -1117,14 +1119,30 @@ function keepMemo() {
   if (m && memo.value !== getQ(m, n).memo) setQ(m, n, { memo: memo.value });
 }
 
+function practiceMatDue(mid, first) {
+  const rest = dueList([mid]).filter((x) => x.n !== first).map(({ n }) => ({ mid, n }));
+  startPractice(first ? [{ mid, n: first }, ...rest] : rest, '/');
+  if (session) session.nextMat = true;
+}
+// 今日の復習が残っている、ほかの教材のうち最初のもの
+function nextDueMat(cur) {
+  const d = dueList().filter((x) => x.mid !== cur);
+  if (!d.length) return null;
+  const mid = d[0].mid;
+  return { m: find(mid), n: d.filter((x) => x.mid === mid).length };
+}
 function practiceDone() {
   const s = session.stats;
   const back = session.back || '/';
+  const next = session.nextMat ? nextDueMat(session.queue[0].mid) : null;
   render({
     title: '演習おわり',
     body: `<section class="card empty"><h2>${session.queue.length}問おつかれさま</h2>
       <p>未理解 ${s.weak} ・ 理解 ${s.ok} ・ 自動化 ${s.auto}${s.skip ? ` ・ スキップ ${s.skip}` : ''}</p>
-      <div class="row center"><a class="btn primary" href="#${back}" data-act="end-session">戻る</a></div></section>`,
+      ${next ? `<p class="small" style="margin:-6px 0 14px">次の教材：${esc(next.m.name)}（今日の復習 あと${next.n}問）</p>` : ''}
+      <div class="row center">${next
+        ? `<a class="btn" href="#${back}" data-act="end-session">戻る</a><button class="btn primary" data-act="practice-next-mat" data-m="${next.m.id}">次の教材へ</button>`
+        : `<a class="btn primary" href="#${back}" data-act="end-session">戻る</a>`}</div></section>`,
   });
 }
 
@@ -1312,7 +1330,14 @@ const acts = {
     startPractice([...pick('weak'), ...pick('ok')], `/m/${m.id}`);
   },
   'practice-all'(el) { const m = find(el.dataset.m); startPractice(allNums(m).map((n) => ({ mid: m.id, n })), `/m/${m.id}`); },
-  'practice-one'(el) { startPractice([{ mid: el.dataset.m, n: +el.dataset.n }], `/m/${el.dataset.m}`); },
+  // 問題一覧から: 選んだ問題から、同じ教材の番号順に最後まで
+  'practice-one'(el) {
+    const m = find(el.dataset.m), n = +el.dataset.n;
+    startPractice(allNums(m).filter((x) => x >= n).map((x) => ({ mid: m.id, n: x })), `/m/${m.id}`);
+  },
+  // 今日のキューから: タップした問題 → 同じ教材の残りの今日の復習。終わったら「次の教材へ」を出す
+  'practice-queue'(el) { practiceMatDue(el.dataset.m, +el.dataset.n); },
+  'practice-next-mat'(el) { practiceMatDue(el.dataset.m); },
   'practice-item'(el) {
     const m = find(el.dataset.m);
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
