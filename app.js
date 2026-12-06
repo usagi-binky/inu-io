@@ -503,8 +503,8 @@ function dashboard(due) {
 
 /* ---------- 使い方（設定画面に置く） ---------- */
 function guideCard() {
-  return `<section class="card">
-    <div class="panel-title" style="font-size:15px">使い方</div>
+  return `<details class="card guide">
+    <summary class="panel-title" style="font-size:15px">使い方</summary>
     <ol class="guide-steps">
       <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ノートを作る</li>
       <li><b>問題で確かめる</b>　問題PDFの教材を登録して、問題を参考書の項目に紐づける</li>
@@ -518,7 +518,7 @@ function guideCard() {
       <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>30日後に確認</span></dd></div>
     </dl>
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
-  </section>`;
+  </details>`;
 }
 
 /* ---------- screens ---------- */
