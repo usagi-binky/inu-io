@@ -502,6 +502,30 @@ function itemPeers(m, it) {
   return out;
 }
 
+/* 項目名をくらべるための正規化（空白・全角半角の違いを無視） */
+const normName = (v) => String(v || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+const linkedPair = (m, it, b, o) => itemPeers(m, it).some((p) => p.book.id === b.id && p.it.id === o.id);
+/* 別の教材 b の中で、項目 it と同じ名前の項目（同じ章名を優先） */
+function sameItemIn(m, it, b) {
+  const key = normName(it.name);
+  const ch = (m.chapters || []).find((c) => c.items.includes(it));
+  let hit = null;
+  for (const c of b.chapters || []) for (const o of c.items) {
+    if (normName(o.name) !== key) continue;
+    if (ch && normName(c.name) === normName(ch.name)) return o;
+    hit = hit || o;
+  }
+  return hit;
+}
+/* 範囲マップが同じ（同じ名前の項目がある）教材ごとの、紐づけ候補 */
+function sameMapPairs(m) {
+  return state.materials.filter((b) => b.id !== m.id).map((b) => {
+    const pairs = itemsOf(m).map((it) => ({ it, o: sameItemIn(m, it, b) })).filter((x) => x.o);
+    const linked = pairs.filter((x) => linkedPair(m, x.it, b, x.o));
+    return { b, pairs, linked, fresh: pairs.filter((x) => !linked.includes(x)) };
+  }).filter((x) => x.pairs.length);
+}
+
 function parseToc(text) {
   const chapters = [];
   let cur = null;
@@ -809,6 +833,7 @@ function mapView(m, u) {
   return `${summary}
     ${chs.length ? `<section class="card">${tree}</section>` : ''}
     ${panel}
+    ${sameMapCard(m)}
     <section class="card">
       <div class="panel-title" style="font-size:15px">項目を追加</div>
       <form data-form="add-item" data-m="${m.id}">
@@ -863,6 +888,20 @@ function itemPanel(m, it) {
     </div></section>`;
 }
 
+function sameMapCard(m) {
+  const rows = sameMapPairs(m);
+  if (!rows.length) return '';
+  return `<details class="card"><summary>同じ範囲マップの教材とまとめて紐づける</summary>
+    <p class="mute small" style="margin:8px 0">同じ名前の項目どうしを、問題番号なしでまとめて紐づけます。</p>
+    ${rows.map(({ b, pairs, linked, fresh }) => `<div class="same-row">
+      <div><b>${esc(b.name)}</b><div class="mute small">同じ名前の項目 ${pairs.length}・紐づけ済み ${linked.length}</div></div>
+      <div class="row">
+        ${fresh.length ? `<button class="btn sm primary" data-act="peer-bulk" data-m="${m.id}" data-b="${b.id}">${fresh.length}件を紐づける</button>` : ''}
+        ${linked.length ? `<button class="btn sm" data-act="peer-unbulk" data-m="${m.id}" data-b="${b.id}">まとめて外す</button>` : ''}
+      </div></div>`).join('')}
+  </details>`;
+}
+
 function peerSection(m, it) {
   const peers = itemPeers(m, it);
   const taken = new Set(peers.map((p) => p.it.id));
@@ -875,8 +914,12 @@ function peerSection(m, it) {
   const chips = peers.map((p) => `<span class="chip on" style="cursor:default">
       <button class="chip-link" data-act="open-item" data-m="${p.book.id}" data-id="${p.it.id}">📖 ${esc(p.book.name)} › ${esc(p.it.name)}</button>
       <button class="x" data-act="del-peer" data-m="${p.ownM}" data-id="${p.ownI}" data-idx="${p.idx}" aria-label="紐づけを外す">×</button></span>`).join('');
-  return `<label>ほかの参考書の項目と紐づける（問題番号なし）</label>
+  const sugg = state.materials.filter((b) => b.id !== m.id).map((b) => ({ b, o: sameItemIn(m, it, b) }))
+    .filter((x) => x.o && !taken.has(x.o.id))
+    .map((x) => `<button class="chip" data-act="add-peer" data-m="${m.id}" data-id="${it.id}" data-to="${x.b.id}:${x.o.id}">＋ ${esc(x.b.name)} › ${esc(x.o.name)}</button>`).join('');
+  return `<label>ほかの教材の項目と紐づける（問題番号なし）</label>
     ${chips ? `<div class="chips" style="margin-bottom:8px">${chips}</div>` : ''}
+    ${sugg ? `<div class="mute small">同じ名前の項目（タップで紐づけ）</div><div class="chips" style="margin:4px 0 8px">${sugg}</div>` : ''}
     ${groups ? `<select id="peer-sel">${groups}</select>
       <div class="row" style="margin-top:8px"><button class="btn sm" data-act="add-peer" data-m="${m.id}" data-id="${it.id}">項目を紐づける</button></div>`
       : '<div class="mute small">ほかの教材に範囲マップの項目を作ると、ここから紐づけられます。</div>'}`;
@@ -1633,10 +1676,25 @@ const acts = {
   'add-peer'(el) {
     const m = find(el.dataset.m);
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
-    const [mid, iid] = (document.getElementById('peer-sel').value || '').split(':');
+    const [mid, iid] = (el.dataset.to || document.getElementById('peer-sel')?.value || '').split(':');
     if (!findItem(mid, iid)) return toast('紐づける項目を選んでください');
     it.links = [...(it.links || []), { mid, iid }];
     save(); toast('項目を紐づけました'); route();
+  },
+  'peer-bulk'(el) {
+    const m = find(el.dataset.m), b = find(el.dataset.b);
+    const row = sameMapPairs(m).find((x) => x.b.id === b.id);
+    if (!row) return;
+    for (const { it, o } of row.fresh) it.links = [...(it.links || []), { mid: b.id, iid: o.id }];
+    save(); toast(`${row.fresh.length}件を紐づけました`); route();
+  },
+  async 'peer-unbulk'(el) {
+    const m = find(el.dataset.m), b = find(el.dataset.b);
+    const row = sameMapPairs(m).find((x) => x.b.id === b.id);
+    if (!row || !(await ask(`${b.name} との同じ名前の項目の紐づけ（${row.linked.length}件）を外しますか？`, '外す'))) return;
+    const drop = (x, y) => { x.links = (x.links || []).filter((l) => !(l.iid === y.id)); };
+    for (const { it, o } of row.linked) { drop(it, o); drop(o, it); }
+    save(); toast('紐づけを外しました'); route();
   },
   'del-peer'(el) {
     const t = findItem(el.dataset.m, el.dataset.id);
