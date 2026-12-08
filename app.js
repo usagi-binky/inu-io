@@ -285,14 +285,14 @@ function updateRegButton(k) {
   btn.disabled = reg === v.page;
 }
 
-function viewerHtml(k, label) {
+function viewerHtml(k, label, noReg) {
   return `<section class="card pdfv" data-v="${k}">
     <div class="pdfv-bar"><span class="mute small">${label}</span>
       <div class="row"><button class="icon-btn sm" data-act="pv-prev" data-k="${k}" aria-label="前のページ">‹</button>
       <span class="pg small">–</span>
       <button class="icon-btn sm" data-act="pv-next" data-k="${k}" aria-label="次のページ">›</button></div></div>
     <div class="pdfv-wrap"><canvas></canvas></div>
-    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="pv-reg" data-k="${k}">このページを登録</button></div>
+    ${noReg ? '' : `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="pv-reg" data-k="${k}">このページを登録</button></div>`}
   </section>`;
 }
 
@@ -650,7 +650,8 @@ function detail(m, tab) {
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
-    </div>` : ''}
+    </div>
+    ${m.kind === '過去問' ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
     ${tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}`;
   render({
     title: m.name, back: '/', body,
@@ -982,6 +983,7 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
 - 問題のある教材でも、目次や見出しがあれば chapters と items を作る。項目の range には、その教材の中の問題番号（例「1-6」「5,8」）を書く。すべての問題がどれかの項目に入るようにする。
 - 1ページ（1枚のプリント）をまとめて1問として数える教材では、項目の range は書かない。1枚の中の小問の番号（例「1-50」）は、range にも count にも使わない。
 - questions は、問題ごとの見出しとPDF上のページ。わからない項目は省略してよい。
+- 過去問で、試験時間（制限時間）がPDFに書いてあれば、その教材に "time" を分の数字で入れる（例 "time": 80）。書いてなければ省略する。問題ごとの時間は推測で書かない。
 - links は「参考書の項目」と「別の問題の教材の問題番号」の対応。参考書と問題の教材を別々に添付したときだけ書く。material には問題側の key、range には「1-5」「3,7,10」のような番号を書く。対応がはっきりしないときは書かない。
 - 推測で内容を作らない。PDFに書かれていることだけを使う。
 - 出力はJSONのコードブロック1つだけにする。`;
@@ -1057,7 +1059,10 @@ function parseAi(text) {
       if (parseInt(q.page, 10) > 0) p.page = parseInt(q.page, 10);
       questions[n] = p;
     }
-    return { key: clip(x.key, 40) || name, m: { id: uid(), name, kind, count, questions, chapters } };
+    const examMin = parseInt(x.time, 10);
+    const mat = { id: uid(), name, kind, count, questions, chapters };
+    if (examMin >= 1 && examMin <= 600) mat.examMin = examMin;
+    return { key: clip(x.key, 40) || name, m: mat };
   });
   // links: key か教材名で問題側を探し、範囲が有効なものだけ残す
   let linkN = 0;
@@ -1076,6 +1081,7 @@ function parseAi(text) {
 /* 既存の教材をAIの結果で上書きする。判定の記録・自分のノート・PDFは残す */
 function overwriteMaterial(ex, m) {
   ex.name = m.name; ex.kind = m.kind; ex.count = m.count;
+  if (m.examMin) ex.examMin = m.examMin;
   const old = ex.chapters || [];
   ex.chapters = m.chapters.map((c) => {
     const oc = old.find((x) => x.name === c.name);
@@ -1139,6 +1145,122 @@ function aiView() {
     </section>
     ${preview}`;
   render({ title: 'AIでまとめて作る', back: '/new', body });
+}
+
+/* ---------- 過去問の本番モード ----------
+   試験全体の制限時間でカウントダウンし、途中で止めない。
+   問題（＝ページ）を開いている間の時間をその問題に足していく（戻って見直した分も足す）。
+   終わったら、問題ごとの時間と並べて判定する。 */
+let exam = null; // { mid, phase: 'run'|'review', limit, start, cur, curStart, times, picks, timeUp }
+function examFlush() {
+  if (!exam || exam.phase !== 'run' || !exam.curStart) return;
+  const now = Math.min(Date.now(), exam.start + exam.limit * 1000);
+  exam.times[exam.cur] = (exam.times[exam.cur] || 0) + Math.max(0, now - exam.curStart) / 1000;
+  exam.curStart = now;
+}
+const examLeft = () => exam.limit - (Date.now() - exam.start) / 1000;
+function examView(mid) {
+  const m = find(mid);
+  if (!m || !m.count) return go('/');
+  if (exam && exam.mid === mid && exam.phase === 'review') return examReview(m);
+  if (exam && exam.mid === mid && exam.phase === 'run') return examRun(m);
+  const done = Object.values(m.questions).filter((q) => q.tl).length;
+  render({
+    title: '本番モード', back: `/m/${m.id}`,
+    body: `<section class="card"><form data-form="exam-start" data-m="${m.id}">
+      <div class="panel-title" style="font-size:15px">${esc(m.name)}</div>
+      <p class="mute small" style="margin:4px 0 0">試験全体の制限時間でカウントダウンします。本番と同じで、途中で止められません。問題を開いている間の時間が、その問題の時間として記録されます。</p>
+      <label>制限時間（分）</label><input class="inp" name="min" type="number" min="1" max="600" value="${m.examMin || ''}" placeholder="例: 80" required>
+      <p class="mute small" style="margin-top:4px">全${m.count}問${done ? `・時間の記録がある問題 ${done}問` : ''}。終わったら、問題ごとに使った時間を見ながら判定します。</p>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">スタート</button></div>
+    </form></section>`,
+  });
+}
+function examStart(m, min) {
+  m.examMin = min; save();
+  const now = Date.now();
+  exam = { mid: m.id, phase: 'run', limit: min * 60, start: now, cur: 1, curStart: now, times: {}, picks: {}, timeUp: false };
+  route();
+}
+function examGo(n) {
+  if (!exam || exam.phase !== 'run') return;
+  examFlush();
+  exam.cur = n; exam.curStart = Date.now();
+  window.scrollTo(0, 0);
+  route();
+}
+function examFinish(timeUp) {
+  if (!exam || exam.phase !== 'run') return;
+  examFlush();
+  exam.phase = 'review'; exam.timeUp = !!timeUp; exam.used = Math.min(exam.limit, (Date.now() - exam.start) / 1000);
+  if (timeUp) toast('時間切れ！おつかれさま');
+  if (location.hash === `#/exam/${exam.mid}`) route(); else go(`/exam/${exam.mid}`);
+}
+function examRun(m) {
+  const n = exam.cur;
+  const q = getQ(m, n);
+  const hasQ = !!(m.pdf && m.pdf.q);
+  const nav = allNums(m).map((k) => `<button class="cell ${k === n ? 'sel' : ''} ${exam.times[k] ? 's-ok' : 's-new'}" data-act="exam-go" data-n="${k}">${k}</button>`).join('');
+  render({
+    title: '本番モード',
+    actions: '<button class="icon-btn" data-act="exam-quit" aria-label="中断">×</button>',
+    body: `<div class="timer exam-clock" id="exam-clock"><span class="tm-main"></span><span class="tm-sub"></span><i class="tm-bar"><b></b></i></div>
+      <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+        <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>
+        <span class="mute small" id="exam-q"></span></div></section>
+      ${hasQ ? viewerHtml('q', '問題PDF', true) : '<section class="card q-card"><div class="q-num">問' + n + '</div><div class="mute small">紙やKindleで解いてください</div></section>'}
+      <div class="row grow"><button class="btn" data-act="exam-go" data-n="${n - 1}" ${n > 1 ? '' : 'disabled'}>‹ 前の問題</button><button class="btn" data-act="exam-go" data-n="${n + 1}" ${n < m.count ? '' : 'disabled'}>次の問題 ›</button></div>
+      <details class="card fold"><summary class="mute small">問題を選ぶ（色付き＝開いた問題）</summary><div class="grid" style="margin-top:8px">${nav}</div></details>
+      <button class="btn primary block" data-act="exam-end">解き終わった（振り返りへ）</button>`,
+  });
+  if (hasQ) mountViewer('q', $app.querySelector('[data-v="q"]'), m, q.page || 1);
+  drawExam();
+}
+function drawExam() {
+  if (!exam || exam.phase !== 'run') return;
+  const left = examLeft();
+  if (left <= 0) return examFinish(true);
+  const el = document.getElementById('exam-clock');
+  if (!el) return;
+  const r = left / exam.limit;
+  el.className = 'timer exam-clock has-goal ' + (r <= 0.1 ? 'over' : r <= 0.25 ? 'near' : 'run');
+  el.querySelector('.tm-main').textContent = fmtSec(left);
+  el.querySelector('.tm-sub').textContent = `残り ／ ${exam.limit / 60}分`;
+  el.querySelector('.tm-bar b').style.width = `${(1 - r) * 100}%`;
+  const qEl = document.getElementById('exam-q');
+  if (qEl) {
+    const m = find(exam.mid);
+    const cur = (exam.times[exam.cur] || 0) + (Date.now() - exam.curStart) / 1000;
+    const g = m && goalOf(getQ(m, exam.cur));
+    qEl.textContent = theme.timerHide === 'on' ? (g && cur > g ? '目安超え' : '') : `この問題 ${fmtSec(cur)}${g ? ` ／ 目安 ${fmtSec(g)}` : ''}`;
+  }
+}
+setInterval(drawExam, 1000);
+function examReview(m) {
+  const hide = theme.timerHide === 'on';
+  const nums = allNums(m);
+  const max = Math.max(1, ...nums.map((n) => exam.times[n] || 0));
+  const rows = nums.map((n) => {
+    const q = getQ(m, n);
+    const t = exam.times[n] || 0;
+    const g = goalOf(q);
+    const over = g && t > g;
+    const pick = exam.picks[n];
+    const btn = (s) => `<button class="${pick === s ? 'on' : ''}" data-act="exam-pick" data-n="${n}" data-s="${s}">${STATUS[s]}</button>`;
+    return `<div class="ex-row">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>問${n}${q.title ? ` <span class="mute small">${esc(q.title)}</span>` : ''}</b>
+        <span class="small ${over ? 'ex-over' : 'mute'}">${!t ? '開いてない' : hide ? (g ? (over ? '目安より長い' : '目安以内') : '記録') : `${fmtSec(t)}${g ? ` ／ 目安 ${fmtSec(g)}` : ''}`}</span></div>
+      ${hide ? '' : `<i class="ex-bar ${over ? 'over' : ''}"><b style="width:${(t / max) * 100}%"></b></i>`}
+      <div class="seg ex-seg">${btn('weak')}${btn('ok')}${btn('auto')}</div></div>`;
+  }).join('');
+  render({
+    title: '本番モードの振り返り',
+    actions: '<button class="icon-btn" data-act="exam-quit" aria-label="閉じる">×</button>',
+    body: `<section class="card"><div class="panel-title" style="font-size:15px">${exam.timeUp ? '時間切れ' : '解き終わり'}</div>
+      <p class="mute small" style="margin:4px 0 0">${hide ? '' : `使った時間 ${fmtSec(exam.used)} ／ ${exam.limit / 60}分。色の濃いバーは、目安時間より長くかかった問題です。`}判定した問題だけ、いつもの復習スケジュールに入ります。</p></section>
+      <section class="card">${rows}</section>
+      <button class="btn primary block" data-act="exam-save">時間と判定を記録する</button>`,
+  });
 }
 
 /* ---------- practice ---------- */
@@ -1334,6 +1456,7 @@ function route() {
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
   }
   if (p[0] === 'practice') return practice();
+  if (p[0] === 'exam' && p[1]) return examView(p[1]);
   if (p[0] === 'notes') return notesView();
   if (p[0] === 'settings') return settingsView();
   go('/');
@@ -1560,6 +1683,29 @@ const acts = {
     session.i++; session.showAns = false; route();
   },
   skip() { keepMemo(); session.stats.skip++; session.i++; session.showAns = false; route(); },
+  'exam-go'(el) { const n = +el.dataset.n; const m = exam && find(exam.mid); if (m && n >= 1 && n <= m.count) examGo(n); },
+  async 'exam-end'() { if (await ask('本番モードを終えて、振り返りに進みますか？', '終える')) examFinish(false); },
+  async 'exam-quit'() {
+    if (!exam) return go('/');
+    const run = exam.phase === 'run';
+    const msg = run ? '本番モードを中断しますか？\n時間の記録は残りません。' : '記録せずに閉じますか？\n時間と判定は保存されません。';
+    if (!(await ask(msg, run ? '中断' : '閉じる'))) return;
+    const mid = exam.mid; exam = null; go(`/m/${mid}`);
+  },
+  'exam-pick'(el) {
+    const n = +el.dataset.n; exam.picks[n] = exam.picks[n] === el.dataset.s ? undefined : el.dataset.s;
+    el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.s === exam.picks[n]));
+  },
+  'exam-save'() {
+    const m = find(exam.mid); if (!m) { exam = null; return go('/'); }
+    let tN = 0, jN = 0;
+    for (const n of allNums(m)) {
+      const t = Math.round(exam.times[n] || 0);
+      if (t >= 3) { recordTime(m, n, t); tN++; }
+      if (exam.picks[n]) { judge(m, n, exam.picks[n]); jN++; }
+    }
+    exam = null; toast(`時間${tN}問・判定${jN}問を記録しました`); go(`/m/${m.id}`);
+  },
   'exit-practice'() { keepMemo(); const b = session.back || '/'; session = null; go(b); },
   'end-session'() { session = null; },
   'nf-mid'(el) { ui.notes.mid = el.dataset.v; ui.notes.sel = []; route(); },
@@ -1668,6 +1814,11 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
   const kind = f.dataset.form;
+  if (kind === 'exam-start') {
+    const min = Math.max(1, Math.min(600, parseInt(d.min, 10) || 0));
+    const m = find(f.dataset.m); if (!m || !min) return;
+    return examStart(m, min);
+  }
   if (kind === 'material') {
     const parsed = parseInt(d.count, 10);
     const count = Math.max(0, Math.min(3000, Number.isNaN(parsed) ? 0 : parsed));
