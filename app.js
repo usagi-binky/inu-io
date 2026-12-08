@@ -15,7 +15,7 @@ const PDF_KINDS = { q: '問題PDF', a: '解答PDF' };
 /* ---------- state ---------- */
 let state = load();
 let session = null; // 演習セッション（メモリのみ）
-const ui = { mats: {}, notes: { mid: 'all', s: 'weak', p: 'all', sel: [] }, ai: { text: '', result: null } };
+const ui = { rv: null, mats: {}, notes: { mid: 'all', s: 'weak', p: 'all', sel: [] }, ai: { text: '', result: null } };
 
 /* localStorage が使えない環境（プライベートブラウズ・埋め込み表示など）でも落ちないようにする。
    その場合はメモリにだけ保持し、ページを閉じると消える。 */
@@ -352,6 +352,26 @@ function judge(m, n, picked, memo) {
   return r;
 }
 
+/* 項目の判定（問題と同じスケジュール）。項目の it.rv に {status, streak, due, last, n} を持つ */
+const getRv = (it) => ({ status: 'new', streak: 0, due: null, last: null, n: 0, ...(it.rv || {}) });
+function judgeItem(it, picked) {
+  const rv = getRv(it);
+  const r = schedule(rv, picked);
+  it.rv = { status: r.status, streak: r.streak, due: addDays(r.days), last: today(), n: rv.n + 1 };
+  save();
+  return r;
+}
+function dueItems() {
+  const t = today();
+  const out = [];
+  for (const m of shown()) for (const it of itemsOf(m)) {
+    const rv = getRv(it);
+    if (rv.due && rv.due <= t) out.push({ mid: m.id, iid: it.id, status: rv.status, due: rv.due });
+  }
+  out.sort((a, b) => (a.status === 'weak' ? 0 : 1) - (b.status === 'weak' ? 0 : 1) || a.due.localeCompare(b.due));
+  return out;
+}
+
 function dueList(mids) {
   const t = today();
   const out = [];
@@ -624,6 +644,53 @@ function dashboard(due) {
   </div>`;
 }
 
+/* 判定した項目が復習の日になったら、ホームに出す */
+function itemReviewCard() {
+  const judged = shown().some((m) => itemsOf(m).some((it) => getRv(it).due));
+  if (!judged) return '';
+  const due = dueItems();
+  return `<section class="card item-review">
+    <div class="dash-h"><b>項目の復習</b><span class="mute small">${due.length ? `${due.length}件` : ''}</span></div>
+    <div class="mute small" style="margin:2px 0 8px">${due.length ? '項目名だけ見て、ノートを見る前に説明してみます。' : '今日の項目の復習は完了です'}</div>
+    <button class="btn primary" data-act="review-start" ${due.length ? '' : 'disabled'}>はじめる</button>
+  </section>`;
+}
+
+/* 項目の復習: 項目名 → 思い出す → ノートを開く → 判定 */
+function reviewView() {
+  const r = ui.rv;
+  if (!r || r.i >= r.queue.length) {
+    const done = r ? r.queue.length : 0;
+    return render({ title: '項目の復習', back: '/', body: `<section class="card empty"><h2>${done ? `${done}件、終わりました` : '復習する項目はありません'}</h2>
+      <div class="row center"><a class="btn primary" href="#/">ホームへ</a></div></section>` });
+  }
+  const cur = r.queue[r.i];
+  const found = findItem(cur.mid, cur.iid);
+  if (!found) { r.i++; return reviewView(); }
+  const { book, it } = found;
+  const rv = getRv(it);
+  const note = noted(it) || (it.note || '').trim();
+  const ch = (book.chapters || []).find((c) => c.items.includes(it));
+  const peers = itemPeers(book, it);
+  const body = `<section class="card">
+      <div class="mute small">${r.i + 1} / ${r.queue.length}　${esc(book.name)}${ch ? ` › ${esc(ch.name)}` : ''}</div>
+      <div class="panel-title" style="margin:10px 0 4px">${esc(it.name)}</div>
+      <div class="mute small">${rv.status === 'new' ? '' : `前回は${STATUS[rv.status]}`}</div>
+      ${r.show ? `<div class="rv-note">${note ? esc(note) : '<span class="mute">ノートがありません</span>'}</div>
+        ${peers.length ? `<div class="chips" style="margin:8px 0">${peers.map((p) => `<span class="chip">📖 ${esc(p.book.name)} › ${esc(p.it.name)}</span>`).join('')}</div>` : ''}
+        <div class="mute small" style="margin:10px 0 6px">説明できましたか？</div>
+        <div class="row grow">
+          <button class="btn" data-act="review-judge" data-s="weak">未理解</button>
+          <button class="btn" data-act="review-judge" data-s="ok">理解</button>
+          <button class="btn primary" data-act="review-judge" data-s="auto">自動化</button></div>`
+      : `<p class="mute small" style="margin:14px 0">まず、この項目の内容を頭の中で説明してみてください。思い出せたら、ノートで答え合わせします。</p>
+        <button class="btn primary block" data-act="review-show">ノートを開く</button>`}
+    </section>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="review-skip">あとで（スキップ）</button>
+      <button class="btn sm" data-act="review-open" data-m="${book.id}" data-id="${it.id}">範囲マップで開く</button></div>`;
+  render({ title: '項目の復習', back: '/', body });
+}
+
 /* ---------- 使い方（設定画面に置く） ---------- */
 function guideCard() {
   return `<details class="card fold" data-fold="guide">
@@ -632,7 +699,7 @@ function guideCard() {
       <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ノートを作る</li>
       <li><b>問題で確かめる</b>　問題PDFの教材を登録して、問題を参考書の項目に紐づける</li>
       <li><b>判定する</b>　解いたら、未理解・理解・自動化のどれかを選ぶ</li>
-      <li><b>間隔をあけて復習</b>　「今日の復習」に出てきた問題を解く</li>
+      <li><b>間隔をあけて復習</b>　「今日の復習」に出てきた問題を解く。項目を判定した場合は「項目の復習」にも出る</li>
     </ol>
     <div class="guide-sub">判定の目安</div>
     <dl class="guide-defs">
@@ -643,7 +710,7 @@ function guideCard() {
     <div class="guide-sub">勉強のタイプごとの使い方</div>
     <ul class="guide-tips mute small">
       <li><b>問題を解いて身につけるもの</b>　例題や問題を番号で登録して、そのまま解いて判定します。</li>
-      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題を紐づけていない項目は「今日の復習」に出ないので、ときどき項目名だけ見て、ノートを見る前に説明してみてください。</li>
+      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、ノートを見る前に説明してから判定してください。</li>
       <li><b>読み方・考え方のルールを身につけるもの</b>　同じ問題を解き直すと答えを覚えてしまうので、参考書のルールを範囲マップの項目にしてノートに書きます。演習は初めて見る問題（過去問・問題集）で行い、ルールを使って根拠を言えたかで判定してください。</li>
       <li><b>答えが1つに決まらない問題（文章で答えるものなど）</b>　つまずきメモに採点のポイント（入れるべき語句や流れ）を書き、それを満たせたかで判定します。</li>
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
@@ -672,6 +739,7 @@ function home() {
     body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
       ${dashboard(due)}
+      ${itemReviewCard()}
       <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
       <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
       <a class="btn block" href="#/new">＋ 教材を追加</a>`;
@@ -877,6 +945,7 @@ function itemPanel(m, it) {
     <label>項目名</label><input class="inp" data-i="name" data-m="${m.id}" data-id="${it.id}" value="${esc(it.name)}">
     ${m.count ? `<label>この教材の問題番号の範囲（任意）</label>
     <input class="inp" data-i="range" data-m="${m.id}" data-id="${it.id}" value="${esc(it.range)}" placeholder="例: 1-12, 15">` : ''}
+    ${itemJudgeBlock(m, it)}
     <div class="stat3"><div class="weak"><b>${c.weak}</b><span>未理解</span></div><div class="ok"><b>${c.ok}</b><span>理解</span></div><div class="auto"><b>${c.auto}</b><span>自動化</span></div></div>
     <label>演習の問題を紐づける（紐づく問題 ${total}問）</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
@@ -908,6 +977,14 @@ function sameMapCard(m) {
         ${linked.length ? `<button class="btn sm" data-act="peer-unbulk" data-m="${m.id}" data-b="${b.id}">まとめて外す</button>` : ''}
       </div></div>`).join('')}
   </details>`;
+}
+
+function itemJudgeBlock(m, it) {
+  const rv = getRv(it);
+  const btn = (k) => `<button class="btn sm ${rv.status === k ? 'primary' : ''}" data-act="judge-item" data-m="${m.id}" data-id="${it.id}" data-s="${k}">${STATUS[k]}</button>`;
+  return `<label>この項目の理解度（項目そのものを復習に出す）</label>
+    <div class="row" style="margin-bottom:4px">${btn('weak')}${btn('ok')}${btn('auto')}</div>
+    <div class="mute small" style="margin-bottom:8px">${rv.status === 'new' ? '未判定です。説明できるか試して、判定すると復習に出てきます。' : `${STATUS[rv.status]}・次の復習は${dueText(rv.due)}`}</div>`;
 }
 
 function peerSection(m, it) {
@@ -979,7 +1056,7 @@ const WIPES = [
   { k: 'links', label: '範囲マップの紐づけ', has: (m) => itemsOf(m).some((i) => (i.links || []).length) },
   { k: 'map', label: '範囲マップ（章と項目まるごと）', has: (m) => (m.chapters || []).length },
   { k: 'memo', label: 'つまずきメモ（問題のメモ）', has: (m) => Object.values(m.questions).some((q) => (q.memo || '').trim()) },
-  { k: 'judge', label: '判定と演習の記録（未着手に戻す）', has: (m) => Object.values(m.questions).some((q) => q.status !== 'new' || q.n) },
+  { k: 'judge', label: '判定と演習の記録（未着手に戻す）', has: (m) => Object.values(m.questions).some((q) => q.status !== 'new' || q.n) || itemsOf(m).some((i) => i.rv) },
   { k: 'title', label: '問題の一言タイトル', has: (m) => Object.values(m.questions).some((q) => (q.title || '').trim()) },
   { k: 'page', label: '問題・解答PDFのページ登録', has: (m) => Object.values(m.questions).some((q) => q.page || q.apage) },
   { k: 'pdf', label: '添付したPDF', has: (m) => !!(m.pdf && (m.pdf.q || m.pdf.a)) },
@@ -999,6 +1076,7 @@ async function wipe(m, keys) {
   for (const it of itemsOf(m)) {
     if (has('notes')) { it.note = ''; delete it.noteBase; }
     if (has('links')) it.links = [];
+    if (has('judge')) delete it.rv;
   }
   for (const [n, q] of Object.entries(m.questions)) {
     if (has('memo')) q.memo = '';
@@ -1195,7 +1273,7 @@ function overwriteMaterial(ex, m) {
       items: c.items.map((it) => {
         const oi = oc && oc.items.find((x) => x.name === it.name);
         if (!oi) return it;
-        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []) };
+        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}) };
       }),
     };
   });
@@ -1561,6 +1639,7 @@ function route() {
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
   }
   if (p[0] === 'practice') return practice();
+  if (p[0] === 'review') return reviewView();
   if (p[0] === 'exam' && p[1]) return examView(p[1]);
   if (p[0] === 'notes') return notesView();
   if (p[0] === 'settings') return settingsView();
@@ -1681,6 +1760,27 @@ const acts = {
     it.links = [...(it.links || []), { mid, range }];
     save(); toast('紐づけました'); route();
   },
+  'judge-item'(el) {
+    const m = find(el.dataset.m);
+    const it = itemsOf(m).find((i) => i.id === el.dataset.id);
+    const r = judgeItem(it, el.dataset.s);
+    toast(`${STATUS[r.status]}・次は${dueText(it.rv.due)}`); route();
+  },
+  'review-start'() {
+    const queue = dueItems();
+    if (!queue.length) return;
+    ui.rv = { queue, i: 0, show: false };
+    go('/review');
+  },
+  'review-show'() { ui.rv.show = true; route(); },
+  'review-judge'(el) {
+    const cur = ui.rv.queue[ui.rv.i];
+    const f = findItem(cur.mid, cur.iid);
+    if (f) judgeItem(f.it, el.dataset.s);
+    ui.rv.i++; ui.rv.show = false; route();
+  },
+  'review-skip'() { ui.rv.i++; ui.rv.show = false; route(); },
+  'review-open'(el) { mui(find(el.dataset.m)).item = el.dataset.id; go(`/m/${el.dataset.m}/map`); },
   'add-peer'(el) {
     const m = find(el.dataset.m);
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
