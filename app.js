@@ -368,6 +368,72 @@ function dueList(mids) {
   return out;
 }
 
+/* ---------- タイマー（1問あたりの時間） ----------
+   合計の勉強時間は集計も表示もしない。時間は「どれだけ身についたか」の物差しとして使う。
+   1回目は測るだけ。2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて色を変える。
+   問題ごとの記録: t1=1回目 / tl=前回 / tp=その前 / tb=自己ベスト / goal=手で決めた目安（秒） */
+const TIME_CAP = 90 * 60; // これより長いのは置きっぱなしとみなして記録しない
+const timerOn = (m) => !!m.count && (m.timer ?? m.kind !== '参考書');
+const fmtSec = (sec) => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600); const mm = Math.floor((sec % 3600) / 60); return h ? `${h}:${pad(mm)}:${pad(sec % 60)}` : `${mm}:${pad(sec % 60)}`; };
+function goalOf(q) {
+  if (q.goal) return q.goal;
+  if (!q.t1) return null;
+  return Math.max(5, Math.round(Math.min(q.t1 * 0.7, q.tb || q.t1)));
+}
+// 「2:30」「2.5」「3」(分) を秒にする。空なら null（自動）
+function parseDur(v) {
+  const t = String(v || '').trim().replace(/[０-９：．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (!t) return null;
+  const mm = t.match(/^(\d+):(\d{1,2})$/);
+  if (mm) return (+mm[1]) * 60 + (+mm[2]) || null;
+  const f = parseFloat(t);
+  return f > 0 ? Math.round(f * 60) : null;
+}
+function recordTime(m, n, sec) {
+  const q = getQ(m, n);
+  setQ(m, n, { t1: q.t1 || sec, tp: q.tl || null, tl: sec, tb: Math.min(q.tb || sec, sec) });
+}
+// 前回とその前の比べ方（数字を隠す設定でも使う）
+function timeTrend(q) {
+  if (!q.tl || !q.tp) return '';
+  const d = q.tl - q.tp;
+  return Math.abs(d) <= Math.max(1, q.tp * 0.05) ? 'ほぼ同じ' : d < 0 ? '前より速い' : '前より遅い';
+}
+const elapsed = () => {
+  const t = session && session.timer;
+  if (!t) return 0;
+  return (t.acc + (t.pausedAt ? 0 : Date.now() - t.start)) / 1000;
+};
+function timerHtml(m, q) {
+  if (!timerOn(m)) return '';
+  return `<button class="timer" id="timer" data-act="timer-pause" aria-label="タイマー"><span class="tm-main"></span><span class="tm-sub"></span><i class="tm-bar"><b></b></i></button>`;
+}
+function drawTimer() {
+  const el = document.getElementById('timer');
+  if (!el || !session || !session.timer) return;
+  const t = session.timer;
+  const sec = elapsed();
+  const goal = t.goal;
+  const hide = theme.timerHide === 'on';
+  let st = 'run', main, sub;
+  if (!goal) {
+    main = hide ? '計測中' : fmtSec(sec);
+    sub = '1回目は測るだけ';
+  } else {
+    const r = sec / goal;
+    st = r >= 1 ? 'over' : r >= 0.8 ? 'near' : 'run';
+    main = hide ? (st === 'over' ? '目安を超えたよ' : st === 'near' ? 'もうすぐ目安' : '目安まで余裕あり')
+      : st === 'over' ? `＋${fmtSec(sec - goal)}` : fmtSec(sec);
+    sub = hide ? '' : `目安 ${fmtSec(goal)}`;
+  }
+  if (t.pausedAt) { st += ' paused'; sub = '一時停止中・タップで再開'; }
+  el.className = 'timer ' + st + (goal ? ' has-goal' : '');
+  el.querySelector('.tm-main').textContent = main;
+  el.querySelector('.tm-sub').textContent = sub;
+  el.querySelector('.tm-bar b').style.width = goal ? `${Math.min(100, (sec / goal) * 100)}%` : '0';
+}
+setInterval(drawTimer, 1000);
+
 const itemsOf = (m) => (m.chapters || []).flatMap((c) => c.items);
 
 /* 項目が指す問題: 自分の教材の範囲 + 他の教材(演習PDFなど)から紐づけた範囲 */
@@ -629,6 +695,7 @@ function questionPanel(m, n) {
     <div class="mute small">選択中</div>
     <div class="panel-title">問${n} ${q.title ? esc(q.title) : ''}</div>
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
+    ${timerOn(m) ? timeInfo(q, m, n) : ''}
     ${relatedChips(m.id, n)}
     <label>一言タイトル（任意）</label><input class="inp" data-q="title" data-m="${m.id}" data-n="${n}" value="${esc(q.title)}" placeholder="例: 抵当権の物上代位">
     ${hasPdf ? `<div class="field-row">
@@ -644,6 +711,17 @@ function questionPanel(m, n) {
     </div>
     <div class="row" style="margin-top:12px"><button class="btn primary" data-act="practice-one" data-m="${m.id}" data-n="${n}">この問題を演習</button></div>
   </section>`;
+}
+
+function timeInfo(q, m, n) {
+  const hide = theme.timerHide === 'on';
+  const tr = timeTrend(q);
+  const g = goalOf(q);
+  const line = !q.tl ? '<span>時間 まだ記録なし</span>'
+    : hide ? `<span>時間 ${tr || '記録あり'}</span>`
+    : `<span>時間 ${q.tp ? `${fmtSec(q.tp)} → ` : ''}${fmtSec(q.tl)}${tr ? `（${tr}）` : ''}</span><span>自己ベスト ${fmtSec(q.tb)}</span>`;
+  return `<div class="meta">${line}${g && !hide ? `<span>目安 ${fmtSec(g)}${q.goal ? '（手動）' : ''}</span>` : ''}</div>
+    <label>目安時間（任意・空欄で自動）</label><input class="inp" data-q="goal" data-m="${m.id}" data-n="${n}" inputmode="decimal" value="${q.goal ? fmtSec(q.goal) : ''}" placeholder="${g ? `自動: ${fmtSec(g)}` : '例: 2:30 / 3（分）'}">`;
 }
 
 /* 関連する参考書の項目へのリンク（見直し用） */
@@ -768,6 +846,8 @@ function materialForm(m) {
       <select name="kind">${KINDS.map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
       <div><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" required></div></div>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
+    <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
+    <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     ${pdfField(m, 'q')}${pdfField(m, 'a')}
     <p class="mute small">PDFはこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${isNew ? '追加する' : '保存'}</button></div>
@@ -1078,6 +1158,9 @@ function practice() {
   const hasQ = !!(m.pdf && m.pdf.q);
   const hasA = !!(m.pdf && m.pdf.a);
   session.sel = null;
+  if (!session.timer || session.timer.i !== session.i) {
+    session.timer = { i: session.i, start: Date.now(), acc: 0, pausedAt: null, goal: goalOf(q) };
+  }
   const label = (s) => {
     const r = schedule(q, s);
     const when = r.days === 1 ? '明日' : `${r.days}日後`;
@@ -1098,9 +1181,11 @@ function practice() {
       <div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>`;
   const body = `
     <div class="progress"><i style="width:${pct}%"></i></div>
+    ${timerHtml(m, q)}
     ${head}
     ${hasA ? `<button class="btn block" id="ans-btn" data-act="toggle-ans">${session.showAns ? '解答を閉じる' : '答え合わせ（解答PDF）'}</button><div id="ans-slot"></div>` : ''}
     <div class="judge" id="judge">${label('weak')}${label('ok')}${label('auto')}</div>
+    <div class="mute small judge-note" id="judge-note" hidden></div>
     <section class="card"><label style="margin-top:0">分からなかった場所・メモ</label>
       <textarea id="memo" placeholder="つまずいた理由を一言">${esc(q.memo)}</textarea></section>
     <div class="row grow"><button class="btn" data-act="skip">スキップ</button><button class="btn primary" id="next" data-act="judge-next" disabled>判定して次へ</button></div>
@@ -1111,6 +1196,7 @@ function practice() {
   });
   if (hasQ) mountViewer('q', $app.querySelector('[data-v="q"]'), m, q.page || session.lastPage[`${mid}:q`]);
   if (hasA && session.showAns) showAnswer(m, q);
+  drawTimer();
 }
 
 function showAnswer(m, q) {
@@ -1223,6 +1309,9 @@ function settingsView() {
       <label>フォント</label>
       ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
       <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
+      <label>タイマー</label>
+      <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
+      <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
     ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>`;
@@ -1444,11 +1533,29 @@ const acts = {
     session.sel = el.dataset.s;
     document.querySelectorAll('#judge button').forEach((b) => b.classList.toggle('on', b === el));
     document.getElementById('next').disabled = false;
+    // 目安を大きく超えたのに自動化を選んだら、軽く知らせる（止めはしない）
+    const note = document.getElementById('judge-note');
+    const t = session.timer; const sec = elapsed();
+    const over = document.getElementById('timer') && t && t.goal && sec > t.goal * 1.5;
+    note.hidden = !(el.dataset.s === 'auto' && over);
+    if (!note.hidden) note.textContent = theme.timerHide === 'on' ? '目安時間をだいぶ超えてるよ。自動化で大丈夫？' : `目安より ${fmtSec(sec - t.goal)} 長くかかってるよ。自動化で大丈夫？`;
+  },
+  'timer-pause'() {
+    const t = session && session.timer; if (!t) return;
+    if (t.pausedAt) { t.start = Date.now(); t.pausedAt = null; }
+    else { t.acc += Date.now() - t.start; t.pausedAt = Date.now(); }
+    drawTimer();
   },
   'judge-next'() {
     if (!session.sel) return;
     const { mid, n } = session.queue[session.i];
-    judge(find(mid), n, session.sel, document.getElementById('memo').value);
+    const tm = find(mid);
+    const sec = Math.round(elapsed());
+    if (tm && timerOn(tm) && document.getElementById('timer')) {
+      if (sec >= 3 && sec <= TIME_CAP) recordTime(tm, n, sec);
+      else if (sec > TIME_CAP) toast('時間が長すぎるので、今回の時間は記録しませんでした');
+    }
+    judge(tm, n, session.sel, document.getElementById('memo').value);
     session.stats[session.sel]++;
     session.i++; session.showAns = false; route();
   },
@@ -1536,7 +1643,7 @@ function saveField(el) {
   if (el.dataset.q) {
     const m = find(el.dataset.m); if (!m) return;
     const key = el.dataset.q;
-    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : el.value;
+    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : key === 'goal' ? parseDur(el.value) : el.value;
     setQ(m, +el.dataset.n, { [key]: val });
   } else if (el.dataset.i) {
     const m = find(el.dataset.m); if (!m) return;
@@ -1565,8 +1672,9 @@ document.addEventListener('submit', async (e) => {
     const parsed = parseInt(d.count, 10);
     const count = Math.max(0, Math.min(3000, Number.isNaN(parsed) ? 0 : parsed));
     let m = f.dataset.m ? find(f.dataset.m) : null;
-    if (m) Object.assign(m, { name: d.name.trim(), kind: d.kind, count });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, questions: {}, chapters: [] }; state.materials.push(m); }
+    const timer = d.timer === 'on';
+    if (m) Object.assign(m, { name: d.name.trim(), kind: d.kind, count, timer });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;

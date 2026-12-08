@@ -420,3 +420,23 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .guide-defs dd span { display: block; color: var(--mute); font-size: 12px; margin-top: 2px; }
 .rel-fold { margin: 16px 0 8px; }
 .rel-fold summary { cursor: pointer; padding: 6px 2px; }
+
+/* タイマー：色相は使わず、テーマ色の「薄い → 色付き → 塗りつぶし」で段階を出す */
+.timer { display: flex; align-items: baseline; gap: 10px; width: 100%; margin: 10px 0 2px; padding: 8px 14px 12px; position: relative;
+  border: none; border-radius: 16px; background: var(--bg); box-shadow: var(--raise-xs); color: var(--mute); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.timer .tm-main { font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.timer .tm-sub { font-size: 12px; }
+.timer .tm-bar { position: absolute; left: 14px; right: 14px; bottom: 6px; height: 3px; border-radius: 3px; background: var(--panel2); display: none; }
+.timer.has-goal .tm-bar { display: block; }
+.timer .tm-bar b { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--mute); transition: width .9s linear; }
+.timer.near { color: var(--btn); }
+.timer.near .tm-main { font-weight: 700; }
+.timer.near .tm-bar b { background: var(--btn); }
+.timer.over { background: var(--deep); color: #fff; box-shadow: none; }
+.timer.over .tm-main { font-weight: 700; }
+.timer.over .tm-bar { background: rgba(255,255,255,.3); }
+.timer.over .tm-bar b { background: #fff; }
+.timer.paused { opacity: .6; }
+.judge-note { margin: 6px 2px 0; color: var(--deep); }
+label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin-top: 12px; }
+label.check input { width: 18px; height: 18px; accent-color: var(--btn); }
