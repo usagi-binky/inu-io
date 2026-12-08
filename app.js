@@ -372,7 +372,9 @@ function dueList(mids) {
    合計の勉強時間は集計も表示もしない。時間は「どれだけ身についたか」の物差しとして使う。
    1回目は測るだけ。2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて色を変える。
    問題ごとの記録: t1=1回目 / tl=前回 / tp=その前 / tb=自己ベスト / goal=手で決めた目安（秒） */
-const TIME_CAP = 90 * 60; // これより長いのは置きっぱなしとみなして記録しない
+// これより長いのは置きっぱなしとみなして記録しない。
+// 基本は90分。1回目が45分を超える長い問題は「1回目の2倍」。1回目はまだ基準がないので3時間まで。
+const timeCap = (q) => (q.t1 ? Math.max(90 * 60, q.t1 * 2) : 180 * 60);
 const timerOn = (m) => !!m.count && (m.timer ?? m.kind !== '参考書');
 const fmtSec = (sec) => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600); const mm = Math.floor((sec % 3600) / 60); return h ? `${h}:${pad(mm)}:${pad(sec % 60)}` : `${mm}:${pad(sec % 60)}`; };
 function goalOf(q) {
@@ -418,7 +420,7 @@ function drawTimer() {
   let st = 'run', main, sub;
   if (!goal) {
     main = hide ? '計測中' : fmtSec(sec);
-    sub = '1回目は測るだけ';
+    sub = '';
   } else {
     const r = sec / goal;
     st = r >= 1 ? 'over' : r >= 0.8 ? 'near' : 'run';
@@ -585,6 +587,8 @@ function guideCard() {
       <div><dt><i class="dot ok"></i>理解</dt><dd>考えれば解けて、理由も説明できる。でも少し迷ったり時間がかかったりする<span>3日後 → 7日後。3回連続で自動化</span></dd></div>
       <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>30日後に確認</span></dd></div>
     </dl>
+    <div class="guide-sub">タイマー</div>
+    <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。タイマーをタップすると一時停止。置きっぱなしを防ぐため、90分（長い問題は1回目の2倍、1回目は3時間）を超えた時間は記録しません。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問は「本番モード」で試験全体の時間を計れます。</p>
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
     <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
   </details>`;
@@ -1675,8 +1679,9 @@ const acts = {
     const tm = find(mid);
     const sec = Math.round(elapsed());
     if (tm && timerOn(tm) && document.getElementById('timer')) {
-      if (sec >= 3 && sec <= TIME_CAP) recordTime(tm, n, sec);
-      else if (sec > TIME_CAP) toast('時間が長すぎるので、今回の時間は記録しませんでした');
+      const cap = timeCap(getQ(tm, n));
+      if (sec >= 3 && sec <= cap) recordTime(tm, n, sec);
+      else if (sec > cap) toast('時間が長すぎるので、今回の時間は記録しませんでした');
     }
     judge(tm, n, session.sel, document.getElementById('memo').value);
     session.stats[session.sel]++;

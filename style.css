@@ -432,10 +432,10 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .timer.near { color: var(--btn); }
 .timer.near .tm-main { font-weight: 700; }
 .timer.near .tm-bar b { background: var(--btn); }
-.timer.over { background: var(--deep); color: #fff; box-shadow: none; }
+.timer.over { background: var(--btn); color: var(--on-btn); box-shadow: none; }
 .timer.over .tm-main { font-weight: 700; }
 .timer.over .tm-bar { background: rgba(255,255,255,.3); }
-.timer.over .tm-bar b { background: #fff; }
+.timer.over .tm-bar b { background: var(--on-btn); }
 .timer.paused { opacity: .6; }
 .judge-note { margin: 6px 2px 0; color: var(--deep); }
 label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin-top: 12px; }
@@ -443,9 +443,9 @@ label.check input { width: 18px; height: 18px; accent-color: var(--btn); }
 .exam-clock { cursor: default; }
 .ex-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ex-row:last-child { border-bottom: none; }
-.ex-over { color: var(--deep); font-weight: 700; }
+.ex-over { color: var(--btn); font-weight: 700; }
 .ex-bar { display: block; height: 6px; margin: 6px 0; border-radius: 6px; background: var(--panel2); }
-.ex-bar b { display: block; height: 100%; border-radius: 6px; background: var(--mute); }
-.ex-bar.over b { background: var(--deep); }
+.ex-bar b { display: block; height: 100%; border-radius: 6px; background: var(--weak); }
+.ex-bar.over b { background: var(--btn); }
 .ex-seg button { padding: 6px 0; font-size: 13px; }
 .ex-seg { grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
