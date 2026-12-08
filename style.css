@@ -449,3 +449,4 @@ label.check input { width: 18px; height: 18px; accent-color: var(--btn); }
 .ex-bar.over b { background: var(--btn); }
 .ex-seg button { padding: 6px 0; font-size: 13px; }
 .ex-seg { grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
+.chip-link { background: none; border: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; }

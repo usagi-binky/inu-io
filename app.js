@@ -442,6 +442,7 @@ const itemsOf = (m) => (m.chapters || []).flatMap((c) => c.items);
 function itemTargets(m, it) {
   const out = [{ m, nums: parseRange(it.range, m.count) }];
   for (const l of it.links || []) {
+    if (l.iid) continue; // 項目どうしの紐づけは問題を持たない
     const lm = find(l.mid);
     if (lm) out.push({ m: lm, nums: parseRange(l.range, lm.count) });
   }
@@ -465,9 +466,37 @@ function relatedItems(mid, n) {
       const own = book.id === mid && parseRange(it.range, book.count).includes(n);
       const linked = (it.links || []).some((l) => {
         const lm = find(l.mid);
-        return l.mid === mid && lm && parseRange(l.range, lm.count).includes(n);
+        return !l.iid && l.mid === mid && lm && parseRange(l.range, lm.count).includes(n);
       });
       if (own || linked) out.push({ book, it });
+    }
+  }
+  // 見つかった項目と「項目どうし」で紐づいている別の参考書の項目も出す
+  const seen = new Set(out.map((x) => x.it.id));
+  for (const { book, it } of out.slice()) {
+    for (const x of itemPeers(book, it)) {
+      if (!seen.has(x.it.id)) { seen.add(x.it.id); out.push({ book: x.book, it: x.it }); }
+    }
+  }
+  return out;
+}
+const findItem = (mid, iid) => {
+  const book = find(mid);
+  const it = book && itemsOf(book).find((i) => i.id === iid);
+  return it ? { book, it } : null;
+};
+/* 項目どうしの紐づけ（問題番号なし）。片方にだけ保存して、両方の項目に表示する */
+function itemPeers(m, it) {
+  const out = [];
+  (it.links || []).forEach((l, idx) => {
+    const t = l.iid && findItem(l.mid, l.iid);
+    if (t) out.push({ ...t, ownM: m.id, ownI: it.id, idx });
+  });
+  for (const book of state.materials) {
+    for (const o of itemsOf(book)) {
+      (o.links || []).forEach((l, idx) => {
+        if (l.iid === it.id && l.mid === m.id) out.push({ book, it: o, ownM: book.id, ownI: o.id, idx });
+      });
     }
   }
   return out;
@@ -806,7 +835,7 @@ function itemPanel(m, it) {
   const hasNote = noted(it);
   const others = state.materials.filter((x) => x.id !== m.id && x.count > 0);
   const links = (it.links || []).map((l, idx) => {
-    const lm = find(l.mid);
+    const lm = !l.iid && find(l.mid);
     return lm ? `<span class="chip on" style="cursor:default">${esc(lm.name)} 問${esc(l.range)}
       <button class="x" data-act="del-link" data-m="${m.id}" data-id="${it.id}" data-idx="${idx}" aria-label="紐づけを外す">×</button></span>` : '';
   }).join('');
@@ -823,6 +852,7 @@ function itemPanel(m, it) {
       <input class="inp" id="link-range" placeholder="例: 1-12, 15"></div>
       <div class="row" style="margin-top:8px"><button class="btn sm" data-act="add-link" data-m="${m.id}" data-id="${it.id}">紐づけを追加</button></div>`
       : '<div class="mute small">問題数のある教材（演習PDFなど）を登録すると、ここから紐づけられます。</div>'}
+    ${peerSection(m, it)}
     ${hasNote ? '' : '<div class="warn">ノートなし。要点を書いておくと見直しに使えます。</div>'}
     <label>ノート（要点メモ）</label>
     <textarea data-i="note" data-m="${m.id}" data-id="${it.id}" style="min-height:110px">${esc(it.note)}</textarea>
@@ -831,6 +861,25 @@ function itemPanel(m, it) {
       <button class="btn" data-act="practice-item" data-m="${m.id}" data-id="${it.id}" ${total ? '' : 'disabled'}>この範囲を演習</button>
       <button class="btn danger" data-act="del-item" data-m="${m.id}" data-id="${it.id}">削除</button>
     </div></section>`;
+}
+
+function peerSection(m, it) {
+  const peers = itemPeers(m, it);
+  const taken = new Set(peers.map((p) => p.it.id));
+  const groups = state.materials.map((b) => {
+    const opts = (b.chapters || []).flatMap((c) => c.items
+      .filter((o) => o.id !== it.id && !taken.has(o.id))
+      .map((o) => `<option value="${b.id}:${o.id}">${esc(c.name)} › ${esc(o.name)}</option>`));
+    return opts.length ? `<optgroup label="${esc(b.name)}${b.id === m.id ? '（この教材）' : ''}">${opts.join('')}</optgroup>` : '';
+  }).join('');
+  const chips = peers.map((p) => `<span class="chip on" style="cursor:default">
+      <button class="chip-link" data-act="open-item" data-m="${p.book.id}" data-id="${p.it.id}">📖 ${esc(p.book.name)} › ${esc(p.it.name)}</button>
+      <button class="x" data-act="del-peer" data-m="${p.ownM}" data-id="${p.ownI}" data-idx="${p.idx}" aria-label="紐づけを外す">×</button></span>`).join('');
+  return `<label>ほかの参考書の項目と紐づける（問題番号なし）</label>
+    ${chips ? `<div class="chips" style="margin-bottom:8px">${chips}</div>` : ''}
+    ${groups ? `<select id="peer-sel">${groups}</select>
+      <div class="row" style="margin-top:8px"><button class="btn sm" data-act="add-peer" data-m="${m.id}" data-id="${it.id}">項目を紐づける</button></div>`
+      : '<div class="mute small">ほかの教材に範囲マップの項目を作ると、ここから紐づけられます。</div>'}`;
 }
 
 function pdfField(m, k) {
@@ -1580,6 +1629,19 @@ const acts = {
     if (!lm || !parseRange(range, lm.count).length) return toast('問題番号の範囲を入力してください');
     it.links = [...(it.links || []), { mid, range }];
     save(); toast('紐づけました'); route();
+  },
+  'add-peer'(el) {
+    const m = find(el.dataset.m);
+    const it = itemsOf(m).find((i) => i.id === el.dataset.id);
+    const [mid, iid] = (document.getElementById('peer-sel').value || '').split(':');
+    if (!findItem(mid, iid)) return toast('紐づける項目を選んでください');
+    it.links = [...(it.links || []), { mid, iid }];
+    save(); toast('項目を紐づけました'); route();
+  },
+  'del-peer'(el) {
+    const t = findItem(el.dataset.m, el.dataset.id);
+    if (!t) return;
+    t.it.links.splice(+el.dataset.idx, 1); save(); route();
   },
   'del-link'(el) {
     const m = find(el.dataset.m);
