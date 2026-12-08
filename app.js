@@ -552,11 +552,13 @@ function parseToc(text) {
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
     const isItem = /^\s+|^[-・*]\s*/.test(raw);
-    const line = raw.trim().replace(/^[-・*]\s*/, '');
+    let line = raw.trim().replace(/^[-・*]\s*/, '');
+    const star = /\s*[★☆]\s*$/.test(line);
+    if (star) line = line.replace(/\s*[★☆]\s*$/, '');
     if (!isItem) { cur = { id: uid(), name: line, items: [] }; chapters.push(cur); continue; }
     if (!cur) { cur = { id: uid(), name: '未分類', items: [] }; chapters.push(cur); }
     const mm = line.match(/^(.*?)[\s　]+([\d０-９,、，\-〜~ー–－−—―\s]+)$/);
-    cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '', links: [] });
+    cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '', links: [], ...(star ? { rvOn: true } : {}) });
   }
   return chapters;
 }
@@ -646,12 +648,14 @@ function dashboard(due) {
 
 /* 判定した項目が復習の日になったら、ホームに出す */
 function itemReviewCard() {
-  const judged = shown().some((m) => itemsOf(m).some((it) => getRv(it).due));
-  if (!judged) return '';
+  const all = shown().flatMap((m) => itemsOf(m));
+  const pending = all.filter((it) => it.rvOn && !it.rv).length;
+  if (!all.some((it) => getRv(it).due) && !pending) return '';
   const due = dueItems();
   return `<section class="card item-review">
     <div class="dash-h"><b>項目の復習</b><span class="mute small">${due.length ? `${due.length}件` : ''}</span></div>
     <div class="mute small" style="margin:2px 0 8px">${due.length ? '項目名だけ見て、ノートを見る前に説明してみます。' : '今日の項目の復習は完了です'}</div>
+    ${pending ? `<div class="mute small" style="margin:0 0 8px">復習向きの項目で、まだ判定していないもの ${pending}件（範囲マップで読んだら判定）</div>` : ''}
     <button class="btn primary" data-act="review-start" ${due.length ? '' : 'disabled'}>はじめる</button>
   </section>`;
 }
@@ -710,7 +714,7 @@ function guideCard() {
     <div class="guide-sub">勉強のタイプごとの使い方</div>
     <ul class="guide-tips mute small">
       <li><b>問題を解いて身につけるもの</b>　例題や問題を番号で登録して、そのまま解いて判定します。</li>
-      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、ノートを見る前に説明してから判定してください。</li>
+      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、ノートを見る前に説明してから判定してください。AIで作ったり目次を取り込んだりすると、AIが復習向きと判断した項目に「復習対象」の印が付きます（項目パネルで付け外しできます）。</li>
       <li><b>読み方・考え方のルールを身につけるもの</b>　同じ問題を解き直すと答えを覚えてしまうので、参考書のルールを範囲マップの項目にしてノートに書きます。演習は初めて見る問題（過去問・問題集）で行い、ルールを使って根拠を言えたかで判定してください。</li>
       <li><b>答えが1つに決まらない問題（文章で答えるものなど）</b>　つまずきメモに採点のポイント（入れるべき語句や流れ）を書き、それを満たせたかで判定します。</li>
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
@@ -898,6 +902,7 @@ function mapView(m, u) {
         return `<button class="node ${hasNote ? '' : 'empty'} ${sel && sel.id === it.id ? 'sel' : ''}" data-act="pick-item" data-m="${m.id}" data-id="${it.id}">
           <span class="circle ${hasNote ? 'on' : ''}"></span><span class="nm">${esc(it.name)}</span>
           <span class="sub">${hasNote ? 'ノート✓' : 'ノートなし'}</span>
+          ${it.rvOn && !it.rv ? '<span class="sub">復習対象</span>' : ''}
           <span class="sub">${total ? `問題${total}` : '問題なし'}</span>
           <span class="sub">${pct === null ? '' : `自動化${pct}%`}</span></button>`;
       }).join('')}
@@ -984,7 +989,8 @@ function itemJudgeBlock(m, it) {
   const btn = (k) => `<button class="btn sm ${rv.status === k ? 'primary' : ''}" data-act="judge-item" data-m="${m.id}" data-id="${it.id}" data-s="${k}">${STATUS[k]}</button>`;
   return `<label>この項目の理解度（項目そのものを復習に出す）</label>
     <div class="row" style="margin-bottom:4px">${btn('weak')}${btn('ok')}${btn('auto')}</div>
-    <div class="mute small" style="margin-bottom:8px">${rv.status === 'new' ? '未判定です。説明できるか試して、判定すると復習に出てきます。' : `${STATUS[rv.status]}・次の復習は${dueText(rv.due)}`}</div>`;
+    <div class="mute small" style="margin-bottom:4px">${rv.status === 'new' ? `${it.rvOn ? '復習向きの項目です。' : ''}未判定です。説明できるか試して、判定すると復習に出てきます。` : `${STATUS[rv.status]}・次の復習は${dueText(rv.due)}`}</div>
+    <div class="row" style="margin-bottom:10px"><button class="chip ${it.rvOn ? 'on' : ''}" data-act="toggle-rvon" data-m="${m.id}" data-id="${it.id}">${it.rvOn ? '✓ 復習向きの項目' : '復習向きの項目にする'}</button></div>`;
 }
 
 function peerSection(m, it) {
@@ -1131,6 +1137,7 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
               "name": "項目（節・テーマ）の名前",
               "pages": "p.12-18",
               "note": "この項目の要点を1〜3行で",
+              "review": true,
               "links": [{ "material": "drill", "range": "1-5" }]
             }
           ]
@@ -1162,6 +1169,7 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
 - 番号付きの問題が1問もない解説だけの本は、count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
 - 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
 - pages は参考書のページ範囲。わからなければ省略する。
+- review は、あとで思い出して説明できるようにしたい項目（流れ・仕組み・ルール・定義など、問題がなくて理解して覚える内容）だけ true にする。例題や練習問題で確かめる項目、読むだけの項目には書かない。
 - 問題のある教材は、count を問題の数にする。問題番号は 1 から順に数える（例題・練習問題などを通し番号にする）。
 - 問題のある教材でも、目次や見出しがあれば chapters と items を作る。項目の range には、その教材の中の問題番号（例「1-6」「5,8」）を書く。すべての問題がどれかの項目に入るようにする。
 - 1ページ（1枚のプリント）をまとめて1問として数える教材では、項目の range は書かない。1枚の中の小問の番号（例「1-50」）は、range にも count にも使わない。
@@ -1177,7 +1185,7 @@ const TOC_PROMPT = `添付した本の目次（と問題のページ）を読ん
 ## 形式
 章の名前
   項目の名前 問題番号の範囲
-  項目の名前 問題番号の範囲
+  項目の名前 ★
 
 ## 例
 第1章 数と式
@@ -1185,12 +1193,16 @@ const TOC_PROMPT = `添付した本の目次（と問題のページ）を読ん
   因数分解 6-12
 第2章 2次関数
   グラフと最大・最小 13-20
+第3章 鎌倉時代
+  鎌倉幕府の成立 ★
+  承久の乱 ★
 
 ## ルール
 - 章は行頭にスペースを入れない。項目は行頭に半角スペース2つを入れる。
 - 項目は、1回の勉強で扱える細かさにする。
 - 問題番号は、本の中の例題・練習問題を1から通しで数えた番号にする。範囲は「1-5」、とびとびなら「3,7,10」と書く。
 - 問題がない項目は、番号を書かない。
+- あとで思い出して説明できるようにしたい項目（流れ・仕組み・ルール・定義など、問題がなくて理解して覚える内容）には、行の最後に「★」を付ける。例題や練習問題で確かめる項目、読むだけの項目には付けない。
 - 本に書かれていることだけを使い、推測で作らない。
 - 出力はコードブロック1つだけにする。`;
 
@@ -1230,6 +1242,7 @@ function parseAi(text) {
         id: uid(), name: clip(it.name, 120) || '項目',
         range: count ? clip(it.range, 200) : '',
         note: aiNote(it), noteBase: aiNote(it),
+        ...(it.review === true ? { rvOn: true } : {}),
         links: [], _links: Array.isArray(it.links) ? it.links.slice(0, 20) : [],
       })),
     }));
@@ -1273,7 +1286,7 @@ function overwriteMaterial(ex, m) {
       items: c.items.map((it) => {
         const oi = oc && oc.items.find((x) => x.name === it.name);
         if (!oi) return it;
-        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}) };
+        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}), ...(it.rvOn || oi.rvOn ? { rvOn: true } : {}) };
       }),
     };
   });
@@ -1765,6 +1778,12 @@ const acts = {
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
     const r = judgeItem(it, el.dataset.s);
     toast(`${STATUS[r.status]}・次は${dueText(it.rv.due)}`); route();
+  },
+  'toggle-rvon'(el) {
+    const m = find(el.dataset.m);
+    const it = itemsOf(m).find((i) => i.id === el.dataset.id);
+    if (it.rvOn) delete it.rvOn; else it.rvOn = true;
+    save(); route();
   },
   'review-start'() {
     const queue = dueItems();
