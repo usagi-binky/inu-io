@@ -418,3 +418,5 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .guide-defs dt .dot { margin: 0; }
 .guide-defs dd { margin: 0; }
 .guide-defs dd span { display: block; color: var(--mute); font-size: 12px; margin-top: 2px; }
+.rel-fold { margin: 16px 0 8px; }
+.rel-fold summary { cursor: pointer; padding: 6px 2px; }

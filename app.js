@@ -653,6 +653,13 @@ function relatedChips(mid, n) {
     `<button class="chip" data-act="open-item" data-m="${book.id}" data-id="${it.id}">📖 ${esc(book.name)} › ${esc(it.name)}</button>`).join('')}</div>`;
 }
 
+/* 演習中は誤タップで画面を離れないよう、たたんで一番下に置く */
+function relatedFold(mid, n) {
+  const n_ = relatedItems(mid, n).length;
+  if (!n_) return '';
+  return `<details class="rel-fold"><summary class="mute small">📖 参考書で見直す（${n_}）</summary>${relatedChips(mid, n)}</details>`;
+}
+
 function mapView(m, u) {
   const chs = m.chapters || [];
   const items = itemsOf(m);
@@ -1090,12 +1097,12 @@ function practice() {
   const body = `
     <div class="progress"><i style="width:${pct}%"></i></div>
     ${head}
-    ${relatedChips(mid, n)}
     ${hasA ? `<button class="btn block" id="ans-btn" data-act="toggle-ans">${session.showAns ? '解答を閉じる' : '答え合わせ（解答PDF）'}</button><div id="ans-slot"></div>` : ''}
     <div class="judge" id="judge">${label('weak')}${label('ok')}${label('auto')}</div>
     <section class="card"><label style="margin-top:0">分からなかった場所・メモ</label>
       <textarea id="memo" placeholder="つまずいた理由を一言">${esc(q.memo)}</textarea></section>
-    <div class="row grow"><button class="btn" data-act="skip">スキップ</button><button class="btn primary" id="next" data-act="judge-next" disabled>判定して次へ</button></div>`;
+    <div class="row grow"><button class="btn" data-act="skip">スキップ</button><button class="btn primary" id="next" data-act="judge-next" disabled>判定して次へ</button></div>
+    ${relatedFold(mid, n)}`;
   render({
     title: `演習 ${session.i + 1}/${session.queue.length}`, body,
     actions: '<button class="icon-btn" data-act="exit-practice" aria-label="終了">×</button>',
