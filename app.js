@@ -520,6 +520,7 @@ function guideCard() {
       <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>30日後に確認</span></dd></div>
     </dl>
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
+    <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
   </details>`;
 }
 
