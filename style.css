@@ -452,3 +452,6 @@ label.check input { width: 18px; height: 18px; accent-color: var(--btn); }
 .chip-link { background: none; border: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; }
 .same-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
 .same-row .row { flex-shrink: 0; }
+.guide-tips { margin: 6px 0 0; padding-left: 1.1em; }
+.guide-tips li { margin: 6px 0; line-height: 1.6; }
+.guide-tips b { color: var(--text); }
