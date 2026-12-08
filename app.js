@@ -552,13 +552,11 @@ function parseToc(text) {
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
     const isItem = /^\s+|^[-・*]\s*/.test(raw);
-    let line = raw.trim().replace(/^[-・*]\s*/, '');
-    const star = /\s*[★☆]\s*$/.test(line);
-    if (star) line = line.replace(/\s*[★☆]\s*$/, '');
+    const line = raw.trim().replace(/^[-・*]\s*/, '');
     if (!isItem) { cur = { id: uid(), name: line, items: [] }; chapters.push(cur); continue; }
     if (!cur) { cur = { id: uid(), name: '未分類', items: [] }; chapters.push(cur); }
     const mm = line.match(/^(.*?)[\s　]+([\d０-９,、，\-〜~ー–－−—―\s]+)$/);
-    cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '', links: [], ...(star ? { rvOn: true } : {}) });
+    cur.items.push({ id: uid(), name: (mm ? mm[1] : line).trim(), range: mm ? mm[2].trim() : '', note: '', links: [] });
   }
   return chapters;
 }
@@ -655,7 +653,7 @@ function itemReviewCard() {
   return `<section class="card item-review">
     <div class="dash-h"><b>項目の復習</b><span class="mute small">${due.length ? `${due.length}件` : ''}</span></div>
     <div class="mute small" style="margin:2px 0 8px">${due.length ? '項目名だけ見て、ノートを見る前に説明してみます。' : '今日の項目の復習は完了です'}</div>
-    ${pending ? `<div class="mute small" style="margin:0 0 8px">復習向きの項目で、まだ判定していないもの ${pending}件（範囲マップで読んだら判定）</div>` : ''}
+    ${pending ? `<div class="mute small" style="margin:0 0 8px">復習対象にして、まだ判定していない項目 ${pending}件（読んだら範囲マップで判定）</div>` : ''}
     <button class="btn primary" data-act="review-start" ${due.length ? '' : 'disabled'}>はじめる</button>
   </section>`;
 }
@@ -714,7 +712,7 @@ function guideCard() {
     <div class="guide-sub">勉強のタイプごとの使い方</div>
     <ul class="guide-tips mute small">
       <li><b>問題を解いて身につけるもの</b>　例題や問題を番号で登録して、そのまま解いて判定します。</li>
-      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、ノートを見る前に説明してから判定してください。AIで作ったり目次を取り込んだりすると、AIが復習向きと判断した項目に「復習対象」の印が付きます（項目パネルで付け外しできます）。</li>
+      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、ノートを見る前に説明してから判定してください。復習したい項目は、項目パネルの「復習対象にする」で印を付けておけます（印を付けて、まだ判定していない項目はホームで数えます）。</li>
       <li><b>読み方・考え方のルールを身につけるもの</b>　同じ問題を解き直すと答えを覚えてしまうので、参考書のルールを範囲マップの項目にしてノートに書きます。演習は初めて見る問題（過去問・問題集）で行い、ルールを使って根拠を言えたかで判定してください。</li>
       <li><b>答えが1つに決まらない問題（文章で答えるものなど）</b>　つまずきメモに採点のポイント（入れるべき語句や流れ）を書き、それを満たせたかで判定します。</li>
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
@@ -900,11 +898,12 @@ function mapView(m, u) {
         const hasNote = noted(it);
         const pct = total ? Math.round((ic.auto / total) * 100) : null;
         return `<button class="node ${hasNote ? '' : 'empty'} ${sel && sel.id === it.id ? 'sel' : ''}" data-act="pick-item" data-m="${m.id}" data-id="${it.id}">
-          <span class="circle ${hasNote ? 'on' : ''}"></span><span class="nm">${esc(it.name)}</span>
-          <span class="sub">${hasNote ? 'ノート✓' : 'ノートなし'}</span>
-          ${it.rvOn && !it.rv ? '<span class="sub">復習対象</span>' : ''}
-          <span class="sub">${total ? `問題${total}` : '問題なし'}</span>
-          <span class="sub">${pct === null ? '' : `自動化${pct}%`}</span></button>`;
+          <span class="circle ${hasNote ? 'on' : ''}"></span>
+          <span class="nbody"><span class="nm">${esc(it.name)}</span>
+            <span class="tags"><span class="sub">${hasNote ? 'ノート✓' : 'ノートなし'}</span>
+            ${it.rvOn && !it.rv ? '<span class="sub">復習対象</span>' : ''}
+            <span class="sub">${total ? `問題${total}` : '問題なし'}</span>
+            ${pct === null ? '' : `<span class="sub">自動化${pct}%</span>`}</span></span></button>`;
       }).join('')}
     </div>`).join('');
 
@@ -989,8 +988,8 @@ function itemJudgeBlock(m, it) {
   const btn = (k) => `<button class="btn sm ${rv.status === k ? 'primary' : ''}" data-act="judge-item" data-m="${m.id}" data-id="${it.id}" data-s="${k}">${STATUS[k]}</button>`;
   return `<label>この項目の理解度（項目そのものを復習に出す）</label>
     <div class="row" style="margin-bottom:4px">${btn('weak')}${btn('ok')}${btn('auto')}</div>
-    <div class="mute small" style="margin-bottom:4px">${rv.status === 'new' ? `${it.rvOn ? '復習向きの項目です。' : ''}未判定です。説明できるか試して、判定すると復習に出てきます。` : `${STATUS[rv.status]}・次の復習は${dueText(rv.due)}`}</div>
-    <div class="row" style="margin-bottom:10px"><button class="chip ${it.rvOn ? 'on' : ''}" data-act="toggle-rvon" data-m="${m.id}" data-id="${it.id}">${it.rvOn ? '✓ 復習向きの項目' : '復習向きの項目にする'}</button></div>`;
+    <div class="mute small" style="margin-bottom:4px">${rv.status === 'new' ? `${it.rvOn ? '復習対象にしています。' : ''}未判定です。説明できるか試して、判定すると復習に出てきます。` : `${STATUS[rv.status]}・次の復習は${dueText(rv.due)}`}</div>
+    <div class="row" style="margin-bottom:10px"><button class="chip ${it.rvOn ? 'on' : ''}" data-act="toggle-rvon" data-m="${m.id}" data-id="${it.id}">${it.rvOn ? '✓ 復習対象' : '復習対象にする'}</button></div>`;
 }
 
 function peerSection(m, it) {
@@ -1134,16 +1133,10 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
           "name": "章の名前",
           "items": [
             {
-              "name": "項目（節・テーマ）の名前（流れや仕組みを説明したい内容）",
+              "name": "項目（節・テーマ）の名前",
               "pages": "p.12-18",
-              "note": "本に書かれている要点を1〜3行で",
-              "review": true,
+              "note": "この項目の要点を1〜3行で",
               "links": [{ "material": "drill", "range": "1-5" }]
-            },
-            {
-              "name": "項目の名前（年表・用語の一覧・読み方の説明など）",
-              "pages": "p.19-20",
-              "review": false
             }
           ]
         }
@@ -1174,8 +1167,6 @@ const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデ�
 - 番号付きの問題が1問もない解説だけの本は、count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
 - 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
 - pages は参考書のページ範囲。わからなければ省略する。
-- 参考書（問題のない教材）の項目には、すべて review に true か false を書く。判断せずに全部 true にしない。review は、あとで何も見ずに思い出して説明したい項目（原因→経過→結果の流れ、仕組み、ルール、定義など、理解して覚える内容）だけ true にする。次の項目は false にする: 例題・練習問題・確認問題の項目、年表・用語集・まとめ・資料集のような一覧、史料や文章の読み方の説明、章の導入や補足。迷ったら false。目安は、参考書の項目の半分以下が true。
-- note には「〜を説明できるようにする」のような目標の文を書かない。本に書かれている要点（人名・年代・原因・結果など）を書く。要点が読み取れない項目は note を省略する。
 - 問題のある教材は、count を問題の数にする。問題番号は 1 から順に数える（例題・練習問題などを通し番号にする）。
 - 問題のある教材でも、目次や見出しがあれば chapters と items を作る。項目の range には、その教材の中の問題番号（例「1-6」「5,8」）を書く。すべての問題がどれかの項目に入るようにする。
 - 1ページ（1枚のプリント）をまとめて1問として数える教材では、項目の range は書かない。1枚の中の小問の番号（例「1-50」）は、range にも count にも使わない。
@@ -1191,7 +1182,7 @@ const TOC_PROMPT = `添付した本の目次（と問題のページ）を読ん
 ## 形式
 章の名前
   項目の名前 問題番号の範囲
-  項目の名前 ★
+  項目の名前 問題番号の範囲
 
 ## 例
 第1章 数と式
@@ -1199,16 +1190,12 @@ const TOC_PROMPT = `添付した本の目次（と問題のページ）を読ん
   因数分解 6-12
 第2章 2次関数
   グラフと最大・最小 13-20
-第3章 鎌倉時代
-  鎌倉幕府の成立 ★
-  承久の乱 ★
 
 ## ルール
 - 章は行頭にスペースを入れない。項目は行頭に半角スペース2つを入れる。
 - 項目は、1回の勉強で扱える細かさにする。
 - 問題番号は、本の中の例題・練習問題を1から通しで数えた番号にする。範囲は「1-5」、とびとびなら「3,7,10」と書く。
 - 問題がない項目は、番号を書かない。
-- あとで何も見ずに思い出して説明したい項目（原因→経過→結果の流れ、仕組み、ルール、定義など、理解して覚える内容）にだけ、行の最後に「★」を付ける。次の項目には付けない: 例題・練習問題・確認問題の項目、年表・用語集・まとめ・資料集のような一覧、史料や文章の読み方の説明、章の導入や補足。迷ったら付けない。目安は、項目の半分以下。
 - 本に書かれていることだけを使い、推測で作らない。
 - 出力はコードブロック1つだけにする。`;
 
@@ -1248,7 +1235,6 @@ function parseAi(text) {
         id: uid(), name: clip(it.name, 120) || '項目',
         range: count ? clip(it.range, 200) : '',
         note: aiNote(it), noteBase: aiNote(it),
-        ...(it.review === true ? { rvOn: true } : {}),
         links: [], _links: Array.isArray(it.links) ? it.links.slice(0, 20) : [],
       })),
     }));
@@ -1292,7 +1278,7 @@ function overwriteMaterial(ex, m) {
       items: c.items.map((it) => {
         const oi = oc && oc.items.find((x) => x.name === it.name);
         if (!oi) return it;
-        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}), ...(it.rvOn || oi.rvOn ? { rvOn: true } : {}) };
+        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}), ...(oi.rvOn ? { rvOn: true } : {}) };
       }),
     };
   });
