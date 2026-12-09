@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-47';
+const APP_VERSION = '2026.12.09-48';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1875,28 +1875,36 @@ function deckSetup(m) {
 }
 
 /* ---- テスト画面（答える前 / 答えを見たあと） ---- */
-const dkBtn = (n, c) => `<button class="dk-c ${c ? 'c-' + c : ''}" data-act="dk-cycle" data-n="${n}" aria-label="${c ? DK[c].name : '未'}"></button>`;
+const dkBtn = (c) => `<span class="dk-c ${c ? 'c-' + c : ''}" aria-hidden="true"></span>`;
+const dkRowAttr = (n, c) => `class="dk-row" data-act="dk-cycle" data-n="${n}" role="button" tabindex="0" aria-label="${c ? DK[c].name : '未'}"`;
+// 「答えを見る」ボタンの状態（あと何問か・次に進む名前）
+function dkNextInfo() {
+  const asking = dk.phase === 'ask';
+  const cs = asking ? dk.c1 : dk.c2;
+  const left = dk.order.filter((n) => !cs[n]).length;
+  const last = (dk.bi + 1) * dk.size >= dk.ids.length;
+  const next = asking ? '答えを見る' : (last ? '結果を見る' : `次の${Math.min(dk.size, dk.ids.length - (dk.bi + 1) * dk.size)}問へ`);
+  return { left, label: left ? `あと${left}問に色を付ける` : next };
+}
 const dkLegend = () => `<div class="dk-legend small">${['g', 'y', 'r'].map((c) => `<span><i class="dk-dot c-${c}"></i>${DK[c].name}</span>`).join('')}</div>`;
 function deckRun(m) {
   const asking = dk.phase === 'ask';
   const cs = asking ? dk.c1 : dk.c2;
-  const left = dk.order.filter((n) => !cs[n]).length;
+  const info = dkNextInfo();
   const total = Math.ceil(dk.ids.length / dk.size);
   const rows = dk.order.map((n) => {
     const c = dkCard(m, n);
     return asking
-      ? `<div class="dk-row"><div class="dk-q">${esc(c.q)}</div>${dkBtn(n, cs[n])}</div>`
-      : `<div class="dk-row"><i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
-          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(n, cs[n])}</div>`;
+      ? `<div ${dkRowAttr(n, cs[n])}><div class="dk-q">${esc(c.q)}</div>${dkBtn(cs[n])}</div>`
+      : `<div ${dkRowAttr(n, cs[n])}><i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
+          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(cs[n])}</div>`;
   }).join('');
-  const last = dk.bi + 1 >= total;
-  const next = asking ? '答えを見る' : (last ? '結果を見る' : `次の${Math.min(dk.size, dk.ids.length - (dk.bi + 1) * dk.size)}問へ`);
   const body = `
     <div class="progress"><i style="width:${(dk.bi / total) * 100}%"></i></div>
     <div class="mute small" style="text-align:center">${asking ? '答える前に、自信で色を付ける' : '答えを見て、合っていたかで色を付け直す'}（${dk.bi + 1}/${total}）</div>
     ${dkLegend()}
     <section class="card dk-list">${rows}</section>
-    <button class="btn primary block" data-act="dk-next" ${left ? 'disabled' : ''}>${left ? `あと${left}問に色を付ける` : next}</button>`;
+    <div class="dk-foot"><button class="btn primary block" data-act="dk-next" ${info.left ? 'disabled' : ''}>${info.label}</button></div>`;
   render({ title: asking ? '答える前に' : '答え合わせ', body, actions: '<button class="icon-btn" data-act="dk-exit" aria-label="終了">×</button>' });
 }
 
@@ -2978,7 +2986,11 @@ const acts = {
     const n = +el.dataset.n;
     const nx = DK_CYCLE[(DK_CYCLE.indexOf(cs[n] || '') + 1) % DK_CYCLE.length];
     if (nx) cs[n] = nx; else delete cs[n];
-    const y = window.scrollY; deckRun(m); window.scrollTo(0, y);
+    // 画面全体を描き直さず、押した行の色とボタンだけ変える（描き直すと画面が動く）
+    el.setAttribute('aria-label', nx ? DK[nx].name : '未');
+    const ind = el.querySelector('.dk-c'); if (ind) ind.className = 'dk-c' + (nx ? ` c-${nx}` : '');
+    const nb = document.querySelector('[data-act=dk-next]');
+    if (nb) { const info = dkNextInfo(); nb.disabled = !!info.left; nb.textContent = info.label; }
   },
   'dk-next'() {
     const m = dk && find(dk.mid); if (!m) return;
