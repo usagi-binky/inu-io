@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-33';
+const APP_VERSION = '2026.12.09-34';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2041,7 +2041,8 @@ const TASK_TYPES = {
   },
   other: {
     name: 'そのほかの課題', note: 'リアクションペーパー・プリント・語学の予習など',
-    steps: [], review: [],
+    light: true, // 画面は軽い作り（課題文・締切・提出だけ）。バーの段階は他の種類と同じように進む
+    steps: [['check', '課題の内容と締切を確かめる', 1], ['do', '取りかかって、終わらせる', 3]], review: [],
   },
 };
 const COMMON_REVIEW = ['課題文が聞いていることに答えているか', '字数・書式・提出方法が条件どおりか'];
@@ -2127,7 +2128,7 @@ function taskHomeCard() {
 
 /* 課題ごとの進み具合: 段階ごとの目安日が過ぎたら塗る（日程の目安であって、手でチェックはしない）＋提出 */
 function taskSegs(t) {
-  const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆' };
+  const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆', check: '確認', do: '取組' };
   const plan = taskPlan(t);
   const n = taskNext(t);
   // 今いる段階の位置（それより前だけ塗る）。提出の段階（締切後・段階なしの課題）は plan.length
@@ -2235,7 +2236,7 @@ const fold = (key, title, open, inner, sub = '') => `<details class="card fold" 
 
 function taskView(t) {
   const tt = ttype(t);
-  const light = !tt.steps.length;
+  const light = !!tt.light;
   const head = `<section class="card">
     <div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>
     <div class="panel-title">${t.doneAt ? `${mdText(t.doneAt)} に提出しました` : dueLeft(t)}</div>
