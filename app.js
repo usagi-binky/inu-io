@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-60';
+const APP_VERSION = '2026.12.09-61';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2036,8 +2036,7 @@ function deckView(mid) {
 const words = () => (state.words = Array.isArray(state.words) ? state.words : []);
 ui.wd = { text: '', rows: null };
 const wordLang = () => LANGS.find((l) => l.code === state.wordLang) || LANGS.find((l) => l.code === (state.materials.find(matLang) || {}).langCode) || LANGS[0];
-const wordPromptFull = () => {
-  const L = wordLang();
+const wordPromptFull = (L = wordLang()) => {
   return `あなたは語学学習アプリ「Orbit」の単語帳づくりを手伝います。
 下の「単語」の${L.name}の単語・表現を、1つずつ、次の形式で出力してください。
 
@@ -2064,10 +2063,21 @@ function wordListHtml() {
     : '<span class="mute small">まだ入っていません</span>';
 }
 // 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
-const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
+// 入れた単語と、そのままコピーするボタン（教材の言語のプロンプト／単語だけ）
+const wqBody = (m) => {
+  const w = words();
+  if (!w.length) return '';
+  const mid = m ? m.id : '';
+  return `<div class="chips wq-list">${w.map((x) => `<span class="chip">${esc(x.w)}<button class="x" type="button" data-act="word-del" data-id="${x.id}" aria-label="${esc(x.w)}を外す">×</button></span>`).join('')}</div>
+    <div class="row" style="margin-top:8px"><button class="btn sm primary" type="button" data-act="word-copy" data-m="${mid}">プロンプトをコピー（${w.length}語）</button>
+      <button class="btn sm" type="button" data-act="word-copy-plain">単語だけコピー</button></div>`;
+};
+const refreshWq = () => document.querySelectorAll('.wq-body').forEach((x) => { x.innerHTML = wqBody(find(x.dataset.m)); });
+const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <a href="#/words">開く</a></div>
   <form data-form="word-add" class="row" style="flex-wrap:nowrap;margin-top:6px">
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
-    <button class="btn sm primary" type="submit">追加</button></form></section>`;
+    <button class="btn sm primary" type="submit">追加</button></form>
+  <div class="wq-body" data-m="${m.id}" style="margin-top:10px">${wqBody(m)}</div></section>`;
 function wordsView() {
   const u = ui.wd, rows = u.rows;
   const decks = state.materials.filter((m) => m.deck);
@@ -2098,7 +2108,7 @@ function wordsView() {
     <section class="card">
       <div class="panel-title" style="font-size:15px">② プロンプトをコピーしてAIに送る</div>
       <p class="mute small" style="margin:4px 0 10px">入れた単語がプロンプトの中に入ります。ChatGPT・Claude・Geminiなどに貼り付けて送ってください。</p>
-      <div class="row"><button class="btn primary" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button></div>
+      <div class="row"><button class="btn primary" id="word-copy-btn" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button></div>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
@@ -3211,15 +3221,21 @@ const acts = {
       else if (m.tts === 'a' && !asking) speakText(m, c.a, true);
     }
   },
-  async 'word-copy'() {
-    try { await navigator.clipboard.writeText(wordPromptFull()); toast('プロンプトをコピーしました（単語入り）'); }
+  async 'word-copy'(el) {
+    const m = el.dataset.m ? find(el.dataset.m) : null; // 勉強中の画面からは、その教材の言語で
+    try { await navigator.clipboard.writeText(wordPromptFull(m ? langOf(m) : wordLang())); toast('プロンプトをコピーしました（単語入り）'); }
+    catch (e) { toast('自動でコピーできませんでした'); }
+  },
+  async 'word-copy-plain'() {
+    try { await navigator.clipboard.writeText(words().map((x) => x.w).join('\n')); toast('単語をコピーしました'); }
     catch (e) { toast('自動でコピーできませんでした'); }
   },
   'word-del'(el) {
     state.words = words().filter((x) => x.id !== el.dataset.id); save();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !words().length;
+    const b = document.getElementById('word-copy-btn'); if (b) b.disabled = !words().length;
+    refreshWq();
   },
   'word-parse'() {
     ui.wd.text = document.getElementById('word-input').value;
@@ -3744,11 +3760,11 @@ document.addEventListener('submit', async (e) => {
     const n = addWords(d.w);
     if (!n && String(d.w || '').trim()) toast('その単語はもう入っています');
     else if (n && !document.getElementById('word-list')) toast(`ストックに追加しました（${words().length}語）`);
-    document.querySelectorAll('.wq-n').forEach((x) => { x.textContent = words().length ? `${words().length}語 ・ ` : ''; });
+    refreshWq();
     inp.value = ''; inp.focus();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !words().length;
+    const b = document.getElementById('word-copy-btn'); if (b) b.disabled = !words().length;
     return;
   }
   if (kind === 'words-create') {
