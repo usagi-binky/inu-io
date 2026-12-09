@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-50';
+const APP_VERSION = '2026.12.09-51';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1748,7 +1748,7 @@ function deckBar(m) {
 }
 const dkCard = (m, n) => (m.cards || [])[n - 1] || { q: '', a: '' };
 let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order, c1, c2, res, judged, rounds }
-ui.dk = { scope: 'all', size: 15 };
+ui.dk = { scope: 'next', size: 15 };
 
 const CARD_PROMPT = `あなたは学習アプリ「Orbit」の一問一答カード作成を手伝います。
 添付した画像（単語帳・用語集・問題集・ノートのスクショなど）を読み取り、1行に1問ずつ、次の形式だけで出力してください。
@@ -1843,6 +1843,7 @@ function deckEditor(m) {
 function deckScope(m, scope) {
   const all = allNums(m);
   if (scope === 'due') return dueList([m.id]).map((x) => x.n);
+  if (scope === 'next') { const t = today(); return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || (q.due && q.due <= t); }); } // まだ出ていない問題と、復習日が来た問題だけ
   if (scope === 'new') return all.filter((n) => getQ(m, n).status === 'new');
   if (scope === 'weak') return all.filter((n) => getQ(m, n).status === 'weak');
   return all;
@@ -1860,7 +1861,7 @@ function dkBatch() {
 
 function deckSetup(m) {
   const u = ui.dk;
-  const opts = [['all', '全部'], ['due', '今日の復習'], ['new', '未着手'], ['weak', '未理解']];
+  const opts = [['next', '続き'], ['due', '今日の復習'], ['new', '未着手'], ['weak', '未理解'], ['all', '全部']];
   const chip = ([k, label]) => `<button class="chip ${u.scope === k ? 'on' : ''}" data-act="dk-scope" data-v="${k}">${label} ${deckScope(m, k).length}</button>`;
   const n = deckScope(m, u.scope).length;
   const c = counts(m, allNums(m));
@@ -1871,8 +1872,8 @@ function deckSetup(m) {
       <div class="chips" style="margin-top:8px">${opts.map(chip).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">1画面の数</div>
       <div class="chips" style="margin-top:8px">${DK_SIZES.map((s) => `<button class="chip ${u.size === s ? 'on' : ''}" data-act="dk-size" data-v="${s}">${s}問</button>`).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
-      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : '対象のカードがありません'}</button></div>
+      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。一度「分かる」にした問題は、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : u.scope === 'next' ? '今日の分はおしまいです' : '対象のカードがありません'}</button></div>
     </section>
     <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
       <ol class="small mute" style="margin:6px 0 0;padding-left:18px">
