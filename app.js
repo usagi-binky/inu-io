@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-58';
+const APP_VERSION = '2026.12.09-59';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1406,6 +1406,7 @@ function materialForm(m) {
       <select name="kind" ${m?.deck ? 'disabled' : ''}>${(m?.deck ? [DECK_KIND] : m ? KINDS : [...KINDS, DECK_KIND]).map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
       <div data-nodeck ${m?.deck ? 'hidden' : ''}><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
     <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード</label>
+    <div data-langsel><label>言語（読み上げに使います）</label><select name="langCode">${LANGS.map((l) => `<option value="${l.code}" ${langOf(m).code === l.code ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
     <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。下のタブの「単語」は、どれかの教材がオンのときに出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
@@ -1765,14 +1766,28 @@ const SPEECH = typeof window !== 'undefined' && 'speechSynthesis' in window && '
 // まだ選んでいなくても、読み上げを設定した教材はオンとして扱う
 const matLang = (m) => !!m && (typeof m.lang === 'boolean' ? m.lang : !!m.tts);
 const langAny = () => state.materials.some(matLang) || (Array.isArray(state.words) && state.words.length > 0);
+// 語学の言語。読み上げの音声と、単語ストックのプロンプトに使う。教材ごとに m.langCode で持つ（なければ英語）
+const LANGS = [
+  { code: 'en-US', name: '英語', ex: 'resilient', sample: 'Orbit is ready. Let us study English.', out: 'photosynthesis｜光合成\nrun out of｜〜を使い果たす\nresilient｜（形）回復力のある、立ち直りの早い', extra: '' },
+  { code: 'zh-CN', name: '中国語', ex: '谢谢', sample: '你好，我们开始学习吧。', out: '谢谢｜xièxie、ありがとう\n图书馆｜túshūguǎn、図書館\n方便｜fāngbiàn、（形）便利な、都合がよい', extra: '- 意味の前に、ピンイン（声調記号つき）を書き、「、」で区切る。簡体字・繁体字は、書かれたままにする。' },
+  { code: 'ko-KR', name: '韓国語', ex: '감사합니다', sample: '안녕하세요. 공부를 시작해요.', out: '감사합니다｜ありがとうございます\n도서관｜図書館\n편리하다｜（形）便利だ', extra: '' },
+  { code: 'fr-FR', name: 'フランス語', ex: 'bonjour', sample: 'Bonjour, commençons à étudier.', out: 'bonjour｜こんにちは\nbibliothèque｜（女）図書館\ncommode｜（形）便利な', extra: '- 名詞には、性（男）（女）を先頭につける。' },
+  { code: 'de-DE', name: 'ドイツ語', ex: 'Danke', sample: 'Hallo, wir fangen an zu lernen.', out: 'Danke｜ありがとう\nBibliothek｜（女）図書館\nbequem｜（形）快適な、便利な', extra: '- 名詞には、性（男）（女）（中）を先頭につける。' },
+  { code: 'es-ES', name: 'スペイン語', ex: 'gracias', sample: 'Hola, empecemos a estudiar.', out: 'gracias｜ありがとう\nbiblioteca｜（女）図書館\ncómodo｜（形）快適な、便利な', extra: '' },
+  { code: 'it-IT', name: 'イタリア語', ex: 'grazie', sample: 'Ciao, iniziamo a studiare.', out: 'grazie｜ありがとう\nbiblioteca｜（女）図書館\ncomodo｜（形）快適な、便利な', extra: '' },
+  { code: 'ja-JP', name: '日本語', ex: '拙い', sample: 'こんにちは。勉強を始めましょう。', out: '拙い｜つたない、下手である\n慮る｜おもんぱかる、よく考える', extra: '- 意味の前に、読み（ひらがな）を書き、「、」で区切る。' },
+];
+const langOf = (m) => LANGS.find((l) => l.code === (m && m.langCode)) || LANGS[0];
 const speechOn = (m, side) => SPEECH && matLang(m) && m.tts === side;
 function speakStop() { if (SPEECH) { try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } } }
 function speakText(m, text, queue) {
   if (!SPEECH || !String(text || '').trim()) return;
   const u = new SpeechSynthesisUtterance(String(text));
-  u.lang = 'en-US';
+  const code = langOf(m).code;
+  u.lang = code;
   u.rate = Number(m.ttsRate) || 1;
-  const v = speechSynthesis.getVoices().find((x) => /^en[-_]US$/i.test(x.lang));
+  const vs = speechSynthesis.getVoices();
+  const v = vs.find((x) => x.lang.replace('_', '-').toLowerCase() === code.toLowerCase()) || vs.find((x) => x.lang.slice(0, 2).toLowerCase() === code.slice(0, 2));
   if (v) u.voice = v;
   if (!queue) speakStop();
   speechSynthesis.speak(u);
@@ -1783,11 +1798,11 @@ const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] |
 
 function speechCard(m) {
   if (!matLang(m)) return '';
-  if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは英語の読み上げに対応していません。</div></section>`;
+  if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは読み上げに対応していません。</div></section>`;
   const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>▶︎ 英語の読み上げ${m.tts ? '（オン）' : ''}</summary>
-    <p class="mute small" style="margin:0 0 8px">端末の音声で英語を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に▶︎が出て、「英語を全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。</p>
-    <label>英語が書いてあるのは</label>${sel('tts', [['', '読み上げない'], ['q', '問い（英単語 → 日本語）'], ['a', '答え（日本語 → 英単語）']])}
+  return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>▶︎ 読み上げ（${langOf(m).name}）${m.tts ? '・オン' : ''}</summary>
+    <p class="mute small" style="margin:0 0 8px">端末の音声で${langOf(m).name}を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に▶︎が出て、「全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。言語は、教材の設定で変えられます。</p>
+    <label>${langOf(m).name}が書いてあるのは</label>${sel('tts', [['', '読み上げない'], ['q', '問い'], ['a', '答え']])}
     <label>速さ</label>${sel('ttsRate', [['0.7', 'ゆっくり'], ['0.85', 'やや遅め'], ['1', 'ふつう']])}
     <div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-act="speak-try" data-m="${m.id}">試し聞き</button></div></details>`;
 }
@@ -1955,7 +1970,7 @@ function deckRun(m) {
           <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(cs[n])}</div>`;
   }).join('');
   const speakAll = speechOn(m, 'q') || (speechOn(m, 'a') && !asking)
-    ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">▶︎ 英語を全部読み上げる</button></div>` : '';
+    ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">▶︎ 全部読み上げる</button></div>` : '';
   const body = `
     <div class="progress"><i style="width:${(dk.bi / total) * 100}%"></i></div>
     <div class="mute small" style="text-align:center">${asking ? '答える前に、自信で色を付ける' : '答えを見て、合っていたかで色を付け直す'}（${dk.bi + 1}/${total}）</div>
@@ -2018,24 +2033,28 @@ function deckView(mid) {
    単語は state.words（[{ id, w }]）に持つ。バックアップにもそのまま入る。 */
 const words = () => (state.words = Array.isArray(state.words) ? state.words : []);
 ui.wd = { text: '', rows: null };
-const WORD_PROMPT = `あなたは英語学習アプリ「Orbit」の単語帳づくりを手伝います。
-下の「単語」の英単語・英語表現を、1つずつ、次の形式で出力してください。
+const wordLang = () => LANGS.find((l) => l.code === state.wordLang) || LANGS.find((l) => l.code === (state.materials.find(matLang) || {}).langCode) || LANGS[0];
+const wordPromptFull = () => {
+  const L = wordLang();
+  return `あなたは語学学習アプリ「Orbit」の単語帳づくりを手伝います。
+下の「単語」の${L.name}の単語・表現を、1つずつ、次の形式で出力してください。
 
-英単語｜日本語の意味
+${L.name}の単語｜日本語の意味
 
 ## 守ること
 - 「単語」に書かれたものだけを、書かれた順に1行ずつ出す。勝手に増やしたり、減らしたりしない。
 - 意味は、よく使われるものを1〜3個、「、」で並べる。品詞が分かりにくいときだけ（動）（名）（形）のように先頭につける。
-- つづりが間違っていそうなときは、そのまま出して、意味の先頭に「？」をつける。
-- 意味が分からないものは、推測せず「英単語｜」のまま意味を空にする。
+${L.extra ? L.extra + '\n' : ''}- つづりが間違っていそうなときは、そのまま出して、意味の先頭に「？」をつける。
+- 意味が分からないものは、推測せず「${L.name}の単語｜」のまま意味を空にする。
 - 説明文・見出し・番号・箇条書きの記号・コードブロックは付けない。
-- 「｜」（全角の縦棒）は、英単語と意味の区切りにだけ使う。
+- 「｜」（全角の縦棒）は、単語と意味の区切りにだけ使う。
 
 ## 出力例
-photosynthesis｜光合成
-run out of｜〜を使い果たす
-resilient｜（形）回復力のある、立ち直りの早い`;
-const wordPromptFull = () => `${WORD_PROMPT}\n\n## 単語\n${words().map((x) => x.w).join('\n')}`;
+${L.out}
+
+## 単語
+${words().map((x) => x.w).join('\n')}`;
+};
 
 function wordListHtml() {
   const w = words();
@@ -2054,8 +2073,8 @@ function wordsView() {
       <div class="panel-title" style="font-size:15px">④ 追加先を選んで追加</div>
       <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。追加先にすでにある単語は、最初から「外す」になっています。</p>
       <label>追加先</label>
-      <select name="dest" data-wdest>${decks.map((m) => `<option value="${m.id}" ${u.dest === m.id ? 'selected' : ''}>${esc(m.name)}（${m.count}枚）</option>`).join('')}<option value="" ${u.dest === '' || !decks.length ? 'selected' : ''}>＋ 新しい一問一答の教材を作る</option></select>
-      <div data-wnew ${decks.length && u.dest !== '' ? 'hidden' : ''}><label>新しい教材の名前</label><input class="inp" name="newname" value="${esc(u.newname || '英単語')}"></div>
+      <select name="dest" data-wdest>${decks.map((m) => `<option value="${m.id}" ${u.dest === m.id ? 'selected' : ''}>${esc(m.name)}（${m.count}枚）</option>`).join('')}<option value="" ${u.dest === '' || !decks.length ? 'selected' : ''}>＋ 新しい一問一答の教材を作る（${wordLang().name}）</option></select>
+      <div data-wnew ${decks.length && u.dest !== '' ? 'hidden' : ''}><label>新しい教材の名前</label><input class="inp" name="newname" value="${esc(u.newname || wordLang().name + 'の単語')}"></div>
       <div class="dk-prev" style="margin-top:8px">${rows.map((r, i) => `<div class="dk-prow">
         <input class="inp" name="cq_${i}" value="${esc(r.q)}" aria-label="英単語 ${i + 1}">
         <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="意味（空でも追加できます）" aria-label="意味 ${i + 1}">
@@ -2066,8 +2085,10 @@ function wordsView() {
     <section class="card">
       <div class="panel-title" style="font-size:15px">① 単語を入れる</div>
       <p class="mute small" style="margin:4px 0 8px">勉強していて出会った単語を、1つずつ入れて「追加」。入れるたびに空欄に戻ります。</p>
+      <label style="margin-top:0">言語</label>
+      <select data-wlang>${LANGS.map((l) => `<option value="${l.code}" ${wordLang().code === l.code ? 'selected' : ''}>${l.name}</option>`).join('')}</select>
       <form data-form="word-add" class="row" style="flex-wrap:nowrap">
-        <input class="inp" id="word-in" name="w" placeholder="例: resilient" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
+        <input class="inp" id="word-in" name="w" placeholder="例: ${esc(wordLang().ex)}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
         <button class="btn primary" type="submit">追加</button></form>
       <div class="chips" id="word-list" style="margin-top:10px">${wordListHtml()}</div>
       <p class="mute small" style="margin:8px 0 0" id="word-count">${words().length ? `${words().length}語` : ''}</p>
@@ -3122,7 +3143,7 @@ const acts = {
     const m = find((dk && dk.mid) || (session && session.queue[session.i].mid) || ''); if (!m) return;
     speakText(m, dkCard(m, +el.dataset.n)[el.dataset.side]);
   },
-  'speak-try'(el) { const m = find(el.dataset.m); if (m) speakText(m, 'Orbit is ready. Let us study English.'); },
+  'speak-try'(el) { const m = find(el.dataset.m); if (m) speakText(m, langOf(m).sample); },
   'dk-speak-all'() {
     const m = dk && find(dk.mid); if (!m || !SPEECH) return;
     if (speechSynthesis.speaking) return speakStop();
@@ -3609,6 +3630,11 @@ document.addEventListener('change', (e) => {
     el.closest('form').querySelectorAll('[data-deckonly]').forEach((x) => { x.hidden = !deck; });
     return;
   }
+  if (el.dataset.wlang !== undefined) {
+    state.wordLang = el.value; save();
+    const t = document.getElementById('word-input'); if (t) ui.wd.text = t.value;
+    route(); return;
+  }
   if (el.dataset.wdest !== undefined && el.name === 'dest') {
     ui.wd.dest = el.value; ui.wd.newname = el.closest('form').querySelector('input[name=newname]')?.value;
     markWordDups();
@@ -3676,7 +3702,7 @@ document.addEventListener('submit', async (e) => {
     let m = d.dest ? find(d.dest) : null;
     if (m && !m.deck) return;
     if (m && m.cards.length + rows.length > 3000) return toast('1つの教材に入れられるのは3000枚までです');
-    if (!m) { m = createDeck(clip(d.newname, 80) || '英単語'); m.tts = 'q'; m.ttsRate = '1'; m.lang = true; state.materials.push(m); } // 新しい単語帳は、英語を読み上げる設定で作る
+    if (!m) { m = createDeck(clip(d.newname, 80) || `${wordLang().name}の単語`); m.tts = 'q'; m.ttsRate = '1'; m.lang = true; m.langCode = wordLang().code; state.materials.push(m); } // 新しい単語帳は、英語を読み上げる設定で作る
     addCards(m, rows);
     const done = new Set(rows.map((r) => normName(r.q)));
     state.words = words().filter((x) => !done.has(normName(x.w))); save(); // 追加できた単語は、ストックから外す
@@ -3706,14 +3732,14 @@ document.addEventListener('submit', async (e) => {
     let m = f.dataset.m ? find(f.dataset.m) : null;
     if (!m && d.kind === DECK_KIND) {
       const dm = createDeck(d.name.trim());
-      dm.lang = d.lang === 'on';
+      dm.lang = d.lang === 'on'; dm.langCode = d.langCode || 'en-US';
       state.materials.push(dm); save();
       return go(`/m/${dm.id}/cards`);
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, lang: d.lang === 'on', questions: {}, chapters: [] }; state.materials.push(m); }
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
