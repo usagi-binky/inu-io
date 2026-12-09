@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-3';
+const APP_VERSION = '2026.12.09-4';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -385,7 +385,7 @@ function encodeWav(chunks, inRate, outRate) {
   }
   return buf;
 }
-async function recStart(m, n, where) {
+async function recStart(m, n, where, inExam) {
   if (rec || recBusy) return;
   const Ctx = AC();
   if (!Ctx || !navigator.mediaDevices?.getUserMedia) return toast('このブラウザでは録音できません');
@@ -401,7 +401,7 @@ async function recStart(m, n, where) {
   recBusy = false;
   proc.onaudioprocess = (e) => { if (!r.done) r.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
   src.connect(proc); proc.connect(ctx.destination); // 出力は無音。つながないと動かないブラウザがある
-  if (au.el) au.el.pause(); // 流している音声が録音に入らないように止める
+  if (au.el && !inExam) au.el.pause(); // 演習では流している音声が録音に入らないように止める（本番モードは本番どおり流し続ける）
   r.timer = setInterval(() => {
     const sec = (Date.now() - r.start) / 1000;
     const el = document.getElementById('rec-time');
@@ -430,7 +430,9 @@ async function recSave(r) {
   const q = getQ(m, r.n);
   setQ(m, r.n, { recs: [...(q.recs || []), { id, d: new Date().toISOString(), dur: r.dur || null, type: 'audio/wav', memo: '' }] });
   toast(`録音しました（${fmtSec(r.dur || 0)}）`);
-  refreshRecCard();
+  // 本番モードを終えた瞬間に止まった録音は、振り返りの画面に足し直す
+  if (!document.getElementById('rec-card') && exam && exam.phase === 'review' && location.hash === `#/exam/${exam.mid}`) route();
+  else refreshRecCard();
 }
 // 前の作りで録った録音（mp4・webm）が再生できないときは、読み直してWAVに作り直し、保存し直す
 async function recToWav(key, buf) {
@@ -465,7 +467,7 @@ async function removeRecs(m) {
   }
   save();
 }
-const recCount = (m) => Object.values(m.questions).reduce((a, q) => a + (q.recs || []).length, 0);
+const recCount = (m, since) => Object.values(m.questions).reduce((a, q) => a + (q.recs || []).filter((x) => !since || x.d >= since).length, 0);
 const recWhen = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 // 録音1件ぶん（プレーヤー・日時・メモ・削除）
 function recRow(m, n, x, latest) {
@@ -476,24 +478,37 @@ function recRow(m, n, x, latest) {
     <input class="inp" data-recmemo="${x.id}" data-m="${m.id}" data-n="${n}" value="${esc(x.memo || '')}" placeholder="聞き返して気づいたこと（例: 過去形が言えてない）">
   </div>`;
 }
-function recList(m, n) {
-  const recs = (getQ(m, n).recs || []).slice().reverse();
+function recList(m, n, since) {
+  const recs = (getQ(m, n).recs || []).filter((x) => !since || x.d >= since).reverse();
   return recs.map((x, i) => recRow(m, n, x, i === 0 && recs.length > 1)).join('');
 }
 // 演習画面の録音カード（中身だけ差し替えられるように id を付ける）
 function recCardInner(m, n) {
   const on = rec && rec.mid === m.id && rec.n === n;
-  const list = recList(m, n);
+  const since = recTarget()?.since; // 本番モードでは、この回に録った分だけ出す
+  const list = recList(m, n, since);
   return `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="panel-title" style="font-size:15px;margin:0">録音</div>
       ${on ? `<span class="rec-live"><i></i><span id="rec-time">${fmtSec((Date.now() - rec.start) / 1000)}</span></span>` : ''}</div>
     <button class="btn block ${on ? 'danger' : 'primary'}" style="margin-top:8px" data-act="${on ? 'rec-stop' : 'rec-start'}">${on ? '■ 止めて保存' : '● 録音する'}</button>
-    ${list ? `<div class="mute small" style="margin-top:10px">この問題の録音（新しい順）。前の録音と聞き比べられます</div>${list}` : '<div class="mute small" style="margin-top:8px">答えを声に出して録音すると、聞き返して判定できます。</div>'}`;
+    ${list ? `<div class="mute small" style="margin-top:10px">${since ? 'この回の録音（新しい順）' : 'この問題の録音（新しい順）。前の録音と聞き比べられます'}</div>${list}`
+      : `<div class="mute small" style="margin-top:8px">${since ? 'ほかの問題に移ると、録音は止まって保存されます。振り返りで聞き返して判定できます。' : '答えを声に出して録音すると、聞き返して判定できます。'}</div>`}`;
+}
+// 今の画面で録音できる問題（演習の今の問題・本番モードで開いている問題）
+function recTarget() {
+  if (location.hash === '#/practice' && session && session.i < session.queue.length) {
+    const { mid, n } = session.queue[session.i];
+    return { m: find(mid), n, where: `${session.sid}:${session.i}` };
+  }
+  if (exam && exam.phase === 'run' && location.hash === `#/exam/${exam.mid}`) {
+    return { m: find(exam.mid), n: exam.cur, where: `exam:${exam.start}:${exam.cur}`, since: new Date(exam.start).toISOString(), exam: true };
+  }
+  return null;
 }
 function refreshRecCard() {
   const card = document.getElementById('rec-card');
   if (!card) return;
-  const t = dockTarget();
-  if (!t || t.mode !== 'practice') return;
+  const t = recTarget();
+  if (!t || !t.m) return;
   card.innerHTML = recCardInner(t.m, t.n);
   mountRecs(card);
 }
@@ -531,8 +546,7 @@ function mountRecs(root) {
 // 演習の別の問題・別の画面に移ったら、録音中のものは止めて保存する
 function recGuard() {
   if (!rec) return;
-  const here = location.hash === '#/practice' && session && session.i < session.queue.length ? `${session.sid}:${session.i}` : null;
-  if (here !== rec.where) recStop();
+  if (recTarget()?.where !== rec.where) recStop();
 }
 
 /* PDFビューア。1ページずつcanvasに描画し、ページ送りだけを提供する。 */
@@ -1026,7 +1040,7 @@ function guideCard() {
     <div class="guide-sub">タイマー</div>
     <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問・問題集・演習プリント（と、音声を付けた参考書）は「本番モード」で試験全体の時間を計れます。</p>
     <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
-    <p class="mute small" style="margin:4px 0 0">スピーキングや面接の練習は、教材の設定で「演習で自分の答えを録音する」をオンにすると、演習画面に録音ボタンが出ます。問題ごとに何回でも録れて、前の録音と聞き比べられます。つまずきノートの「録音を聞き返す」で、録音をまとめて聞き返し、気づいたことをメモできます。</p>
+    <p class="mute small" style="margin:4px 0 0">スピーキングや面接の練習は、教材の設定で「演習で自分の答えを録音する」をオンにすると、演習画面に録音ボタンが出ます。問題ごとに何回でも録れて、前の録音と聞き比べられます。つまずきノートの「録音を聞き返す」で、録音をまとめて聞き返し、気づいたことをメモできます。本番モードでも録音でき、ほかの問題に移ると止まって保存されます。終わったあとの振り返りで、その回の録音を聞きながら判定できます。</p>
     <p class="mute small" style="margin:6px 0 0"><b>放置したときの扱い：</b>紙で解いている間に画面がロックされても止まらないように、タイマーはアプリを閉じても動き続けます。席を外すときはタイマーをタップして一時停止してください。置きっぱなしの時間が混ざらないよう、次の時間は記録しません。<br>・90分を超えた時間（1回目が45分を超える長い問題は「1回目の2倍」、1回目は3時間まで記録）<br>・判定せずにスキップした問題や、途中で終了した演習の時間<br>・3秒未満の時間<br>本番モードは止められませんが、制限時間を過ぎた分は記録されません。</p>
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
     <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
@@ -1728,6 +1742,7 @@ function examRun(m) {
         <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>
         <span class="mute small" id="exam-q"></span></div></section>
       ${hasQ ? viewerHtml('q', '問題PDF', true) : '<section class="card q-card"><div class="q-num">問' + n + '</div><div class="mute small">紙やKindleで解いてください</div></section>'}
+      ${m.rec ? `<section class="card" id="rec-card">${recCardInner(m, n)}</section>` : ''}
       <div class="row grow"><button class="btn" data-act="exam-go" data-n="${n - 1}" ${n > 1 ? '' : 'disabled'}>‹ 前の問題</button><button class="btn" data-act="exam-go" data-n="${n + 1}" ${n < m.count ? '' : 'disabled'}>次の問題 ›</button></div>
       <details class="card fold"><summary class="mute small">問題を選ぶ（色付き＝開いた問題）</summary><div class="grid" style="margin-top:8px">${nav}</div></details>
       <button class="btn primary block" data-act="exam-end">解き終わった（振り返りへ）</button>`,
@@ -1759,6 +1774,7 @@ function examReview(m) {
   const hide = theme.timerHide === 'on';
   const nums = allNums(m);
   const max = Math.max(1, ...nums.map((n) => exam.times[n] || 0));
+  const since = new Date(exam.start).toISOString();
   const rows = nums.map((n) => {
     const q = getQ(m, n);
     const t = exam.times[n] || 0;
@@ -1770,6 +1786,7 @@ function examReview(m) {
       <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>問${n}${q.title ? ` <span class="mute small">${esc(q.title)}</span>` : ''}</b>
         <span class="small ${over ? 'ex-over' : 'mute'}">${!t ? '開いてない' : hide ? (g ? (over ? '目安より長い' : '目安以内') : '記録') : `${fmtSec(t)}${g ? ` ／ 目安 ${fmtSec(g)}` : ''}`}</span></div>
       ${hide ? '' : `<i class="ex-bar ${over ? 'over' : ''}"><b style="width:${(t / max) * 100}%"></b></i>`}
+      ${recList(m, n, since)}
       <div class="seg ex-seg">${btn('weak')}${btn('ok')}${btn('auto')}</div></div>`;
   }).join('');
   render({
@@ -2217,8 +2234,8 @@ const acts = {
     if (session.showAns) showAnswer(m, getQ(m, n)); else document.getElementById('ans-slot').innerHTML = '';
   },
   'rec-start'() {
-    const t = dockTarget(); if (!t || t.mode !== 'practice') return;
-    recStart(t.m, t.n, `${session.sid}:${session.i}`);
+    const t = recTarget(); if (!t || !t.m) return;
+    recStart(t.m, t.n, t.where, t.exam);
   },
   'rec-stop'() { recStop(); },
   async 'rec-del'(el) {
@@ -2338,7 +2355,9 @@ const acts = {
   async 'exam-quit'() {
     if (!exam) return go('/');
     const run = exam.phase === 'run';
-    const msg = run ? '本番モードを中断しますか？\n時間の記録は残りません。' : '記録せずに閉じますか？\n時間と判定は保存されません。';
+    const recN = state.materials.find((x) => x.id === exam.mid) ? recCount(find(exam.mid), new Date(exam.start).toISOString()) : 0;
+    const note = recN ? `\n録音（${recN}件）は残ります。` : '';
+    const msg = (run ? '本番モードを中断しますか？\n時間の記録は残りません。' : '記録せずに閉じますか？\n時間と判定は保存されません。') + note;
     if (!(await ask(msg, run ? '中断' : '閉じる'))) return;
     const mid = exam.mid; exam = null; go(`/m/${mid}`);
   },
