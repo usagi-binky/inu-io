@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-34';
+const APP_VERSION = '2026.12.09-35';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2014,9 +2014,10 @@ function settingsView() {
 
 /* ---------- 課題モード ----------
    大学の課題（レポート・小論文・発表・プリントなど）を、締切から逆算して進める。
-   本文はWordなどアプリの外で書く。アプリが持つのは、課題の内容・締切と、「今どの段階か」の目安だけ。
-   手順は手でチェックしない。作った日から締切までを段階ごとに割り振って、今日がどの段階かを自動で出す。
-   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, doneAt }]
+   本文はWordなどアプリの外で書く。アプリが持つのは、課題の内容・締切と、「今どの工程か」だけ。
+   工程は「この工程が終わった」で次へ進める（stage = 終わった工程の数）。日付の目安は遅れ具合を出すためだけ。
+   1回で出せる課題（そのほか）は工程なしで、提出だけ。
+   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, stage, doneAt }]
    （q, claim, sources, outline, aiLog, aiTool, result, next は以前の版の入力欄。画面には出さないが、保存データは消さずに残す） */
 const TASK_TYPES = {
   report: {
@@ -2041,8 +2042,7 @@ const TASK_TYPES = {
   },
   other: {
     name: 'そのほかの課題', note: 'リアクションペーパー・プリント・語学の予習など',
-    light: true, // 画面は軽い作り（課題文・締切・提出だけ）。バーの段階は他の種類と同じように進む
-    steps: [['check', '課題の内容と締切を確かめる', 1], ['do', '取りかかって、終わらせる', 3]], review: [],
+    steps: [], review: [],
   },
 };
 const COMMON_REVIEW = ['課題文が聞いていることに答えているか', '字数・書式・提出方法が条件どおりか'];
@@ -2074,7 +2074,7 @@ function newTask(d) {
   return {
     id: uid(), type, name: clip(d.name, 80) || TASK_TYPES[type].name, course: clip(d.course, 60), due: d.due || '', created: today(),
     prompt: String(d.prompt || ''), ask: '', len: '', cond: '', ai: '?', aiTool: '',
-    q: '', claim: '', sources: [], aiLog: [], result: '', next: '', doneAt: null, outline: [],
+    q: '', claim: '', sources: [], aiLog: [], result: '', next: '', doneAt: null, outline: [], stage: 0,
   };
 }
 
@@ -2093,15 +2093,15 @@ function taskPlan(t) {
     return { k, label, date };
   });
 }
-// 今日がどの段階かを自動で決める（手でチェックしない）。締切を過ぎたら「提出する」
+// 工程は「この工程が終わった」を押して次へ進める。stage は終わった工程の数。目安の日付は遅れ具合を見るためだけに使う
+const taskStage = (t) => Math.max(0, Math.min(t.stage || 0, taskPlan(t).length));
 function taskNext(t) {
   if (t.doneAt) return null;
   const plan = taskPlan(t);
   if (!plan.length) return { label: '提出する', date: t.due || null };
-  if (!t.due) return { label: plan[0].label, date: null };
-  if (t.due < today()) return { label: '提出する', date: t.due };
-  const now = plan.find((x) => x.date >= today());
-  return now ? { label: now.label, date: now.date } : { label: '提出する', date: t.due };
+  const st = taskStage(t);
+  if (st >= plan.length) return { label: '提出する', date: t.due || null };
+  return { label: plan[st].label, date: plan[st].date };
 }
 function dueLeft(t) {
   if (!t.due) return '締切未設定';
@@ -2128,15 +2128,10 @@ function taskHomeCard() {
 
 /* 課題ごとの進み具合: 段階ごとの目安日が過ぎたら塗る（日程の目安であって、手でチェックはしない）＋提出 */
 function taskSegs(t) {
-  const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆', check: '確認', do: '取組' };
-  const plan = taskPlan(t);
-  const n = taskNext(t);
-  // 今いる段階の位置（それより前だけ塗る）。提出の段階（締切後・段階なしの課題）は plan.length
-  let cur = n ? plan.findIndex((x) => x.label === n.label) : plan.length;
-  if (cur < 0) cur = plan.length;
-  const segs = plan.map((x, i) => ({ label: names[x.k] || x.label, on: !!t.doneAt || i < cur }));
-  segs.push({ label: '提出', on: !!t.doneAt });
-  return segs;
+  const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆' };
+  const st = taskStage(t);
+  return [...taskPlan(t).map((x, i) => ({ label: names[x.k] || x.label, on: !!t.doneAt || i < st })),
+    { label: '提出', on: !!t.doneAt }];
 }
 const segBar = (t) => {
   const segs = taskSegs(t);
@@ -2236,11 +2231,13 @@ const fold = (key, title, open, inner, sub = '') => `<details class="card fold" 
 
 function taskView(t) {
   const tt = ttype(t);
-  const light = !!tt.light;
+  const light = !tt.steps.length;
   const head = `<section class="card">
     <div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>
     <div class="panel-title">${t.doneAt ? `${mdText(t.doneAt)} に提出しました` : dueLeft(t)}</div>
     ${t.doneAt ? '' : `<div class="next-line">${nextLine(t)}</div>`}
+    ${t.doneAt || !tt.steps.length || taskStage(t) >= tt.steps.length ? '' : `<button class="btn primary block" style="margin-top:10px" data-act="task-step" data-t="${t.id}">この工程が終わった</button>`}
+    ${!t.doneAt && taskStage(t) > 0 ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="task-step-back" data-t="${t.id}">ひとつ前の工程に戻す</button></div>` : ''}
   </section>`;
 
   // そのほかの課題: 課題文・締切・提出だけ
@@ -2275,7 +2272,9 @@ function doneSection(t) {
   return `<section class="card">
     ${t.doneAt ? `<div class="row" style="justify-content:space-between"><span class="mute small">${mdText(t.doneAt)} に提出</span>
       <button class="btn sm" data-act="task-undone" data-t="${t.id}">提出を取り消す</button></div>`
-      : `<button class="btn primary block" data-act="task-done" data-t="${t.id}">提出した</button>`}
+      : taskStage(t) < taskPlan(t).length
+        ? `<button class="btn block" data-act="task-done" data-t="${t.id}">工程を飛ばして、提出した</button>`
+        : `<button class="btn primary block" data-act="task-done" data-t="${t.id}">提出した</button>`}
   </section>`;
 }
 const footer = (t) => `<div class="row grow"><button class="btn" data-act="task-type" data-t="${t.id}">種類を変える</button>
@@ -2299,6 +2298,8 @@ function saveTaskField(el) {
 const taskActs = {
   'task-f'(el) { ui.taskF = el.dataset.v; route(); },
   'task-done'(el) { const t = findTask(el.dataset.t); t.doneAt = today(); save(); toast('おつかれさま！提出を記録しました'); rerender(); },
+  'task-step'(el) { const t = findTask(el.dataset.t); t.stage = taskStage(t) + 1; save(); rerender(); },
+  'task-step-back'(el) { const t = findTask(el.dataset.t); t.stage = Math.max(0, taskStage(t) - 1); save(); rerender(); },
   'task-undone'(el) { const t = findTask(el.dataset.t); t.doneAt = null; save(); rerender(); },
   'task-type'(el) {
     const t = findTask(el.dataset.t);
