@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-39';
+const APP_VERSION = '2026.12.09-40';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1828,7 +1828,7 @@ function deckSetup(m) {
 }
 
 /* ---- テスト画面（答える前 / 答えを見たあと） ---- */
-const dkBtn = (n, c) => `<button class="dk-c ${c ? 'c-' + c : ''}" data-act="dk-cycle" data-n="${n}" aria-label="${c ? DK[c].name : '未'}">${c ? DK[c].name : '未'}</button>`;
+const dkBtn = (n, c) => `<button class="dk-c ${c ? 'c-' + c : ''}" data-act="dk-cycle" data-n="${n}" aria-label="${c ? DK[c].name : '未'}"></button>`;
 function dkLegend(phase) {
   const key = phase === 'ask' ? 'ask' : 'ans';
   return `<div class="dk-legend small">${['g', 'y', 'r'].map((c) => `<span><i class="dk-dot c-${c}"></i>${DK[c].name}: ${DK[c][key]}</span>`).join('')}</div>`;
