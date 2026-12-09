@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-59';
+const APP_VERSION = '2026.12.09-60';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1233,6 +1233,7 @@ function lookView(bid, iid) {
       <div class="panel-title" style="margin:2px 0 6px">${esc(it.name)}${pg ? ` <span class="mute small">${esc(pg)}</span>` : ''}</div>
       ${lk.paused ? '<div class="mute small" style="margin-top:8px">演習のタイマーは止めています。戻ると再開します。</div>' : ''}</section>
     ${wordQuick(book)}
+    ${transCard(book, it)}
     ${hasPdf ? `${viewerHtml('q', '参考書PDF', true)}
       <div class="row"><button class="btn sm" data-act="look-reg" data-m="${book.id}" data-id="${it.id}">${it.pdfPage ? '✓ ' : ''}今のページをこの項目のページにする</button></div>
       <div class="mute small" style="margin-top:6px">ページがずれていたら、正しいページを開いて押してください。同じ参考書のほかの項目も、そのずれに合わせて開きます。</div>`
@@ -1324,6 +1325,7 @@ function itemPanel(m, it) {
     ${itemQGrid(m, it)}
     ${m.pdf && m.pdf.q ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="look" data-m="${m.id}" data-id="${it.id}">📖 この項目のページをPDFで開く</button></div>` : ''}
     ${wordQuick(m)}
+    ${transCard(m, it)}
     <details class="fold-edit" data-fold="link-${it.id}"><summary class="mute small">紐づけを編集（問題 ${total}問${peers ? `・項目 ${peers}` : ''}）</summary>
     <label>演習の問題を紐づける</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
@@ -2123,6 +2125,51 @@ function addWords(text) {
   }
   if (n) save();
   return n;
+}
+
+/* ---------- 翻訳（コピペ） ----------
+   参考書の項目ごとに、翻訳プロンプトをコピー → PDFのページと一緒にAIへ送る → 返事を貼って保存する。
+   翻訳はAPIを使わず、項目の it.trans に文字列で持つ（要点メモとは別。バックアップにも入る）。 */
+function transPrompt(book, it) {
+  const L = langOf(book), pg = pageLabel(it);
+  return `あなたは語学学習アプリ「Orbit」の翻訳を手伝います。
+添付した画像・PDF（${book.name}の「${it.name}」${pg ? `・${pg}` : ''}）の${L.name}の文章を、日本語に翻訳してください。
+
+## 出力の形式
+段落ごとに、次の形で出す。
+【原文】${L.name}の原文をそのまま
+【訳】日本語訳
+
+最後に、次の2つを付ける。
+## ポイント
+- 文法や表現で押さえるところ（3〜5個）
+## 単語
+単語｜日本語の意味（覚えたい単語を5〜15個。1行に1つ）
+
+## 守ること
+- 画面に書かれている文章だけを訳す。書かれていない部分を補わない。
+- 読み取れない文字は、推測せず「？」にする。
+- 訳は、意味を変えずに、自然な日本語にする。
+- 「｜」（全角の縦棒）は、単語と意味の区切りにだけ使う。`;
+}
+// 翻訳の「## 単語」の欄から、単語だけを取り出す
+function transWords(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const i = lines.findIndex((l) => /^#+\s*単語/.test(l.trim()));
+  if (i < 0) return [];
+  const out = [];
+  for (const l of lines.slice(i + 1)) { if (/^#/.test(l.trim())) break; out.push(l); }
+  return parseCards(out.join('\n')).map((r) => r.q);
+}
+const transWordsBtn = (m, it) => { const n = transWords(it.trans).length; return n ? `<button class="btn sm" type="button" data-act="trans-words" data-m="${m.id}" data-id="${it.id}">単語${n}個をストックへ</button>` : ''; };
+function transCard(m, it) {
+  if (!matLang(m)) return '';
+  const L = langOf(m);
+  return `<section class="card trans-card"><div class="panel-title" style="font-size:15px">翻訳（${L.name} → 日本語）</div>
+    <p class="mute small" style="margin:4px 0 8px">「プロンプトをコピー」→ このページのPDF（またはスクショ）と一緒にAIアプリへ送る → 返事を下に貼る。貼ると自動で保存されます。</p>
+    <div class="row"><button class="btn sm primary" type="button" data-act="trans-copy" data-m="${m.id}" data-id="${it.id}">プロンプトをコピー</button>
+      <span data-transwords>${transWordsBtn(m, it)}</span></div>
+    <textarea class="trans-text" data-i="trans" data-m="${m.id}" data-id="${it.id}" placeholder="AIの翻訳をここに貼り付け" style="margin-top:8px;min-height:140px">${esc(it.trans || '')}</textarea></section>`;
 }
 
 /* ---------- 過去問の本番モード ----------
@@ -3143,6 +3190,16 @@ const acts = {
     const m = find((dk && dk.mid) || (session && session.queue[session.i].mid) || ''); if (!m) return;
     speakText(m, dkCard(m, +el.dataset.n)[el.dataset.side]);
   },
+  async 'trans-copy'(el) {
+    const f = findItem(el.dataset.m, el.dataset.id); if (!f) return;
+    try { await navigator.clipboard.writeText(transPrompt(f.book, f.it)); toast('翻訳のプロンプトをコピーしました'); }
+    catch (e) { toast('自動でコピーできませんでした'); }
+  },
+  'trans-words'(el) {
+    const f = findItem(el.dataset.m, el.dataset.id); if (!f) return;
+    const ws = transWords(f.it.trans), n = addWords(ws.join('\n'));
+    toast(n ? `${n}語を単語ストックに入れました` : 'もう全部ストックに入っています');
+  },
   'speak-try'(el) { const m = find(el.dataset.m); if (m) speakText(m, langOf(m).sample); },
   'dk-speak-all'() {
     const m = dk && find(dk.mid); if (!m || !SPEECH) return;
@@ -3619,7 +3676,10 @@ function saveField(el) {
   } else if (el.dataset.i) {
     const m = find(el.dataset.m); if (!m) return;
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
-    if (it) { it[el.dataset.i] = el.value; save(); }
+    if (it) {
+      it[el.dataset.i] = el.value; save();
+      if (el.dataset.i === 'trans') { const slot = el.closest('.trans-card')?.querySelector('[data-transwords]'); if (slot) { const h = transWordsBtn(m, it); if (slot.innerHTML !== h) slot.innerHTML = h; } } // 同じなら差し替えない（押している最中のボタンが入れ替わると、タップが無効になる） // 貼った中に単語欄があれば、ボタンを出す
+    }
   }
 }
 document.addEventListener('change', (e) => {
