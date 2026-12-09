@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-56';
+const APP_VERSION = '2026.12.09-57';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -920,7 +920,7 @@ function render({ title, back, tab, body, actions = '' }) {
 }
 function tabbar(cur) {
   // 課題は、1件でも入れるまでタブに出さない（課題の画面を開いているあいだは出す）。使い始めるのは設定から
-  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(langMode() || cur === 'words' ? [['words', '/words', '単語']] : []), ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(langAny() || cur === 'words' ? [['words', '/words', '単語']] : []), ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
   return `<nav class="tabbar">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
@@ -1232,7 +1232,7 @@ function lookView(bid, iid) {
     <section class="card">${ch ? `<div class="mute small">${esc(ch.name)}</div>` : ''}
       <div class="panel-title" style="margin:2px 0 6px">${esc(it.name)}${pg ? ` <span class="mute small">${esc(pg)}</span>` : ''}</div>
       ${lk.paused ? '<div class="mute small" style="margin-top:8px">演習のタイマーは止めています。戻ると再開します。</div>' : ''}</section>
-    ${wordQuick()}
+    ${wordQuick(book)}
     ${hasPdf ? `${viewerHtml('q', '参考書PDF', true)}
       <div class="row"><button class="btn sm" data-act="look-reg" data-m="${book.id}" data-id="${it.id}">${it.pdfPage ? '✓ ' : ''}今のページをこの項目のページにする</button></div>
       <div class="mute small" style="margin-top:6px">ページがずれていたら、正しいページを開いて押してください。同じ参考書のほかの項目も、そのずれに合わせて開きます。</div>`
@@ -1323,7 +1323,7 @@ function itemPanel(m, it) {
     <div class="stat3"><div class="weak"><b>${c.weak}</b><span>未理解</span></div><div class="ok"><b>${c.ok}</b><span>理解</span></div><div class="auto"><b>${c.auto}</b><span>自動化</span></div></div>
     ${itemQGrid(m, it)}
     ${m.pdf && m.pdf.q ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="look" data-m="${m.id}" data-id="${it.id}">📖 この項目のページをPDFで開く</button></div>` : ''}
-    ${wordQuick()}
+    ${wordQuick(m)}
     <details class="fold-edit" data-fold="link-${it.id}"><summary class="mute small">紐づけを編集（問題 ${total}問${peers ? `・項目 ${peers}` : ''}）</summary>
     <label>演習の問題を紐づける</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
@@ -1405,6 +1405,8 @@ function materialForm(m) {
     <div class="field-row"><div><label>種類</label>
       <select name="kind" ${m?.deck ? 'disabled' : ''}>${(m?.deck ? [DECK_KIND] : m ? KINDS : [...KINDS, DECK_KIND]).map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
       <div data-nodeck ${m?.deck ? 'hidden' : ''}><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
+    <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード（英語など）</label>
+    <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、英語の読み上げ（▶︎）も使えます。下のタブの「単語」は、どれかの教材がオンのときに出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
@@ -1759,11 +1761,11 @@ const dkCard = (m, n) => (m.cards || [])[n - 1] || { q: '', a: '' };
 /* ---- 読み上げ（英単語など）: ブラウザ内蔵の音声合成を使う。APIもネット接続も要らない ----
    m.tts = 'q'（問いが英語）| 'a'（答えが英語）| ''（読み上げない）、m.ttsRate = 速さ */
 const SPEECH = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-// 語学モード: 読み上げ・単語タブ・単語ストックの入口を出すか。設定で切り替える。
-// まだ選んでいなくても、すでに単語ストックや読み上げを使っているデータなら、オンとして扱う
-const langMode = () => (typeof state.langMode === 'boolean' ? state.langMode
-  : (Array.isArray(state.words) && state.words.length > 0) || state.materials.some((m) => m.tts));
-const speechOn = (m, side) => SPEECH && langMode() && m.tts === side;
+// 語学モード（教材ごと）: 単語入力欄・読み上げを、その教材で出すか。教材の設定で切り替える。
+// まだ選んでいなくても、読み上げを設定した教材はオンとして扱う
+const matLang = (m) => !!m && (typeof m.lang === 'boolean' ? m.lang : !!m.tts);
+const langAny = () => state.materials.some(matLang) || (Array.isArray(state.words) && state.words.length > 0);
+const speechOn = (m, side) => SPEECH && matLang(m) && m.tts === side;
 function speakStop() { if (SPEECH) { try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } } }
 function speakText(m, text, queue) {
   if (!SPEECH || !String(text || '').trim()) return;
@@ -1780,7 +1782,7 @@ const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] |
   ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">▶︎</button>` : '');
 
 function speechCard(m) {
-  if (!langMode()) return '';
+  if (!matLang(m)) return '';
   if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは英語の読み上げに対応していません。</div></section>`;
   const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>▶︎ 英語の読み上げ${m.tts ? '（オン）' : ''}</summary>
@@ -2041,7 +2043,7 @@ function wordListHtml() {
     : '<span class="mute small">まだ入っていません</span>';
 }
 // 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
-const wordQuick = () => !langMode() ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
+const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
   <form data-form="word-add" class="row" style="flex-wrap:nowrap;margin-top:6px">
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
     <button class="btn sm primary" type="submit">追加</button></form></section>`;
@@ -2220,7 +2222,7 @@ function examReview(m) {
     actions: '<button class="icon-btn" data-act="exam-quit" aria-label="閉じる">×</button>',
     body: `<section class="card"><div class="panel-title" style="font-size:15px">${exam.timeUp ? '時間切れ' : '解き終わり'}</div>
       <p class="mute small" style="margin:4px 0 0">${hide ? '' : `使った時間 ${fmtSec(exam.used)} ／ ${exam.limit / 60}分。色の濃いバーは、目安時間より長くかかった問題です。`}判定した問題だけ、いつもの復習スケジュールに入ります。</p></section>
-      ${wordQuick()}
+      ${wordQuick(m)}
       <section class="card">${rows}</section>
       <button class="btn primary block" data-act="exam-save">時間と判定を記録する</button>`,
   });
@@ -2276,7 +2278,7 @@ function practice() {
     <div class="mute small judge-note" id="judge-note" hidden></div>
     <section class="card"><label style="margin-top:0">分からなかった場所・メモ</label>
       <textarea id="memo" placeholder="つまずいた理由を一言">${esc(q.memo)}</textarea></section>
-    ${wordQuick()}
+    ${wordQuick(m)}
     <div class="row grow"><button class="btn" data-act="skip">スキップ</button><button class="btn primary" id="next" data-act="judge-next" disabled>判定して次へ</button></div>
     ${relatedFold(mid, n)}`;
   render({
@@ -2439,10 +2441,6 @@ function settingsView() {
       <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
-    <section class="card"><div class="panel-title" style="font-size:15px">語学モード</div>
-      <p class="mute small" style="margin:4px 0 10px">英語など語学の勉強で使う機能を出すか選びます。オンにすると、下のタブに「単語」（単語ストック）が出て、演習などの画面に単語を入れる欄、一問一答に英語の読み上げ（▶︎）が出ます。資格や大学の勉強だけなら、オフのままで使えます。</p>
-      <button class="fontopt ${langMode() ? 'on' : ''}" data-act="lang-mode" data-v="1">オン<small>単語タブ・単語ストック・読み上げを出す</small></button>
-      <button class="fontopt ${langMode() ? '' : 'on'}" data-act="lang-mode" data-v="0">オフ<small>語学用の機能を隠す（入れた単語や設定は消えません）</small></button></section>
     ${tasks().length ? '' : `<section class="card"><div class="panel-title" style="font-size:15px">課題</div>
       <p class="mute small" style="margin:4px 0 10px">大学の課題などの締切を、教材と一緒に管理できます。課題を1件入れると、下のタブに「課題」が出ます。</p>
       <a class="btn" href="#/tasks">課題を使う</a></section>`}
@@ -3154,7 +3152,6 @@ const acts = {
     route();
     if (ui.wd.rows.length) setTimeout(() => document.querySelector('form[data-form=words-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
   },
-  'lang-mode'(el) { state.langMode = el.dataset.v === '1'; save(); route(); },
   'deck-due'(el) {
     const m = find(el.dataset.m); if (!m) return;
     const ids = deckScope(m, 'due');
@@ -3679,7 +3676,7 @@ document.addEventListener('submit', async (e) => {
     let m = d.dest ? find(d.dest) : null;
     if (m && !m.deck) return;
     if (m && m.cards.length + rows.length > 3000) return toast('1つの教材に入れられるのは3000枚までです');
-    if (!m) { m = createDeck(clip(d.newname, 80) || '英単語'); m.tts = 'q'; m.ttsRate = '1'; state.materials.push(m); } // 新しい単語帳は、英語を読み上げる設定で作る
+    if (!m) { m = createDeck(clip(d.newname, 80) || '英単語'); m.tts = 'q'; m.ttsRate = '1'; m.lang = true; state.materials.push(m); } // 新しい単語帳は、英語を読み上げる設定で作る
     addCards(m, rows);
     const done = new Set(rows.map((r) => normName(r.q)));
     state.words = words().filter((x) => !done.has(normName(x.w))); save(); // 追加できた単語は、ストックから外す
@@ -3709,13 +3706,14 @@ document.addEventListener('submit', async (e) => {
     let m = f.dataset.m ? find(f.dataset.m) : null;
     if (!m && d.kind === DECK_KIND) {
       const dm = createDeck(d.name.trim());
+      dm.lang = d.lang === 'on';
       state.materials.push(dm); save();
       return go(`/m/${dm.id}/cards`);
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, questions: {}, chapters: [] }; state.materials.push(m); }
+    if (m) Object.assign(m, { lang: d.lang === 'on', name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, lang: d.lang === 'on', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
