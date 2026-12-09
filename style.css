@@ -552,3 +552,7 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 .look-memo { white-space: pre-line; font-size: 14px; line-height: 1.6; margin: 6px 2px 2px; }
 .fold-edit { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 .fold-edit > summary { cursor: pointer; padding: 4px 0; }
+
+/* 手で追加するリンク（AIを使う入口を目立たせるため、控えめにする） */
+.text-link { color: var(--mute); text-decoration: underline; text-underline-offset: 3px; }
+.start-opt .text-link { align-self: center; padding: 6px 0 2px; }

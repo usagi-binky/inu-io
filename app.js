@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-25';
+const APP_VERSION = '2026.12.09-26';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -504,7 +504,7 @@ function recRow(m, n, x, latest) {
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="small"><b>${recWhen(x.d)}</b>${x.dur ? ` ・ ${fmtSec(x.dur)}` : ''}${latest ? ' <span class="badge s-ok">最新</span>' : ''}</span>
       <button class="btn sm danger" data-act="rec-del" data-m="${m.id}" data-n="${n}" data-id="${x.id}">削除</button></div>
     <audio controls preload="metadata" data-recsrc="${recKey(m.id, n, x.id)}" data-type="${esc(x.type || '')}"></audio>
-    <input class="inp" data-recmemo="${x.id}" data-m="${m.id}" data-n="${n}" value="${esc(x.memo || '')}" placeholder="聞き返して気づいたこと（例: 過去形が言えてない）">
+    ${x.memo ? `<div class="mute small" style="margin-top:4px">${esc(x.memo)}</div>` : ''}
   </div>`;
 }
 function recList(m, n, since) {
@@ -1021,7 +1021,8 @@ function guideCard() {
 const welcomeCard = () => `<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
       <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ページ）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
-      <div class="row center"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
+      <div class="row center"><a class="btn primary" href="#/ai">AIでまとめて作る</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
+      <p class="mute small" style="text-align:center;margin:10px 0 0"><a href="#/new" class="text-link">AIを使わず、手で1つ追加する</a></p>
     </section>`;
 
 /* はじめて開いたとき: 教材と課題のどちらからでも始められるように、2つの入口を並べる */
@@ -1032,7 +1033,7 @@ const startCard = () => `<section class="card start">
       <div class="start-opt"><b>課題</b><span class="mute small">レポート・発表・提出物を、締切から逆算して進める。シラバスや課題一覧をAIに読ませると、締切つきで一気に並びます。</span>
         <a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div>
       <div class="start-opt"><b>教材</b><span class="mute small">参考書や問題集・過去問の問題を解いて判定し、間隔をあけて復習する。テスト勉強向けです。</span>
-        <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a></div>
+        <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="text-link small" href="#/new">手で1つ追加</a></div>
     </div>
     <div class="row center" style="margin-top:12px"><button class="btn sm" data-act="task-sample">課題のサンプルを入れる</button><button class="btn sm" data-act="sample">教材のサンプルを入れる</button></div>
   </section>`;
@@ -1056,7 +1057,8 @@ function matsView() {
   const body = `${dashStats()}
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
-    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>`;
+    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a></div>
+    <p class="mute small" style="text-align:center;margin:6px 0 0"><a href="#/new" class="text-link">AIを使わず、手で1つ追加する</a></p>`;
   render({ title: '教材', tab: 'mats', body });
 }
 
@@ -1146,11 +1148,9 @@ function questionPanel(m, n) {
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
     ${timerOn(m) ? timeInfo(q, m, n) : ''}
     ${relatedChips(m.id, n)}
-    <label>一言タイトル（任意）</label><input class="inp" data-q="title" data-m="${m.id}" data-n="${n}" value="${esc(q.title)}" placeholder="例: 抵当権の物上代位">
     ${hasPdf ? `<div class="field-row">
       ${m.pdf.q ? `<div><label>問題PDFのページ</label><input class="inp" type="number" min="1" data-q="page" data-m="${m.id}" data-n="${n}" value="${q.page ?? ''}"></div>` : ''}
       ${m.pdf.a ? `<div><label>解答PDFのページ</label><input class="inp" type="number" min="1" data-q="apage" data-m="${m.id}" data-n="${n}" value="${q.apage ?? ''}"></div>` : ''}</div>` : ''}
-    ${m.pdf && m.pdf.q && !q.loc ? '' : `<label>位置・ページ（任意）</label><input class="inp" data-q="loc" data-m="${m.id}" data-n="${n}" value="${esc(q.loc)}" placeholder="例: p.12 / Kindle位置No.1842">`}
     <label>分からなかった場所・メモ</label><textarea data-q="memo" data-m="${m.id}" data-n="${n}">${esc(q.memo)}</textarea>
     ${(q.recs || []).length ? `<label>録音（新しい順）</label>${recList(m, n)}` : ''}
     <div class="seg">
@@ -1275,16 +1275,7 @@ function mapView(m, u) {
         ${m.count ? '<label>問題番号の範囲（任意）</label><input class="inp" name="range" placeholder="例: 1-12, 15">' : ''}
         <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加</button></div>
       </form>
-    </section>
-    <details class="card"><summary>目次をまとめて取り込む</summary>
-      <form data-form="toc" data-m="${m.id}">
-        <p class="mute small" style="margin:0 0 6px">章はそのまま、項目は行頭をインデント（または「-」）にして、末尾に問題番号の範囲を書きます。</p>
-        <div class="row" style="margin:0 0 8px"><button class="btn sm" type="button" data-act="toc-copy">AI用のプロンプトをコピー</button></div>
-        <p class="mute small" style="margin:0 0 8px">目次の写真やPDFと一緒にAIに送ると、この形式で返してくれます。返答をそのまま下に貼り付けてください。</p>
-        <textarea name="toc" style="min-height:150px" placeholder="権利関係&#10;  意思表示 1-18&#10;  抵当権 19-30&#10;宅建業法&#10;  重要事項説明 31-54"></textarea>
-        <div class="row" style="margin-top:10px"><button class="btn primary" type="submit">取り込む</button></div>
-      </form>
-    </details>`;
+    </section>`;
 }
 
 /* 項目に紐づく問題を、問題一覧と同じ色のマスで並べる。タップでその教材の問題一覧へ（問題を選んだ状態・演習はまだ始めない） */
@@ -1543,29 +1534,6 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 - links は「参考書の項目」と「別の問題の教材の問題番号」の対応。参考書と問題の教材を別々に添付したときだけ書く。material には問題側の key、range には「1-5」「3,7,10」のような番号を書く。対応がはっきりしないときは書かない。
 - 推測で内容を作らない。PDFに書かれていることだけを使う。
 - 出力はJSONのコードブロック1つだけにする。`;
-
-/* 範囲マップの「目次をまとめて取り込む」に貼る文章を、AIに作ってもらうためのプロンプト */
-const TOC_PROMPT = `添付した本の目次（と問題のページ）を読んで、学習アプリに取り込む目次を、下の形式のテキストだけで出力してください。説明文は不要です。
-
-## 形式
-章の名前
-  項目の名前 問題番号の範囲
-  項目の名前 問題番号の範囲
-
-## 例
-第1章 数と式
-  整式の計算 1-5
-  因数分解 6-12
-第2章 2次関数
-  グラフと最大・最小 13-20
-
-## ルール
-- 章は行頭にスペースを入れない。項目は行頭に半角スペース2つを入れる。
-- 項目は、1回の勉強で扱える細かさにする。
-- 問題番号は、本の中の例題・練習問題を1から通しで数えた番号にする。範囲は「1-5」、とびとびなら「3,7,10」と書く。
-- 問題がない項目は、番号を書かない。
-- 本に書かれていることだけを使い、推測で作らない。
-- 出力はコードブロック1つだけにする。`;
 
 function extractJson(text) {
   const s = String(text || '').trim();
@@ -2618,10 +2586,6 @@ async function exportFull() {
 
 /* ---------- events ---------- */
 const acts = {
-  async 'toc-copy'() {
-    try { await navigator.clipboard.writeText(TOC_PROMPT); toast('プロンプトをコピーしました'); }
-    catch (e) { const t = document.querySelector('form[data-form=toc] textarea'); if (t) { t.value = TOC_PROMPT; t.focus(); t.select(); } toast('自動でコピーできませんでした。欄に表示した文章をコピーしてください'); }
-  },
   async 'ai-copy'() {
     try { await navigator.clipboard.writeText(AI_PROMPT); toast('プロンプトをコピーしました'); }
     catch (e) {
@@ -3027,15 +2991,6 @@ document.addEventListener('click', (e) => {
 let typingTimer;
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.dataset && el.dataset.recmemo) {
-    clearTimeout(typingTimer);
-    typingTimer = setTimeout(() => {
-      const m = find(el.dataset.m); if (!m) return;
-      const n = +el.dataset.n; const q = getQ(m, n);
-      setQ(m, n, { recs: (q.recs || []).map((x) => (x.id === el.dataset.recmemo ? { ...x, memo: el.value } : x)) });
-    }, 400);
-    return;
-  }
   if (el.dataset && el.dataset.tf) {
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => saveTaskField(el), 400);
@@ -3153,13 +3108,6 @@ document.addEventListener('submit', async (e) => {
     const m = find(f.dataset.m);
     mergeChapters(m, [{ id: uid(), name: d.chapter.trim(), items: [{ id: uid(), name: d.name.trim(), range: (d.range || '').trim(), note: '', links: [] }] }]);
     toast('追加しました'); route();
-  } else if (kind === 'toc') {
-    const m = find(f.dataset.m);
-    const raw = String(d.toc || '');
-    const fence = raw.match(/```[a-z]*\s*([\s\S]*?)```/i);
-    const chapters = parseToc(fence ? fence[1] : raw);
-    if (!chapters.length) return toast('読み取れる行がありません');
-    mergeChapters(m, chapters); toast('取り込みました'); route();
   }
 });
 
