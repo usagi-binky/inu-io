@@ -593,16 +593,6 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 /* 連続で押しても画面が拡大されないようにする（iPadのダブルタップ拡大） */
 button, [data-act], a, .dk-row { touch-action: manipulation; }
 
-/* ---------- PDF穴埋め・読み上げ ---------- */
-.cz-stage { position: relative; line-height: 0; }
-.cz-stage canvas { display: block; width: 100%; height: auto; }
-.cz-over { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
-.cz-over.draw { pointer-events: auto; touch-action: none; cursor: crosshair; }
-.cz-box { position: absolute; box-sizing: border-box; pointer-events: auto; border: 2px solid var(--btn); border-radius: 3px; background: color-mix(in srgb, var(--btn) 40%, transparent); }
-.cz-box.sel { background: color-mix(in srgb, var(--btn) 65%, transparent); outline: 2px solid var(--text); }
-.cz-box span { position: absolute; left: -2px; top: -2px; background: var(--btn); color: var(--on-btn); font: 600 10px/1 var(--font); padding: 2px 4px; border-radius: 3px 0 3px 0; }
-.cz-new { position: absolute; box-sizing: border-box; border: 2px dashed var(--btn); background: color-mix(in srgb, var(--btn) 25%, transparent); pointer-events: none; }
-.cz-pg { width: 52px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--inp); color: var(--text); font: inherit; text-align: center; }
-.cz-cv { display: block; width: 100%; height: auto; border-radius: 8px; background: #fff; box-shadow: var(--inset); }
+/* ---------- 読み上げ ---------- */
 .spk { flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: var(--bg); box-shadow: var(--raise-xs); font-size: 16px; cursor: pointer; }
 .spk:active { box-shadow: var(--inset); }
