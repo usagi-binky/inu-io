@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-22';
+const APP_VERSION = '2026.12.09-23';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1009,7 +1009,7 @@ function itemReviewCard() {
   const due = dueItems();
   return `<section class="card item-review">
     <div class="dash-h"><b>項目の復習</b><span class="mute small">${due.length ? `${due.length}件` : ''}</span></div>
-    <div class="mute small" style="margin:2px 0 8px">${due.length ? '項目名だけ見て、ノートを見る前に説明してみます。' : '今日の項目の復習は完了です'}</div>
+    <div class="mute small" style="margin:2px 0 8px">${due.length ? '項目名だけ見て、要点メモを見る前に説明してみます。' : '今日の項目の復習は完了です'}</div>
     ${pending ? `<div class="mute small" style="margin:0 0 8px">復習対象にして、まだ判定していない項目 ${pending}件（読んだら範囲マップで判定）</div>` : ''}
     <button class="btn primary" data-act="review-start" ${due.length ? '' : 'disabled'}>はじめる</button>
   </section>`;
@@ -1035,15 +1035,15 @@ function reviewView() {
       <div class="mute small">${r.i + 1} / ${r.queue.length}　${esc(book.name)}${ch ? ` › ${esc(ch.name)}` : ''}</div>
       <div class="panel-title" style="margin:10px 0 4px">${esc(it.name)}</div>
       <div class="mute small">${rv.status === 'new' ? '' : `前回は${STATUS[rv.status]}`}</div>
-      ${r.show ? `<div class="rv-note">${note ? esc(note) : '<span class="mute">ノートがありません</span>'}</div>
+      ${r.show ? `<div class="rv-note">${note ? esc(note) : '<span class="mute">要点メモがありません</span>'}</div>
         ${peers.length ? `<div class="chips" style="margin:8px 0">${peers.map((p) => `<span class="chip">📖 ${esc(p.book.name)} › ${esc(p.it.name)}</span>`).join('')}</div>` : ''}
         <div class="mute small" style="margin:10px 0 6px">説明できましたか？</div>
         <div class="row grow">
           <button class="btn" data-act="review-judge" data-s="weak">未理解</button>
           <button class="btn" data-act="review-judge" data-s="ok">理解</button>
           <button class="btn primary" data-act="review-judge" data-s="auto">自動化</button></div>`
-      : `<p class="mute small" style="margin:14px 0">まず、この項目の内容を頭の中で説明してみてください。思い出せたら、ノートで答え合わせします。</p>
-        <button class="btn primary block" data-act="review-show">ノートを開く</button>`}
+      : `<p class="mute small" style="margin:14px 0">まず、この項目の内容を頭の中で説明してみてください。思い出せたら、要点メモで答え合わせします。</p>
+        <button class="btn primary block" data-act="review-show">要点メモを開く</button>`}
     </section>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="review-skip">あとで（スキップ）</button>
       <button class="btn sm" data-act="review-open" data-m="${book.id}" data-id="${it.id}">範囲マップで開く</button></div>`;
@@ -1055,7 +1055,7 @@ function guideCard() {
   return `<details class="card fold" data-fold="guide">
     <summary class="panel-title" style="font-size:15px">使い方</summary>
     <ol class="guide-steps">
-      <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ノートを作る</li>
+      <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・要点メモを作る</li>
       <li><b>問題で確かめる</b>　問題PDFの教材を登録して、問題を参考書の項目に紐づける</li>
       <li><b>判定する</b>　解いたら、未理解・理解・自動化のどれかを選ぶ</li>
       <li><b>間隔をあけて復習</b>　「今日の復習」に出てきた問題を解く。項目を判定した場合は「項目の復習」にも出る</li>
@@ -1069,8 +1069,8 @@ function guideCard() {
     <div class="guide-sub">勉強のタイプごとの使い方</div>
     <ul class="guide-tips mute small">
       <li><b>問題を解いて身につけるもの</b>　例題や問題を番号で登録して、そのまま解いて判定します。</li>
-      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）をノートとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、ノートを見る前に説明してから判定してください。復習したい項目は、項目パネルの「復習対象にする」で印を付けておけます（印を付けて、まだ判定していない項目はホームで数えます）。</li>
-      <li><b>読み方・考え方のルールを身につけるもの</b>　同じ問題を解き直すと答えを覚えてしまうので、参考書のルールを範囲マップの項目にしてノートに書きます。演習は初めて見る問題（過去問・問題集）で行い、ルールを使って根拠を言えたかで判定してください。</li>
+      <li><b>流れや仕組みを理解するもの</b>　参考書の範囲マップに、流れ（原因→できごと→結果など）を要点メモとして書きます。確認は問題集や過去問で行い、その問題を項目に紐づけます。何も見ずに流れを説明できて解けたら「自動化」です。問題がない項目は、項目パネルの「この項目の理解度」で項目そのものを判定すると、ホームの「項目の復習」に出てきます。項目名だけ見て、要点メモを見る前に説明してから判定してください。復習したい項目は、項目パネルの「復習対象にする」で印を付けておけます（印を付けて、まだ判定していない項目はホームで数えます）。</li>
+      <li><b>読み方・考え方のルールを身につけるもの</b>　同じ問題を解き直すと答えを覚えてしまうので、参考書のルールを範囲マップの項目にして要点メモに書きます。演習は初めて見る問題（過去問・問題集）で行い、ルールを使って根拠を言えたかで判定してください。</li>
       <li><b>答えが1つに決まらない問題（文章で答えるものなど）</b>　つまずきメモに採点のポイント（入れるべき語句や流れ）を書き、それを満たせたかで判定します。</li>
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
     </ul>
@@ -1089,7 +1089,7 @@ function guideCard() {
 /* ---------- screens ---------- */
 const welcomeCard = () => `<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
-      <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
+      <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・要点メモ）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
       <div class="row center"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
 
@@ -1145,7 +1145,7 @@ function materialCard(m) {
   const sub = m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${ms.total}項目`;
   const stat = m.count
     ? `${bar(c, m.count)}${legend(c)}`
-    : `<div class="mute small">ノートあり ${ms.withNote} ・ 空白 ${ms.total - ms.withNote}</div>`;
+    : `<div class="mute small">要点メモあり ${ms.withNote} ・ なし ${ms.total - ms.withNote}</div>`;
   return `<a class="card mat" href="#/m/${m.id}">
     <div class="mat-head">
       <div><div class="mat-name">${esc(m.name)}</div><div class="mute small">${sub}</div></div>
@@ -1245,17 +1245,58 @@ function timeInfo(q, m, n) {
       <button class="btn sm" data-act="time-reset" data-m="${m.id}" data-n="${n}">${q.tp ? '全部消す' : '時間の記録を消す'}</button></div>` : ''}`;
 }
 
-/* 関連する参考書の項目へのリンク（見直し用） */
+/* ---------- 参考書で見直す（問題 → 参考書の一方通行） ----------
+   見直し先は、ほかの教材（参考書など）の項目だけ。同じ教材の中の範囲マップの項目は出さない。
+   参考書にPDFがあれば、参考書のその項目のページに移る（演習のタイマーは止める）。PDFがなければ、その場にページと要点メモを出す。 */
+const lookItems = (mid, n) => relatedItems(mid, n).filter((x) => x.book.id !== mid);
+// AIが入れた「📖 p.45」や pages から、印刷のページ表記と番号を取る
+const pageLabel = (it) => String(it.pages || ((it.note || '').match(/^📖\s*([^\n]*)/) || [])[1] || '').trim();
+const printedPage = (it) => { const mm = pageLabel(it).match(/\d+/); return mm ? +mm[0] : null; };
+const memoText = (it) => (it.note || '').replace(/^📖[^\n]*\n?/, '').trim();
+// PDF上のページ: 項目で登録したページ → 印刷ページ＋参考書ごとのずれ（pageOff）
+function itemPdfPage(book, it) {
+  if (it.pdfPage) return it.pdfPage;
+  const p = printedPage(it);
+  return p ? Math.max(1, p + (book.pageOff || 0)) : 1;
+}
 function relatedChips(mid, n) {
-  const rel = relatedItems(mid, n);
+  const rel = lookItems(mid, n);
   if (!rel.length) return '';
-  return `<div class="chips" style="margin:6px 0">${rel.map(({ book, it }) =>
-    `<button class="chip" data-act="open-item" data-m="${book.id}" data-id="${it.id}">📖 ${esc(book.name)} › ${esc(it.name)}</button>`).join('')}</div>`;
+  return `<div class="look-list">${rel.map(({ book, it }) => {
+    const pg = pageLabel(it), memo = memoText(it);
+    const name = `📖 ${esc(book.name)} › ${esc(it.name)}${pg ? `（${esc(pg)}）` : ''}`;
+    if (book.pdf && book.pdf.q) return `<button class="chip" data-act="look" data-m="${book.id}" data-id="${it.id}" data-n="${n}">${name}</button>`;
+    return `<details class="look-inline"><summary class="chip">${name}</summary>
+      <div class="look-memo">${memo ? esc(memo) : '<span class="mute">要点メモはまだありません</span>'}</div></details>`;
+  }).join('')}</div>`;
+}
+
+function lookView(bid, iid) {
+  const f = findItem(bid, iid);
+  if (!f) return go(ui.look ? ui.look.back : '/');
+  const { book, it } = f;
+  const hasPdf = !!(book.pdf && book.pdf.q);
+  const ch = (book.chapters || []).find((c) => c.items.includes(it));
+  const pg = pageLabel(it), memo = memoText(it);
+  const lk = ui.look || { back: `/m/${book.id}/map`, label: '範囲マップに戻る' };
+  render({
+    title: book.name, back: null,
+    body: `<button class="btn block" data-act="look-back">‹ ${esc(lk.label)}</button>
+    <section class="card">${ch ? `<div class="mute small">${esc(ch.name)}</div>` : ''}
+      <div class="panel-title" style="margin:2px 0 6px">${esc(it.name)}${pg ? ` <span class="mute small">${esc(pg)}</span>` : ''}</div>
+      <div class="look-memo">${memo ? esc(memo) : '<span class="mute">要点メモはまだありません</span>'}</div>
+      ${lk.paused ? '<div class="mute small" style="margin-top:8px">演習のタイマーは止めています。戻ると再開します。</div>' : ''}</section>
+    ${hasPdf ? `${viewerHtml('q', '参考書PDF', true)}
+      <div class="row"><button class="btn sm" data-act="look-reg" data-m="${book.id}" data-id="${it.id}">${it.pdfPage ? '✓ ' : ''}今のページをこの項目のページにする</button></div>
+      <div class="mute small" style="margin-top:6px">ページがずれていたら、正しいページを開いて押してください。同じ参考書のほかの項目も、そのずれに合わせて開きます。</div>`
+      : '<div class="mute small" style="text-align:center">この参考書にはPDFが付いていません。ページ番号を見て、紙の参考書で確認してください。</div>'}`,
+  });
+  if (hasPdf) mountViewer('q', $app.querySelector('[data-v="q"]'), book, itemPdfPage(book, it));
 }
 
 /* 演習中は誤タップで画面を離れないよう、たたんで一番下に置く */
 function relatedFold(mid, n) {
-  const n_ = relatedItems(mid, n).length;
+  const n_ = lookItems(mid, n).length;
   if (!n_) return '';
   return `<details class="rel-fold"><summary class="mute small">📖 参考書で見直す（${n_}）</summary>${relatedChips(mid, n)}</details>`;
 }
@@ -1269,10 +1310,10 @@ function mapView(m, u) {
 
   const summary = total
     ? `<section class="card"><div class="mute small">全${total}項目中</div>
-        <div class="panel-title">ノートあり${withNote}・空白${total - withNote}</div>
+        <div class="panel-title">要点メモあり${withNote}・なし${total - withNote}</div>
         <div class="progress"><i style="width:${(withNote / total) * 100}%"></i></div></section>`
     : `<section class="card empty"><h2>範囲マップはまだ空です</h2>
-        <p>章と項目を作ると、項目ごとにノートを書けます。演習PDFなどの問題を紐づけると、項目ごとの理解度が見えて、演習中に該当項目へすぐ戻れます。</p></section>`;
+        <p>章と項目を作ると、項目ごとに要点メモを書けます。演習PDFなどの問題を紐づけると、項目ごとの理解度が見えて、演習中に該当項目へすぐ戻れます。</p></section>`;
 
   const tree = chs.map((ch) => `
     <div class="chapter">
@@ -1284,7 +1325,7 @@ function mapView(m, u) {
         return `<button class="node ${hasNote ? '' : 'empty'} ${sel && sel.id === it.id ? 'sel' : ''}" data-act="pick-item" data-m="${m.id}" data-id="${it.id}">
           <span class="circle ${hasNote ? 'on' : ''}"></span>
           <span class="nbody"><span class="nm">${esc(it.name)}</span>
-            <span class="tags"><span class="sub">${hasNote ? 'ノート✓' : 'ノートなし'}</span>
+            <span class="tags"><span class="sub">${hasNote ? 'メモ✓' : 'メモなし'}</span>
             ${it.rvOn && !it.rv ? '<span class="sub">復習対象</span>' : ''}
             <span class="sub">${total ? `問題${total}` : '問題なし'}</span>
             ${pct === null ? '' : `<span class="sub">自動化${pct}%</span>`}</span></span></button>`;
@@ -1330,7 +1371,7 @@ function itemQGrid(m, it) {
 
 function itemPanel(m, it) {
   const { c, total } = itemCounts(m, it);
-  const hasNote = noted(it);
+  const peers = itemPeers(m, it).length;
   const others = state.materials.filter((x) => x.id !== m.id && x.count > 0);
   const links = (it.links || []).map((l, idx) => {
     const lm = !l.iid && find(l.mid);
@@ -1345,7 +1386,11 @@ function itemPanel(m, it) {
     ${itemJudgeBlock(m, it)}
     <div class="stat3"><div class="weak"><b>${c.weak}</b><span>未理解</span></div><div class="ok"><b>${c.ok}</b><span>理解</span></div><div class="auto"><b>${c.auto}</b><span>自動化</span></div></div>
     ${itemQGrid(m, it)}
-    <label>演習の問題を紐づける（紐づく問題 ${total}問）</label>
+    <label>要点メモ</label>
+    <textarea data-i="note" data-m="${m.id}" data-id="${it.id}" style="min-height:110px">${esc(it.note)}</textarea>
+    ${m.pdf && m.pdf.q ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="look" data-m="${m.id}" data-id="${it.id}">📖 この項目のページをPDFで開く</button></div>` : ''}
+    <details class="fold-edit" data-fold="link-${it.id}"><summary class="mute small">紐づけを編集（問題 ${total}問${peers ? `・項目 ${peers}` : ''}）</summary>
+    <label>演習の問題を紐づける</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
     ${others.length ? `<div class="field-row">
       <select id="link-mid">${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>
@@ -1353,9 +1398,7 @@ function itemPanel(m, it) {
       <div class="row" style="margin-top:8px"><button class="btn sm" data-act="add-link" data-m="${m.id}" data-id="${it.id}">紐づけを追加</button></div>`
       : '<div class="mute small">問題数のある教材（演習PDFなど）を登録すると、ここから紐づけられます。</div>'}
     ${peerSection(m, it)}
-    ${hasNote ? '' : '<div class="warn">ノートなし。要点を書いておくと見直しに使えます。</div>'}
-    <label>ノート（要点メモ）</label>
-    <textarea data-i="note" data-m="${m.id}" data-id="${it.id}" style="min-height:110px">${esc(it.note)}</textarea>
+    </details>
     <div class="row" style="margin-top:12px">
       <button class="btn primary" data-act="save-item" data-m="${m.id}" data-id="${it.id}">保存</button>
       <button class="btn" data-act="practice-item" data-m="${m.id}" data-id="${it.id}" ${total ? '' : 'disabled'}>この範囲を演習</button>
@@ -1462,7 +1505,7 @@ function materialForm(m) {
 
 /* ---------- まとめて消す（教材の設定のいちばん下） ---------- */
 const WIPES = [
-  { k: 'notes', label: '範囲マップのノート', has: (m) => itemsOf(m).some((i) => (i.note || '').trim()) },
+  { k: 'notes', label: '範囲マップの要点メモ', has: (m) => itemsOf(m).some((i) => (i.note || '').trim()) },
   { k: 'links', label: '範囲マップの紐づけ', has: (m) => itemsOf(m).some((i) => (i.links || []).length) },
   { k: 'map', label: '範囲マップ（章と項目まるごと）', has: (m) => (m.chapters || []).length },
   { k: 'memo', label: 'つまずきメモ（問題のメモ）', has: (m) => Object.values(m.questions).some((q) => (q.memo || '').trim()) },
@@ -1689,7 +1732,7 @@ function overwriteMaterial(ex, m) {
       items: c.items.map((it) => {
         const oi = oc && oc.items.find((x) => x.name === it.name);
         if (!oi) return it;
-        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}), ...(oi.rvOn ? { rvOn: true } : {}) };
+        return { ...it, id: oi.id, note: noted(oi) ? oi.note : it.note, links: it.links.length ? it.links : (oi.links || []), ...(oi.rv ? { rv: oi.rv } : {}), ...(oi.rvOn ? { rvOn: true } : {}), ...(oi.pdfPage ? { pdfPage: oi.pdfPage } : {}) };
       }),
     };
   });
@@ -1705,7 +1748,7 @@ function aiView() {
   const preview = r && r.mats ? `<section class="card"><form data-form="ai-create">
       <div class="panel-title" style="font-size:15px">④ この内容で作成</div>
       <p class="mute small" style="margin:4px 0 6px">紐づけ ${r.linkN}件。PDFもここで選んでおくと、作成と同時に添付されます（あとから教材の設定でも添付できます）。</p>
-      ${state.materials.length ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いたノート・添付済みのPDFは残ります。</p>' : ''}
+      ${state.materials.length ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いた要点メモ・添付済みのPDFは残ります。</p>' : ''}
       ${r.mats.map((m, i) => {
         const items = itemsOf(m).length;
         const same = state.materials.find((x) => x.name.trim() === m.name.trim());
@@ -2737,6 +2780,12 @@ function keepTaskAiEdits() {
 function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
+  // 参考書を見ているあいだ止めていた演習のタイマーを、参考書から離れたら再開する
+  if (p[0] !== 'look' && ui.look && ui.look.paused) {
+    const t = session && session.timer;
+    if (t && t.pausedAt) { t.start = Date.now(); t.pausedAt = null; }
+    ui.look.paused = false;
+  }
   if (!p.length) return home();
   if (p[0] === 'mats') return matsView();
   if (p[0] === 'new') return materialForm(null);
@@ -2749,6 +2798,7 @@ function route() {
     // 参考書(問題数0)は範囲マップから開く
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
   }
+  if (p[0] === 'look' && p[1] && p[2]) return lookView(p[1], p[2]);
   if (p[0] === 'practice') return practice();
   if (p[0] === 'review') return reviewView();
   if (p[0] === 'exam' && p[1]) return examView(p[1]);
@@ -2913,6 +2963,30 @@ const acts = {
   },
   'open-item'(el) { mui(find(el.dataset.m)).item = el.dataset.id; goScroll(`/m/${el.dataset.m}/map`, `[data-itempanel="${el.dataset.id}"]`); },
   // 範囲マップの項目から: その教材の問題一覧で問題を選んだ状態にする（演習は始めない）
+  look(el) {
+    const back = location.hash.slice(1) || '/';
+    const n = el.dataset.n;
+    ui.look = { back, label: n ? `問${n}に戻る` : back.endsWith('/map') ? '範囲マップに戻る' : '戻る', paused: false };
+    if (back === '/practice' && session && session.timer && !session.timer.pausedAt) {
+      keepMemo();
+      const t = session.timer; t.acc += Date.now() - t.start; t.pausedAt = Date.now(); ui.look.paused = true;
+    }
+    go(`/look/${el.dataset.m}/${el.dataset.id}`);
+  },
+  'look-back'() {
+    const b = ui.look ? ui.look.back : '/';
+    if (/^\/m\/[^/]+\/q$/.test(b)) goScroll(b, '[data-qpanel]');
+    else if (/^\/m\/[^/]+\/map$/.test(b)) goScroll(b, '[data-itempanel]');
+    else go(b);
+  },
+  'look-reg'(el) {
+    const f = findItem(el.dataset.m, el.dataset.id), v = viewers.q;
+    if (!f || !v || v.mid !== f.book.id) return;
+    f.it.pdfPage = v.page;
+    const p = printedPage(f.it);
+    if (p) f.book.pageOff = v.page - p;
+    save(); toast(`PDFの${v.page}ページを「${f.it.name}」のページにしました`); route();
+  },
   'goto-q'(el) {
     const m = find(el.dataset.m), u = mui(m);
     u.sel = +el.dataset.n; u.filter = null;
