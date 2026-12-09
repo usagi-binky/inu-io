@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-42';
+const APP_VERSION = '2026.12.09-43';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1057,8 +1057,7 @@ function matsView() {
   const body = `${dashStats()}
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
-    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>
-    <a class="btn block" href="#/cards" style="margin-top:8px">＋ 一問一答を作る</a>`;
+    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>`;
   render({ title: '教材', tab: 'mats', body });
 }
 
