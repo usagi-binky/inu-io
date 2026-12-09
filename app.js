@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-10';
+const APP_VERSION = '2026.12.09-11';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1058,7 +1058,7 @@ function guideCard() {
 const welcomeCard = () => `<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
       <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
-      <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
+      <div class="row center"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
 const taskEntry = () => `<a class="card ai-entry" href="#/tasks"><div><div class="mat-name">課題モード</div>
       <div class="mute small">レポート・発表・プリントなどの課題を、締切から逆算して進める</div></div><span class="ai-arrow">›</span></a>`;
@@ -1078,9 +1078,9 @@ function matsView() {
   if (!state.materials.length) return render({ title: '教材', tab: 'mats', body: welcomeCard() });
   const hiddenN = state.materials.length - shown().length;
   const body = `${dashStats()}
+    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
-    <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
-    <div class="row grow"><a class="btn primary" href="#/new">＋ 教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a></div>`;
+    <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>`;
   render({ title: '教材', tab: 'mats', body });
 }
 
@@ -2232,11 +2232,11 @@ function tasksView() {
       ${t.doneAt ? '' : segBar(t)}
       <div class="mute small" style="margin-top:6px">${t.doneAt ? (t.result ? esc(t.result) : '提出済み') : `${dueLeft(t)} ・ ${nextLine(t)}`}</div></a>`;
   const body = `${f === 'open' && all.length ? taskDashboard() : ''}
+    <div class="add-row"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">＋ 1件ずつ追加</a></div>
     <nav class="tabs"><a href="#/tasks" data-act="task-f" data-v="open" class="${f === 'open' ? 'on' : ''}">進行中 ${openTasks().length}</a>
       <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${done.length}</a></nav>
     ${list.length ? `<div class="mats">${list.map(card).join('')}</div>` : `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
-      <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p></section>`}
-    <div class="row grow"><a class="btn primary" href="#/tasks/new">＋ 課題を追加</a><a class="btn" href="#/tasks/ai">AIでまとめて追加</a></div>`;
+      <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p></section>`}`;
   render({ title: '課題', tab: 'tasks', body });
 }
 

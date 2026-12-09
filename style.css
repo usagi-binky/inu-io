@@ -520,3 +520,8 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 .cal-day.has { background: var(--btn); box-shadow: none; color: var(--on-btn); }
 .cal-day.has .cw, .cal-day.has.we .cd { color: var(--on-btn); }
 @media (min-width: 900px) { .dash-cal { grid-column: 1 / -1; } .cal-day { padding: 10px 0 8px; } }
+
+/* AIでまとめて追加・作る：いちばん押しやすい大きいボタンにする */
+.add-row { display: flex; gap: 8px; }
+.add-row .btn { flex: 1; white-space: nowrap; }
+.add-row .btn.primary { flex: 1.8; padding-top: 14px; padding-bottom: 14px; font-size: 15px; }
