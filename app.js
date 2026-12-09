@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-14';
+const APP_VERSION = '2026.12.09-15';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -935,8 +935,8 @@ function totals() {
   for (const m of shown()) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
   return t;
 }
-// ホーム: 今日の復習（メーター）と今日のキュー
-function dashToday(due) {
+// ホーム: 今日の復習（メーター）と今日のキュー。side は広い画面で右の列に並べるカード
+function dashToday(due, side = '') {
   const topDue = due.slice(0, 4).map((x) => {
     const m = find(x.mid), q = getQ(m, x.n);
     return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-queue" data-m="${m.id}" data-n="${x.n}">
@@ -951,7 +951,8 @@ function dashToday(due) {
         <div class="dash-msg">${due.length ? `${due.length}問が待っています` : '今日の復習は完了です'}</div>
         <button class="btn primary" data-act="practice-due" ${due.length ? '' : 'disabled'}>はじめる</button></div>
     </section>
-    ${due.length ? `<section class="card dash-queue"><div class="dash-h"><b>今日のキュー</b><span class="mute small">上位${Math.min(4, due.length)}件</span></div>${topDue}</section>` : ''}
+    ${due.length ? `<section class="card dash-queue ${side ? '' : 'span-all'}"><div class="dash-h"><b>今日のキュー</b><span class="mute small">上位${Math.min(4, due.length)}件</span></div>${topDue}</section>` : ''}
+    ${side ? side.replace('class="card', `class="${due.length ? '' : 'span-all '}card`) : ''}
   </div>`;
 }
 // 教材タブ: 判定ごとの数・連続日数・直近7日の演習
@@ -1068,8 +1069,8 @@ function home() {
   const bk = needBackup();
   const body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
-    ${state.materials.length ? `${dashToday(dueList())}${itemReviewCard()}` : welcomeCard()}
-    ${taskHomeCard() || (tasks().length ? '' : taskEntry())}`;
+    ${state.materials.length ? `${dashToday(dueList(), taskHomeCard() || (tasks().length ? '' : taskEntry()))}${itemReviewCard()}`
+      : `${welcomeCard()}${taskHomeCard() || (tasks().length ? '' : taskEntry())}`}`;
   render({ title: 'Orbit', tab: 'home', body });
 }
 

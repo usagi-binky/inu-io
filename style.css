@@ -525,3 +525,10 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 .add-row { display: flex; gap: 8px; }
 .add-row .btn { flex: 1; white-space: nowrap; }
 .add-row .btn.primary { flex: 1.8; padding-top: 14px; padding-bottom: 14px; font-size: 15px; }
+
+/* 広い画面のホーム: 今日のキューと課題を左右に並べ、片方しかなければ横いっぱいにする */
+@media (min-width: 900px) {
+  .dash > .span-all { grid-column: 1 / -1; }
+  .dash > .task-home, .dash > .dash-queue { align-self: start; }
+  .dash { grid-template-columns: 1fr 1fr; }
+}
