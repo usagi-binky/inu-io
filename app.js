@@ -7,6 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
+const APP_VERSION = '2026.12.09-3';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -497,25 +498,34 @@ function refreshRecCard() {
   mountRecs(card);
 }
 // 録音のプレーヤーに中身を入れる（画面を描くたびに前のURLは捨てる）
+// blob: のURLで再生できないとき（iPadのSafariなど）は、data: のURLで入れ直す
 function mountRecs(root) {
   root.querySelectorAll('audio[data-recsrc]').forEach(async (a) => {
     const key = a.dataset.recsrc;
     const buf = await DB.get(key).catch(() => null);
     if (!a.isConnected) return;
-    const fail = () => a.replaceWith(Object.assign(document.createElement('div'), { className: 'mute small', textContent: 'この録音は再生できませんでした' }));
+    const fail = () => a.isConnected && a.replaceWith(Object.assign(document.createElement('div'), { className: 'mute small', textContent: 'この録音は再生できませんでした' }));
     if (!buf) return fail();
-    const set = (b, type) => { const url = URL.createObjectURL(new Blob([b], { type })); recUrls.push(url); a.src = url; };
-    if (a.dataset.type === 'audio/wav') return set(buf, 'audio/wav');
-    // WAV以外（前の作りの録音）は、再生できなければWAVに直す
-    let fixing = false;
-    const fix = async () => {
-      if (fixing) return; fixing = true;
-      try { const wav = await recToWav(key, buf); if (a.isConnected) { a.dataset.type = 'audio/wav'; set(wav, 'audio/wav'); } }
-      catch (e) { if (a.isConnected) fail(); }
+    const blobUrl = (b) => { const url = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); recUrls.push(url); return url; };
+    let wav = buf;
+    if (a.dataset.type !== 'audio/wav') {
+      // 前の作りの録音（mp4・webm）はWAVに作り直して保存し直す
+      try { wav = await recToWav(key, buf); a.dataset.type = 'audio/wav'; } catch (e) { return fail(); }
+      if (!a.isConnected) return;
+    }
+    // iPadのSafariは再生を押すまで読み込まないので、待っても来ないことは失敗にしない。
+    // 読めない・長さが0と分かったときだけ、次の入れ方に切り替える。
+    let switching = false;
+    const bad = async () => {
+      if (switching) return;
+      if (a.src.startsWith('data:')) return fail();
+      switching = true;
+      a.src = `data:audio/wav;base64,${await bufToB64(wav)}`; a.load();
+      switching = false;
     };
-    a.addEventListener('error', fix, { once: true });
-    a.addEventListener('loadedmetadata', () => { if (!(a.duration > 0)) fix(); }, { once: true });
-    set(buf, a.dataset.type || 'audio/mp4');
+    a.addEventListener('error', bad);
+    a.addEventListener('loadedmetadata', () => { if (!(a.duration > 0)) bad(); });
+    a.src = blobUrl(wav);
   });
 }
 // 演習の別の問題・別の画面に移ったら、録音中のものは止めて保存する
@@ -1983,7 +1993,8 @@ function settingsView() {
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
     ${guideCard()}
-    <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>`;
+    <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>
+    <p class="mute small" style="text-align:center;margin:4px 0 0">バージョン ${APP_VERSION}</p>`;
   render({ title: '設定', tab: 'settings', body });
 }
 
