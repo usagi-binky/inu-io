@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-17';
+const APP_VERSION = '2026.12.09-18';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1072,7 +1072,7 @@ const startCard = () => `<section class="card start">
       <div class="start-opt"><b>教材</b><span class="mute small">参考書や問題集・過去問の問題を解いて判定し、間隔をあけて復習する。テスト勉強向けです。</span>
         <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a></div>
     </div>
-    <div class="row center" style="margin-top:12px"><button class="btn sm" data-act="sample">教材のサンプルを入れる</button></div>
+    <div class="row center" style="margin-top:12px"><button class="btn sm" data-act="task-sample">課題のサンプルを入れる</button><button class="btn sm" data-act="sample">教材のサンプルを入れる</button></div>
   </section>`;
 
 /* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
@@ -2249,7 +2249,8 @@ function tasksView() {
     <nav class="tabs"><a href="#/tasks" data-act="task-f" data-v="open" class="${f === 'open' ? 'on' : ''}">進行中 ${openTasks().length}</a>
       <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${done.length}</a></nav>
     ${list.length ? `<div class="mats">${list.map(card).join('')}</div>` : `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
-      <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p></section>`}
+      <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p>
+      ${f === 'open' && !all.length ? '<div class="row center"><button class="btn" data-act="task-sample">サンプルを入れる</button></div>' : ''}</section>`}
     <div class="add-row"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">＋ 1件ずつ追加</a></div>`;
   render({ title: '課題', tab: 'tasks', body });
 }
@@ -2617,7 +2618,42 @@ function taskAiView() {
   render({ title: 'AIでまとめて追加', back: '/tasks', body });
 }
 
+/* 課題のサンプル: 大学のレポートを中心に、進み具合の違う5件を入れる（文献は架空） */
+function taskSamples() {
+  const D = (n) => addDays(n);
+  const mk = (type, d, extra) => Object.assign(newTask({ type, ...d }), { created: D(-4) }, extra);
+  const report = mk('report', { name: '期末レポート「SNSは若者の政治参加を増やしたか」（サンプル）', course: '政治社会学', due: D(12),
+    prompt: 'SNSの普及が若者の政治参加に与えた影響について、授業外の文献を2つ以上用いて論ぜよ。' }, {
+    ask: '論じる（自分の意見を根拠つきで）', len: '2000字', cond: 'Word・A4・参考文献リストを付ける・Moodleに提出', ai: 'note',
+    q: 'SNSは若者の政治参加を増やしたのか？', claim: '関心は広げたが、投票には結びついていない',
+    sources: [
+      { id: uid(), ref: null, cite: '山田太郎『メディアと政治参加』架空出版, 2021, pp.45-60（サンプルの架空の文献）', memo: '若者の政治ニュースへの接触はSNS経由が最多。根拠1（関心は広がった）に使う', checked: true },
+      { id: uid(), ref: null, cite: '佐藤花子「若年層の投票行動の変化」『架空社会学研究』12号, 2023（サンプルの架空の文献）', memo: '投票率はSNS普及前後でほぼ変わらない。根拠2に使う', checked: false },
+    ] });
+  report.outline[0].note = '問い：SNSは若者の政治参加を増やしたのか。主張：関心は広げたが、投票には結びついていない。';
+  report.outline[1].note = 'SNSで政治ニュースに触れる若者は増えた（山田2021）';
+  return [
+    report,
+    mk('essay', { name: '論述課題「格差は自己責任か」（サンプル）', course: '社会学概論', due: D(7),
+      prompt: '「経済的な格差は個人の努力の結果である」という主張について、自分の立場を明らかにして論ぜよ。' },
+      { ask: '論じる（自分の意見を根拠つきで）', len: '1200字', cond: '手書き・授業時に提出', ai: 'no' }),
+    mk('present', { name: 'ゼミ発表 第4章の担当（サンプル）', course: '社会学演習', due: D(3),
+      prompt: 'テキスト第4章の内容をまとめ、論点を1つ提示して議論につなげる。' },
+      { ask: '説明する（定義・仕組み）', len: '15分', cond: 'レジュメA4で2枚・人数分印刷', ai: 'ok' }),
+    mk('summary', { name: '実験レポート 反応時間の測定（サンプル）', course: '心理学実験', due: D(20),
+      prompt: '授業で行った反応時間の実験について、目的・方法・結果・考察の形式でまとめること。' },
+      { ask: '報告する（実験・調査）', len: 'A4で4枚程度', cond: '図表に番号とタイトルを付ける・PDFで提出' }),
+    mk('other', { name: 'リアクションペーパー（サンプル）', course: '社会学概論', due: D(1), prompt: '授業の内容について、考えたことや疑問を200字程度で書く。' },
+      { cond: '毎回の授業内・Formsで提出' }),
+  ];
+}
+
 Object.assign(taskActs, {
+  'task-sample'() {
+    tasks().push(...taskSamples()); save(); ui.taskF = 'open';
+    toast('課題のサンプルを入れました');
+    if (location.hash === '#/tasks') route(); else go('/tasks');
+  },
   async 'task-ai-prompt'() {
     try { await navigator.clipboard.writeText(TASK_AI_PROMPT); toast('プロンプトをコピーしました'); }
     catch (e) {
