@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-40';
+const APP_VERSION = '2026.12.09-41';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1683,9 +1683,9 @@ function aiView() {
    テストは「1画面にまとめて並べ、答える前に色を付ける → 答えを見て色を付け直す」の2段階。
    最初の色（答える前の自信）と、答えを見たあとの色（合っていたか）の両方を問題ごとに残す。 */
 const DK = {
-  g: { name: '分かる', ask: '答える前に、自分で言い切れた', ans: '答えと合っていた' },
-  y: { name: '曖昧', ask: '出かかったが、言い切れなかった', ans: '合っていたが迷った／一部だけ合っていた' },
-  r: { name: '分からない', ask: '思い出せなかった', ans: '間違っていた／出てこなかった' },
+  g: { name: '分かる' },
+  y: { name: '曖昧' },
+  r: { name: '分からない' },
 };
 const DK_CYCLE = ['', 'g', 'y', 'r'];
 const DK_SIZES = [10, 15, 20];
@@ -1829,10 +1829,7 @@ function deckSetup(m) {
 
 /* ---- テスト画面（答える前 / 答えを見たあと） ---- */
 const dkBtn = (n, c) => `<button class="dk-c ${c ? 'c-' + c : ''}" data-act="dk-cycle" data-n="${n}" aria-label="${c ? DK[c].name : '未'}"></button>`;
-function dkLegend(phase) {
-  const key = phase === 'ask' ? 'ask' : 'ans';
-  return `<div class="dk-legend small">${['g', 'y', 'r'].map((c) => `<span><i class="dk-dot c-${c}"></i>${DK[c].name}: ${DK[c][key]}</span>`).join('')}</div>`;
-}
+const dkLegend = () => `<div class="dk-legend small">${['g', 'y', 'r'].map((c) => `<span><i class="dk-dot c-${c}"></i>${DK[c].name}</span>`).join('')}</div>`;
 function deckRun(m) {
   const asking = dk.phase === 'ask';
   const cs = asking ? dk.c1 : dk.c2;
@@ -1850,7 +1847,7 @@ function deckRun(m) {
   const body = `
     <div class="progress"><i style="width:${(dk.bi / total) * 100}%"></i></div>
     <div class="mute small" style="text-align:center">${asking ? '答える前に、自信で色を付ける' : '答えを見て、合っていたかで色を付け直す'}（${dk.bi + 1}/${total}）</div>
-    ${dkLegend(dk.phase)}
+    ${dkLegend()}
     <section class="card dk-list">${rows}</section>
     <button class="btn primary block" data-act="dk-next" ${left ? 'disabled' : ''}>${left ? `あと${left}問に色を付ける` : next}</button>`;
   render({ title: asking ? '答える前に' : '答え合わせ', body, actions: '<button class="icon-btn" data-act="dk-exit" aria-label="終了">×</button>' });
