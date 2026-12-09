@@ -233,6 +233,119 @@ async function removePdf(m, k) {
   save();
 }
 
+/* ---------- 音声（リスニングなど） ----------
+   PDFと同じ IndexedDB に `${mid}:au` で保存する。教材ごとに1つ。 */
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|webm|mp4)$/i;
+function audioDuration(blob) {
+  return new Promise((res, rej) => {
+    const a = new Audio();
+    const url = URL.createObjectURL(blob);
+    const done = (fn, v) => { clearTimeout(t); URL.revokeObjectURL(url); a.removeAttribute('src'); fn(v); };
+    const t = setTimeout(() => done(res, null), 8000); // 長さが取れない形式でも添付はできるようにする
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => done(res, Number.isFinite(a.duration) ? a.duration : null);
+    a.onerror = () => done(rej, new Error('audio'));
+    a.src = url;
+  });
+}
+async function attachAudio(m, file) {
+  if (!/^audio\//.test(file.type) && !AUDIO_EXT.test(file.name)) throw new Error('type');
+  const buf = await file.arrayBuffer();
+  const type = file.type || 'audio/mpeg';
+  const dur = await audioDuration(new Blob([buf], { type })); // 再生できないファイルはここで弾く
+  await DB.put(`${m.id}:au`, buf);
+  m.audio = { name: file.name, type, dur: dur ? Math.round(dur) : null };
+  if (au.mid === m.id) dropAudio();
+  save();
+  try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch (e) { /* 非対応環境は無視 */ }
+}
+async function removeAudio(m) {
+  await DB.del(`${m.id}:au`);
+  if (au.mid === m.id) dropAudio();
+  delete m.audio;
+  save();
+}
+// 教材に付いているファイル（PDF・音声）をまとめて消す
+const removeFiles = (m) => Promise.all([...['q', 'a'].map((k) => removePdf(m, k).catch(() => {})), removeAudio(m).catch(() => {})]);
+
+/* 音声プレーヤーは #app の外（画面下に固定）に置き、問題を切り替えても止まらないようにする。
+   演習では問題ごとに「頭の位置」（q.at 秒）を登録でき、問題が変わるとそこへ移る。
+   本番モードでは位置を動かさず、流しっぱなしにする。 */
+const au = { mid: null, url: null, err: false, qkey: null, el: null, dock: null, pendingSeek: null, pendingPlay: false };
+function dropAudio() {
+  if (au.el) { au.el.pause(); au.el.removeAttribute('src'); au.el.load(); }
+  if (au.url) URL.revokeObjectURL(au.url);
+  Object.assign(au, { mid: null, url: null, err: false, qkey: null, pendingSeek: null, pendingPlay: false });
+}
+function loadAudio(m) {
+  if (au.mid === m.id) return;
+  dropAudio();
+  au.mid = m.id;
+  DB.get(`${m.id}:au`).then((buf) => {
+    if (au.mid !== m.id) return;
+    if (!buf) throw new Error('missing');
+    au.url = URL.createObjectURL(new Blob([buf], { type: m.audio.type || 'audio/mpeg' }));
+    au.el.src = au.url;
+    au.el.load();
+    if (au.pendingSeek != null) { seekAudio(au.pendingSeek); au.pendingSeek = null; }
+    if (au.pendingPlay) { au.pendingPlay = false; playAudio(); }
+  }).catch(() => { if (au.mid === m.id) { au.err = true; syncDock(); } });
+}
+function seekAudio(sec) {
+  const a = au.el;
+  if (!au.url) { au.pendingSeek = sec; return; }
+  if (a.readyState >= 1) a.currentTime = sec;
+  else a.addEventListener('loadedmetadata', () => { a.currentTime = sec; }, { once: true });
+}
+function playAudio() {
+  if (!au.url) { au.pendingPlay = true; return; }
+  const p = au.el.play();
+  if (p && p.catch) p.catch(() => toast('▶ を押して音声を流してください'));
+}
+function dockTarget() {
+  const h = location.hash;
+  if (h === '#/practice' && session && session.i < session.queue.length) {
+    const { mid, n } = session.queue[session.i];
+    return { m: find(mid), n, mode: 'practice' };
+  }
+  const mm = h.match(/^#\/exam\/([\w-]+)$/);
+  if (mm && !(exam && (exam.mid !== mm[1] || exam.phase === 'review'))) return { m: find(mm[1]), mode: 'exam' };
+  return null;
+}
+function syncDock() {
+  if (!au.dock) {
+    au.dock = document.createElement('div');
+    au.dock.id = 'audio-dock'; au.dock.hidden = true;
+    au.dock.innerHTML = '<div class="ad-in"><div class="ad-name mute small"></div><audio controls preload="auto"></audio><div class="ad-btns"></div></div>';
+    document.body.appendChild(au.dock);
+    au.el = au.dock.querySelector('audio');
+  }
+  const t = dockTarget();
+  if (!t || !t.m || !t.m.audio) {
+    if (!au.dock.hidden) { au.el.pause(); au.dock.hidden = true; document.body.classList.remove('has-dock'); }
+    return;
+  }
+  loadAudio(t.m);
+  au.dock.hidden = false; document.body.classList.add('has-dock');
+  au.dock.querySelector('.ad-name').textContent = au.err
+    ? '音声を読み込めませんでした。教材の設定から添付し直してください'
+    : `🎧 ${t.m.audio.name}`;
+  let btns = '';
+  if (t.mode === 'practice') {
+    const q = getQ(t.m, t.n);
+    const has = q.at != null;
+    btns = `<button class="btn sm" data-act="au-jump" ${has ? '' : 'disabled'}>問${t.n}の頭へ${has ? `（${fmtSec(q.at)}）` : ''}</button>
+      <button class="btn sm" data-act="au-reg">今の位置を問${t.n}の頭に登録</button>`;
+    // 問題が変わったら止めて、その問題の頭へ移る
+    const key = `${session.sid}:${session.i}`;
+    if (au.qkey !== key) { au.qkey = key; au.el.pause(); if (has) seekAudio(q.at); }
+  } else {
+    au.qkey = null;
+    if (exam && exam.phase === 'run') btns = `<button class="btn sm" data-act="au-back" data-s="5">5秒戻す</button><button class="btn sm" data-act="au-back" data-s="15">15秒戻す</button>`;
+  }
+  au.dock.querySelector('.ad-btns').innerHTML = btns;
+}
+
 /* PDFビューア。1ページずつcanvasに描画し、ページ送りだけを提供する。 */
 const viewers = {}; // 'q' | 'a' -> { mid, doc, page, token }
 async function mountViewer(k, el, m, startPage) {
@@ -298,7 +411,7 @@ function viewerHtml(k, label, noReg) {
 
 /* ---------- domain ---------- */
 const allNums = (m) => Array.from({ length: m.count }, (_, i) => i + 1);
-const blankQ = () => ({ status: 'new', streak: 0, due: null, last: null, n: 0, memo: '', title: '', loc: '', page: null, apage: null });
+const blankQ = () => ({ status: 'new', streak: 0, due: null, last: null, n: 0, memo: '', title: '', loc: '', page: null, apage: null, at: null });
 const getQ = (m, n) => ({ ...blankQ(), ...(m.questions[n] || {}) });
 function setQ(m, n, patch) { m.questions[n] = { ...getQ(m, n), ...patch }; save(); }
 
@@ -580,6 +693,7 @@ function render({ title, back, tab, body, actions = '' }) {
     </header>
     <main>${body}</main>
     ${tab ? tabbar(tab) : ''}`;
+  syncDock();
 }
 function tabbar(cur) {
   const t = [['home', '/', 'ホーム'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
@@ -719,6 +833,7 @@ function guideCard() {
     </ul>
     <div class="guide-sub">タイマー</div>
     <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問は「本番モード」で試験全体の時間を計れます。</p>
+    <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
     <p class="mute small" style="margin:6px 0 0"><b>放置したときの扱い：</b>紙で解いている間に画面がロックされても止まらないように、タイマーはアプリを閉じても動き続けます。席を外すときはタイマーをタップして一時停止してください。置きっぱなしの時間が混ざらないよう、次の時間は記録しません。<br>・90分を超えた時間（1回目が45分を超える長い問題は「1回目の2倍」、1回目は3時間まで記録）<br>・判定せずにスキップした問題や、途中で終了した演習の時間<br>・3秒未満の時間<br>本番モードは止められませんが、制限時間を過ぎた分は記録されません。</p>
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
     <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
@@ -755,7 +870,8 @@ function mapSummary(m) {
   const withNote = items.filter((i) => noted(i)).length;
   return { total: items.length, withNote };
 }
-const pdfBadges = (m) => ['q', 'a'].filter((k) => m.pdf && m.pdf[k]).map((k) => `<span class="badge s-new">${PDF_KINDS[k]}</span>`).join('');
+const pdfBadges = (m) => ['q', 'a'].filter((k) => m.pdf && m.pdf[k]).map((k) => `<span class="badge s-new">${PDF_KINDS[k]}</span>`).join('')
+  + (m.audio ? '<span class="badge s-new">音声</span>' : '');
 
 function materialCard(m) {
   const c = counts(m, allNums(m));
@@ -769,7 +885,7 @@ function materialCard(m) {
     <div class="mat-head">
       <div><div class="mat-name">${esc(m.name)}</div><div class="mute small">${sub}</div></div>
       ${dueN ? `<span class="pill">復習 ${dueN}</span>` : ''}
-    </div>${stat}${m.pdf && (m.pdf.q || m.pdf.a) ? `<div class="chips" style="margin-top:8px">${pdfBadges(m)}</div>` : ''}</a>`;
+    </div>${stat}${(m.pdf && (m.pdf.q || m.pdf.a)) || m.audio ? `<div class="chips" style="margin-top:8px">${pdfBadges(m)}</div>` : ''}</a>`;
 }
 
 function mui(m) { return (ui.mats[m.id] = ui.mats[m.id] || { filter: null, sel: null, item: null }); }
@@ -1015,6 +1131,15 @@ function peerSection(m, it) {
       : '<div class="mute small">ほかの教材に範囲マップの項目を作ると、ここから紐づけられます。</div>'}`;
 }
 
+function audioField(m) {
+  const info = m?.audio;
+  return `<label>音声（任意・リスニングなど）</label>
+    ${info ? `<div class="row" style="margin-bottom:6px"><span class="badge s-new">${esc(info.name)}${info.dur ? ` ・ ${fmtSec(info.dur)}` : ''}</span>
+      <button class="btn sm danger" type="button" data-act="audio-del" data-m="${m.id}">削除</button></div>` : ''}
+    <input class="inp" type="file" name="audio" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac">
+    <div class="mute small">${info ? '別のファイルを選ぶと置き換わります。' : ''}演習と本番モードで、画面の下にプレーヤーが出ます。演習では問題ごとに音声の頭の位置を登録できます。</div>`;
+}
+
 function pdfField(m, k) {
   const info = m?.pdf?.[k];
   return `<label>${PDF_KINDS[k]}（任意）</label>
@@ -1036,8 +1161,8 @@ function materialForm(m) {
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
-    ${pdfField(m, 'q')}${pdfField(m, 'a')}
-    <p class="mute small">PDFはこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
+    ${pdfField(m, 'q')}${pdfField(m, 'a')}${audioField(m)}
+    <p class="mute small">PDF・音声はこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${isNew ? '追加する' : '保存'}</button></div>
   </form></section>
   ${m && m.pdf && m.pdf.q ? `<section class="card"><form data-form="autopage" data-m="${m.id}">
@@ -1064,7 +1189,9 @@ const WIPES = [
   { k: 'judge', label: '判定と演習の記録（未着手に戻す）', has: (m) => Object.values(m.questions).some((q) => q.status !== 'new' || q.n) || itemsOf(m).some((i) => i.rv) },
   { k: 'title', label: '問題の一言タイトル', has: (m) => Object.values(m.questions).some((q) => (q.title || '').trim()) },
   { k: 'page', label: '問題・解答PDFのページ登録', has: (m) => Object.values(m.questions).some((q) => q.page || q.apage) },
+  { k: 'at', label: '音声の頭の位置の登録', has: (m) => Object.values(m.questions).some((q) => q.at != null) },
   { k: 'pdf', label: '添付したPDF', has: (m) => !!(m.pdf && (m.pdf.q || m.pdf.a)) },
+  { k: 'audio', label: '添付した音声', has: (m) => !!m.audio },
 ];
 function wipePanel(m) {
   const opts = WIPES.filter((w) => w.has(m));
@@ -1087,11 +1214,13 @@ async function wipe(m, keys) {
     if (has('memo')) q.memo = '';
     if (has('title')) q.title = '';
     if (has('page')) { q.page = null; q.apage = null; }
+    if (has('at')) q.at = null;
     if (has('judge')) Object.assign(q, { status: 'new', streak: 0, due: null, last: null, n: 0 });
     // 何も残っていない問題は記録ごと外す
-    if (q.status === 'new' && !q.n && !q.memo && !q.title && !q.loc && !q.page && !q.apage) delete m.questions[n];
+    if (q.status === 'new' && !q.n && !q.memo && !q.title && !q.loc && !q.page && !q.apage && q.at == null) delete m.questions[n];
   }
   if (has('pdf')) for (const k of ['q', 'a']) await removePdf(m, k).catch(() => {});
+  if (has('audio')) await removeAudio(m).catch(() => {});
   save();
 }
 
@@ -1359,13 +1488,16 @@ function examView(mid) {
       <div class="panel-title" style="font-size:15px">${esc(m.name)}</div>
       <p class="mute small" style="margin:4px 0 0">試験全体の制限時間でカウントダウンします。本番と同じで、途中で止められません。問題を開いている間の時間が、その問題の時間として記録されます。</p>
       <label>制限時間（分）</label><input class="inp" name="min" type="number" min="1" max="600" value="${m.examMin || ''}" placeholder="例: 80" required>
+      ${m.audio ? `<label class="check"><input type="checkbox" name="play" value="on" checked> スタートと同時に音声を流す</label>
+      <p class="mute small" style="margin-top:2px">音声は問題を切り替えても止まらずに流れ続けます。下のプレーヤーで音量を確かめてからスタートしてください。</p>` : ''}
       <p class="mute small" style="margin-top:4px">全${m.count}問${done ? `・時間の記録がある問題 ${done}問` : ''}。終わったら、問題ごとに使った時間を見ながら判定します。</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">スタート</button></div>
     </form></section>`,
   });
 }
-function examStart(m, min) {
+function examStart(m, min, play) {
   m.examMin = min; save();
+  if (play && m.audio) { au.el.currentTime = 0; playAudio(); } // ボタンを押した流れで再生する（iPhoneの自動再生の制限のため）
   const now = Date.now();
   exam = { mid: m.id, phase: 'run', limit: min * 60, start: now, cur: 1, curStart: now, times: {}, picks: {}, timeUp: false };
   route();
@@ -1380,6 +1512,7 @@ function examGo(n) {
 function examFinish(timeUp) {
   if (!exam || exam.phase !== 'run') return;
   examFlush();
+  if (au.el) au.el.pause();
   exam.phase = 'review'; exam.timeUp = !!timeUp; exam.used = Math.min(exam.limit, (Date.now() - exam.start) / 1000);
   if (timeUp) toast('時間切れ！おつかれさま');
   if (location.hash === `#/exam/${exam.mid}`) route(); else go(`/exam/${exam.mid}`);
@@ -1454,7 +1587,7 @@ function examReview(m) {
 /* ---------- practice ---------- */
 function startPractice(queue, back) {
   if (!queue.length) return toast('対象の問題がありません');
-  session = { queue, i: 0, sel: null, showAns: false, lastPage: {}, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back };
+  session = { sid: uid(), queue, i: 0, sel: null, showAns: false, lastPage: {}, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back };
   if (location.hash === '#/practice') { window.scrollTo(0, 0); route(); } else go('/practice'); // 「次の教材へ」は同じ画面から始まる
 }
 
@@ -1603,7 +1736,7 @@ function settingsView() {
     <section class="card">
       <div class="panel-title" style="font-size:15px">バックアップ</div>
       <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。<br>最後のバックアップ：${state.lastBackup ? `${state.lastBackup.replace(/-/g, '/')}（${agoText(state.lastBackup)}）` : 'まだありません'}</p>
-      <div class="bk-opt"><div><b>まるごと（PDFも含む）</b><span class="mute small">読み込むとPDFまで元通りになります。PDFが多いとファイルが大きくなります。</span></div>
+      <div class="bk-opt"><div><b>まるごと（PDF・音声も含む）</b><span class="mute small">読み込むとPDF・音声まで元通りになります。PDFや音声が多いとファイルが大きくなります。</span></div>
         <button class="btn primary" data-act="export-full">書き出す</button></div>
       <div class="bk-opt"><div><b>データだけ（軽い）</b><span class="mute small">判定・メモ・範囲マップのみ。PDFは移行後に教材の設定から添付し直します。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn" data-act="export">書き出す</button><button class="btn" data-act="export-copy">コピー</button></div></div>
@@ -1684,8 +1817,8 @@ function download(blob, name) {
 async function exportFull() {
   const pdfs = {};
   let missing = 0;
-  for (const m of state.materials) for (const k of ['q', 'a']) {
-    if (!m.pdf || !m.pdf[k]) continue;
+  for (const m of state.materials) for (const k of ['q', 'a', 'au']) {
+    if (k === 'au' ? !m.audio : !m.pdf || !m.pdf[k]) continue;
     const buf = await DB.get(`${m.id}:${k}`);
     if (buf) pdfs[`${m.id}:${k}`] = await bufToB64(buf); else missing++;
   }
@@ -1840,6 +1973,22 @@ const acts = {
     el.textContent = session.showAns ? '解答を閉じる' : '答え合わせ（解答PDF）';
     if (session.showAns) showAnswer(m, getQ(m, n)); else document.getElementById('ans-slot').innerHTML = '';
   },
+  async 'audio-del'(el) {
+    const m = find(el.dataset.m);
+    if (!(await ask('音声を削除しますか？'))) return;
+    await removeAudio(m); route();
+  },
+  'au-jump'() {
+    const { mid, n } = session.queue[session.i]; const q = getQ(find(mid), n);
+    if (q.at != null) { seekAudio(q.at); playAudio(); }
+  },
+  'au-reg'() {
+    if (!au.url) return toast('音声を読み込み中です');
+    const { mid, n } = session.queue[session.i];
+    const at = Math.max(0, Math.floor(au.el.currentTime));
+    setQ(find(mid), n, { at }); syncDock(); toast(`問${n}の頭を ${fmtSec(at)} に登録しました`);
+  },
+  'au-back'(el) { if (au.url) au.el.currentTime = Math.max(0, au.el.currentTime - +el.dataset.s); },
   async 'pdf-del'(el) {
     const m = find(el.dataset.m);
     if (!(await ask(`${PDF_KINDS[el.dataset.k]}を削除しますか？`))) return;
@@ -1893,7 +2042,7 @@ const acts = {
   async 'del-material'(el) {
     const m = find(el.dataset.m);
     if (!(await ask(`「${m.name}」と記録をすべて削除しますか？`))) return;
-    ['q', 'a'].forEach((k) => removePdf(m, k).catch(() => {}));
+    removeFiles(m);
     state.materials = state.materials.filter((x) => x.id !== m.id); save(); go('/');
   },
   'judge-pick'(el) {
@@ -1990,7 +2139,7 @@ const acts = {
   'import-text'() { applyImport(document.getElementById('import-text').value); },
   async 'reset-all'() {
     if (!(await ask('すべてのデータを削除します。元に戻せません。'))) return;
-    state.materials.forEach((m) => ['q', 'a'].forEach((k) => removePdf(m, k).catch(() => {})));
+    state.materials.forEach((m) => removeFiles(m));
     state = { materials: [] }; save(); go('/'); route();
   },
 };
@@ -2007,10 +2156,11 @@ async function applyImport(text) {
   let failed = 0;
   if (pdfs) {
     for (const [key, b64] of Object.entries(pdfs)) {
-      if (!/^[\w-]+:[qa]$/.test(key) || typeof b64 !== 'string') continue;
+      if (!/^[\w-]+:(q|a|au)$/.test(key) || typeof b64 !== 'string') continue;
       try { await DB.put(key, b64ToBuf(b64)); docCache.delete(key); } catch (e) { failed++; }
     }
   }
+  dropAudio();
   state = markAiNotes(s); save();
   toast(failed ? `読み込みました（PDF ${failed}件は復元できませんでした）` : nPdf ? `PDF ${nPdf}件も含めて読み込みました` : '読み込みました');
   route();
@@ -2062,7 +2212,7 @@ document.addEventListener('submit', async (e) => {
   if (kind === 'exam-start') {
     const min = Math.max(1, Math.min(600, parseInt(d.min, 10) || 0));
     const m = find(f.dataset.m); if (!m || !min) return;
-    return examStart(m, min);
+    return examStart(m, min, d.play === 'on');
   }
   if (kind === 'material') {
     const parsed = parseInt(d.count, 10);
@@ -2080,6 +2230,9 @@ document.addEventListener('submit', async (e) => {
       if (file && file.size > 0) {
         try { await attachPdf(m, k, file); } catch (err) { failed.push(PDF_KINDS[k]); }
       }
+    }
+    if (d.audio && d.audio.size > 0) {
+      try { await attachAudio(m, d.audio); } catch (err) { failed.push('音声'); }
     }
     if (failed.length) { toast(`${failed.join('・')}を読み込めませんでした`); btn.disabled = false; return route(); }
     go(`/m/${m.id}`);
