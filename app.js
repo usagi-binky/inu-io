@@ -7,10 +7,11 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-43';
+const APP_VERSION = '2026.12.09-44';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
+const DECK_KIND = '一問一答';
 const PDF_KINDS = { q: '問題PDF', a: '解答PDF' };
 
 /* ---------- state ---------- */
@@ -37,7 +38,7 @@ function markAiNotes(s) {
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.materials)) return markAiNotes(s);
+    if (s && Array.isArray(s.materials)) { s.materials.forEach((m) => { if (m.deck) m.kind = '一問一答'; }); return markAiNotes(s); }
   } catch (e) { /* ignore */ }
   return { materials: [] };
 }
@@ -1113,6 +1114,11 @@ function detail(m, tab) {
 }
 
 function questionsView(m, u, c) {
+  if (m.deck && !m.count) {
+    return `<section class="card empty"><h2>カードがまだありません</h2>
+      <p>「問い｜答え」を貼り付けて、カードを入れましょう。</p>
+      <a class="btn primary" href="#/m/${m.id}/cards">カードを追加</a></section>`;
+  }
   if (!m.count) {
     return `<section class="card empty"><h2>問題数が0です</h2>
       <p>この教材には問題がありません（参考書として使う場合は範囲マップを使ってください）。演習PDFを使う場合は、教材の設定で問題数を入れてください。</p>
@@ -1384,21 +1390,22 @@ function pdfField(m, k) {
 function materialForm(m) {
   const isNew = !m;
   const body = `${isNew ? `<a class="card ai-entry" href="#/ai"><div><div class="mat-name">AIでまとめて作る</div>
-      <div class="mute small">PDFをAIに読ませて、教材・範囲マップ・問題の紐づけを一度に作成</div></div><span class="ai-arrow">›</span></a>
-  <a class="card ai-entry" href="#/cards"><div><div class="mat-name">一問一答を作る</div>
-      <div class="mute small">単語・用語を「問い｜答え」のカードにして、答える前と答えを見たあとの2回、色を付けて覚える</div></div><span class="ai-arrow">›</span></a>` : ''}
+      <div class="mute small">PDFや単語帳をAIに読ませて、教材・範囲マップ・問題の紐づけ・一問一答のカードを一度に作成</div></div><span class="ai-arrow">›</span></a>` : ''}
   <section class="card"><form data-form="material" ${m ? `data-m="${m.id}"` : ''}>
     <label>教材名</label><input class="inp" name="name" value="${esc(m?.name || '')}" placeholder="例: 宅建 過去問2023" required>
     <div class="field-row"><div><label>種類</label>
-      <select name="kind">${KINDS.map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-      <div><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
-    <p class="mute small">${m?.deck ? '一問一答は、カードの数が問題数になります（「カードを追加」で増やせます）。' : '参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。'}</p>
+      <select name="kind" ${m?.deck ? 'disabled' : ''}>${(m?.deck ? [DECK_KIND] : m ? KINDS : [...KINDS, DECK_KIND]).map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div data-nodeck ${m?.deck ? 'hidden' : ''}><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
+    <div data-nodeck ${m?.deck ? 'hidden' : ''}>
+    <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
     <p class="mute small" style="margin-top:2px">演習画面に録音ボタンが出ます。録音はこの端末にだけ保存され、つまずきノートの「録音を聞き返す」でまとめて振り返れます。</p>
     ${pdfField(m, 'q')}${pdfField(m, 'a')}${audioField(m)}
     <p class="mute small">PDF・音声はこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
+    </div>
+    <p class="mute small" data-deckonly ${m?.deck ? '' : 'hidden'}>一問一答は、カードの数が問題数になります。${m ? '「カードを追加」で増やせます。' : '追加したあと、カードを貼り付けます。'}</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${isNew ? '追加する' : '保存'}</button></div>
   </form></section>
   ${m && m.pdf && m.pdf.q ? `<section class="card"><form data-form="autopage" data-m="${m.id}">
@@ -1522,6 +1529,12 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
         }
       ],
       "questions": [{ "n": 1, "title": "問題の短い見出し（10字程度）", "page": 1 }]
+    },
+    {
+      "key": "vocab",
+      "name": "教材名（例: 英単語 Part1）",
+      "kind": "一問一答",
+      "cards": [{ "q": "問い（単語・用語・短い問題）", "a": "答え" }]
     }
   ]
 }
@@ -1529,7 +1542,8 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 
 ## ルール
 - 添付したPDF1つにつき、materials を1つ作る。
-- kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
+- kind は「参考書」「過去問」「問題集」「演習プリント」「一問一答」のどれか。
+- 単語帳・用語集・一問一答集のように、問いと答えの組が並ぶ教材は、kind を「一問一答」にして cards に入れる（chapters・count・questions は書かない）。q は問い、a は答え。ページに書かれているものだけを写し、答えが載っていないときは a を空にする（推測で埋めない）。読み取れない文字は「？」にする。1つの教材に入れるのは3000枚まで。
 - 番号付きの問題が1問もない解説だけの本は、count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
 - 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
 - pages は参考書のページ範囲。わからなければ省略する。
@@ -1559,6 +1573,12 @@ function parseAi(text) {
   const j = extractJson(text);
   if (!j || !Array.isArray(j.materials) || !j.materials.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
   const mats = j.materials.slice(0, 20).map((x, i) => {
+    if (clip(x.kind, 20) === DECK_KIND || (Array.isArray(x.cards) && !Array.isArray(x.chapters))) {
+      const dm = createDeck(clip(x.name, 80) || `一問一答${i + 1}`);
+      const rows = (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).map((c) => ({ q: clip(c && c.q, 300), a: clip(c && c.a, 300) })).filter((c) => c.q);
+      pushCards(dm, rows);
+      return { key: clip(x.key, 40) || dm.name, m: dm };
+    }
     let count = Math.max(0, Math.min(3000, parseInt(x.count, 10) || 0));
     // count が0でも項目に問題番号の範囲があれば、いちばん大きい番号を問題数にする
     if (!count) {
@@ -1637,19 +1657,19 @@ function aiView() {
   const preview = r && r.mats ? `<section class="card"><form data-form="ai-create">
       <div class="panel-title" style="font-size:15px">④ この内容で作成</div>
       <p class="mute small" style="margin:4px 0 6px">紐づけ ${r.linkN}件。PDFもここで選んでおくと、作成と同時に添付されます（あとから教材の設定でも添付できます）。</p>
-      ${state.materials.length ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いた要点メモ・添付済みのPDFは残ります。</p>' : ''}
+      ${state.materials.some((x) => !x.deck) ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いた要点メモ・添付済みのPDFは残ります。</p>' : ''}
       ${r.mats.map((m, i) => {
         const items = itemsOf(m).length;
-        const same = state.materials.find((x) => x.name.trim() === m.name.trim());
+        const same = state.materials.find((x) => !x.deck && x.name.trim() === m.name.trim());
         const target = `<label>入れ方</label><select name="aitarget_${i}">
             <option value="">新しい教材として追加</option>
-            ${state.materials.map((x) => `<option value="${x.id}" ${same && same.id === x.id ? 'selected' : ''}>上書き：${esc(x.name)}</option>`).join('')}
+            ${state.materials.filter((x) => !x.deck).map((x) => `<option value="${x.id}" ${same && same.id === x.id ? 'selected' : ''}>上書き：${esc(x.name)}</option>`).join('')}
           </select>`;
         return `<div class="ai-mat"><div class="mat-name">${esc(m.name)}</div>
-          <div class="mute small">${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
+          <div class="mute small">${m.deck ? `一問一答 ・ ${m.count}枚` : `${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}`}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
           ${m.chapters.length ? `<details><summary class="mute small">範囲マップを見る</summary><div class="ai-toc">${m.chapters.map((c) => `<b>${esc(c.name)}</b>${c.items.map((it) => `<div>・${esc(it.name)}${it.links.length ? ' <span class="badge s-ok">紐づけあり</span>' : ''}</div>`).join('')}`).join('')}</div></details>` : ''}
-          ${state.materials.length ? target : ''}
-          ${m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
+          ${m.deck ? `<details><summary class="mute small">カードを見る</summary><div class="ai-toc">${m.cards.slice(0, 30).map((c) => `<div>・${esc(c.q)} → ${esc(c.a) || '（空）'}</div>`).join('')}${m.cards.length > 30 ? `<div class="mute">ほか${m.cards.length - 30}枚</div>` : ''}</div></details>` : state.materials.some((x) => !x.deck) ? target : ''}
+          ${m.deck ? '' : m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
             <label>解答PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_a" accept="application/pdf">`
           : `<label>参考書のPDF（任意・表示用）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">`}
         </div>`;
@@ -1725,9 +1745,10 @@ function parseCards(text) {
 }
 
 function deckAddView(m) {
-  const c = ui.cards || (ui.cards = { text: '', rows: null, name: '' });
+  if (!ui.cards || ui.cards.mid !== m.id) ui.cards = { mid: m.id, text: '', rows: null };
+  const c = ui.cards;
   const rows = c.rows;
-  const preview = rows ? (rows.length ? `<section class="card"><form data-form="cards-create" ${m ? `data-m="${m.id}"` : ''}>
+  const preview = rows ? (rows.length ? `<section class="card"><form data-form="cards-create" data-m="${m.id}">
       <div class="panel-title" style="font-size:15px">④ この内容で追加</div>
       <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。答えが空のカードは、追加後に「カードを編集」で入れられます。</p>
       ${rows.some((r) => r.noSep) ? '<div class="warn">「｜」がない行があります。問いだけが入り、答えは空になります。</div>' : ''}
@@ -1735,11 +1756,9 @@ function deckAddView(m) {
         <input class="inp" name="cq_${i}" value="${esc(r.q)}" aria-label="問い ${i + 1}">
         <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="答え（空でも追加できます）" aria-label="答え ${i + 1}">
         <label class="check dk-skip"><input type="checkbox" name="cx_${i}" value="1"> 外す</label></div>`).join('')}</div>
-      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${m ? `「${esc(m.name)}」に追加` : '新しい一問一答を作る'}</button></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">「${esc(m.name)}」に追加</button></div>
     </form></section>` : '<div class="warn">カードを読み取れませんでした。「問い｜答え」を1行に1問ずつ貼り付けてください。</div>') : '';
   const body = `
-    ${m ? '' : `<section class="card"><label style="margin-top:0">一問一答の名前</label>
-      <input class="inp" id="dk-name" value="${esc(c.name)}" placeholder="例: 英単語 Part1" maxlength="80"></section>`}
     <section class="card">
       <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
       <p class="mute small" style="margin:4px 0 10px">ChatGPT・Claude・GeminiなどのAIアプリで使います。教材そのものを作る「AIでまとめて作る」とは別のプロンプトです。</p>
@@ -1758,20 +1777,20 @@ function deckAddView(m) {
       <p class="mute small" style="margin:8px 0 0">AIの読み取りは間違うことがあります。追加する前に確認してください。</p>
     </section>
     ${preview}`;
-  render({ title: m ? 'カードを追加' : '一問一答を作る', back: m ? `/m/${m.id}` : '/mats', body });
+  render({ title: 'カードを追加', back: `/m/${m.id}`, body });
 }
 
 function createDeck(name) {
-  return { id: uid(), name, kind: '問題集', count: 0, timer: false, rec: false, questions: {}, chapters: [], deck: true, cards: [] };
+  return { id: uid(), name, kind: DECK_KIND, count: 0, timer: false, rec: false, questions: {}, chapters: [], deck: true, cards: [] };
 }
-function addCards(m, rows) {
+function addCards(m, rows) { pushCards(m, rows); save(); }
+function pushCards(m, rows) {
   for (const r of rows) {
     m.cards.push({ q: r.q, a: r.a });
     const n = m.cards.length;
     m.questions[n] = { ...getQ(m, n), title: clip(r.q, 120) };
   }
   m.count = m.cards.length;
-  save();
 }
 
 /* ---- カードの編集（教材のページの折りたたみ） ---- */
@@ -2759,7 +2778,6 @@ function route() {
   if (p[0] === 'mats') return matsView();
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
-  if (p[0] === 'cards') return deckAddView(null);
   if (p[0] === 'deck' && p[1]) return deckView(p[1]);
   if (p[0] === 'manage') return manageView();
   if (p[0] === 'm' && p[1]) {
@@ -2768,7 +2786,7 @@ function route() {
     if (p[2] === 'edit') return materialForm(m);
     if (p[2] === 'cards') return m.deck ? deckAddView(m) : go(`/m/${m.id}`);
     // 参考書(問題数0)は範囲マップから開く
-    return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
+    return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count || m.deck ? 'q' : 'map'));
   }
   if (p[0] === 'look' && p[1] && p[2]) return lookView(p[1], p[2]);
   if (p[0] === 'practice') return practice();
@@ -2898,9 +2916,8 @@ const acts = {
     }
   },
   'card-parse'() {
-    const c = ui.cards || (ui.cards = { text: '', rows: null, name: '' });
+    const c = ui.cards; if (!c) return;
     c.text = document.getElementById('card-input').value;
-    const nm = document.getElementById('dk-name'); if (nm) c.name = nm.value;
     c.rows = parseCards(c.text);
     route();
     if (c.rows.length) setTimeout(() => document.querySelector('form[data-form=cards-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
@@ -3351,6 +3368,12 @@ function saveField(el) {
 }
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.name === 'kind' && el.closest('form[data-form=material]')) {
+    const deck = el.value === DECK_KIND;
+    el.closest('form').querySelectorAll('[data-nodeck]').forEach((x) => { x.hidden = deck; });
+    el.closest('form').querySelectorAll('[data-deckonly]').forEach((x) => { x.hidden = !deck; });
+    return;
+  }
   if (el.dataset.act === 'nsel') return acts.nsel(el);
   if (el.dataset.tf) { clearTimeout(typingTimer); saveTaskField(el); if (el.dataset.rr) rerender(); return; }
   if (el.id === 'import') {
@@ -3394,13 +3417,8 @@ document.addEventListener('submit', async (e) => {
       if (q) rows.push({ q, a: clip(d[`ca_${i}`], 300) });
     });
     if (!rows.length) return toast('追加するカードがありません');
-    let m = f.dataset.m ? find(f.dataset.m) : null;
-    if (!m) {
-      const name = ((document.getElementById('dk-name') || {}).value || ui.cards.name || '').trim();
-      if (!name) return toast('一問一答の名前を入れてください');
-      m = createDeck(name);
-      state.materials.push(m);
-    }
+    const m = find(f.dataset.m);
+    if (!m || !m.deck) return;
     if (m.cards.length + rows.length > 3000) return toast('1つの教材に入れられるのは3000枚までです');
     addCards(m, rows);
     ui.cards = null;
@@ -3411,9 +3429,14 @@ document.addEventListener('submit', async (e) => {
     const parsed = parseInt(d.count, 10);
     const count = Math.max(0, Math.min(3000, Number.isNaN(parsed) ? 0 : parsed));
     let m = f.dataset.m ? find(f.dataset.m) : null;
+    if (!m && d.kind === DECK_KIND) {
+      const dm = createDeck(d.name.trim());
+      state.materials.push(dm); save();
+      return go(`/m/${dm.id}/cards`);
+    }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { name: d.name.trim(), kind: d.kind, count: m.deck ? m.cards.length : count, timer, rec: recOn });
+    if (m) Object.assign(m, { name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
     else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
