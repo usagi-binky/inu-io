@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-35';
+const APP_VERSION = '2026.12.09-36';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2968,11 +2968,27 @@ const acts = {
 
 Object.assign(acts, taskActs);
 
+/* バックアップのIDは画面の属性（href や data-*）にそのまま入るため、英数字・_・- 以外は受け付けない。
+   他人から受け取ったバックアップに細工があっても、画面が壊れたりスクリプトが動いたりしないようにする。 */
+const SAFE_ID = /^[\w-]+$/;
+function idsAreSafe(o, key = '') {
+  if (Array.isArray(o)) return o.every((v) => idsAreSafe(v, key));
+  if (o && typeof o === 'object') {
+    return Object.entries(o).every(([k, v]) => {
+      if (key === 'questions' && !/^\d+$/.test(k)) return false; // 問題番号のキー
+      return idsAreSafe(v, k);
+    });
+  }
+  if (/^(id|[a-z]*id|mid|sid)$/i.test(key) || key.endsWith('Id')) return (typeof o === 'string' || typeof o === 'number') && SAFE_ID.test(String(o));
+  return true;
+}
+
 /* バックアップJSONの読み込み（ファイル・貼り付け共通） */
 async function applyImport(text) {
   let s;
   try { s = JSON.parse(text); } catch (e) { s = null; }
   if (!s || !Array.isArray(s.materials)) return toast('読み込めませんでした');
+  if (!idsAreSafe(s)) return toast('読み込めませんでした（IDに使えない文字があります）');
   const pdfs = s.pdfs && typeof s.pdfs === 'object' ? s.pdfs : null;
   const nPdf = pdfs ? Object.keys(pdfs).length : 0;
   if (!(await ask(`今のデータを置き換えます。${nPdf ? `（PDF ${nPdf}件も復元します）` : ''}よろしいですか？`, '置き換える'))) return;
