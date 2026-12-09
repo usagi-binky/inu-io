@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-51';
+const APP_VERSION = '2026.12.09-52';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -35,10 +35,15 @@ function markAiNotes(s) {
   }
   return s;
 }
+// 一問一答の保存データを今の形にそろえる（種類の名前・卒業したカードの復習日）
+function deckFix(m) {
+  m.kind = '一問一答';
+  for (const q of Object.values(m.questions || {})) if (q.status === 'auto') q.due = null;
+}
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.materials)) { s.materials.forEach((m) => { if (m.deck) m.kind = '一問一答'; }); return markAiNotes(s); }
+    if (s && Array.isArray(s.materials)) { s.materials.forEach((m) => { if (m.deck) deckFix(m); }); return markAiNotes(s); }
   } catch (e) { /* ignore */ }
   return { materials: [] };
 }
@@ -689,7 +694,7 @@ function judge(m, n, picked, memo) {
   const q = getQ(m, n);
   const r = schedule(q, picked);
   m.questions[n] = {
-    ...q, status: r.status, streak: r.streak, due: addDays(r.days),
+    ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
     last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
   };
   state.days = state.days || {};
@@ -1880,6 +1885,7 @@ function deckSetup(m) {
         <li>問いだけが並ぶ。答えを頭の中で言ってから、右のボタンで色を付ける（押すたびに 分かる → 曖昧 → 分からない → 未）</li>
         <li>全部付けたら「答えを見る」。答えが出るので、合っていたかで色を付け直す</li>
         <li>最後に色ごとに振り返る。最初に「分かる」にしたのに外れたものは「過信」として別に出る</li>
+        <li>「分かる」を3回連続で付けたカードは卒業。もう復習に出ません（「全部」を選ぶと、また出せます）</li>
       </ol></section>`;
   render({ title: m.name, back: `/m/${m.id}`, body });
 }
@@ -2110,7 +2116,7 @@ function practice() {
   }
   const label = (s) => {
     const r = schedule(q, s);
-    const when = r.days === 1 ? '明日' : `${r.days}日後`;
+    const when = m.deck && r.status === 'auto' ? '卒業' : r.days === 1 ? '明日' : `${r.days}日後`;
     return `<button data-act="judge-pick" data-s="${s}" class="${s}">${STATUS[s]}<small>${when}${r.status !== s ? '（自動化へ）' : ''}</small></button>`;
   };
   const prev = q.status !== 'new' ? `<span class="badge s-${q.status}">前回: ${STATUS[q.status]}</span>` : '<span class="badge s-new">初回</span>';
@@ -3383,7 +3389,7 @@ async function applyImport(text) {
     }
   }
   dropAudio();
-  s.materials.forEach((m) => { if (m.deck) m.kind = DECK_KIND; });
+  s.materials.forEach((m) => { if (m.deck) deckFix(m); });
   state = markAiNotes(s); save();
   toast(failed ? `読み込みました（PDF ${failed}件は復元できませんでした）` : nPdf ? `PDF ${nPdf}件も含めて読み込みました` : '読み込みました');
   route();
