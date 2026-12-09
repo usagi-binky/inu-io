@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-18';
+const APP_VERSION = '2026.12.09-19';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -224,6 +224,29 @@ async function attachPdf(m, k, file) {
   m.pdf = { ...(m.pdf || {}), [k]: { name: file.name, pages: doc.numPages } };
   save();
   try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch (e) { /* 非対応環境は無視 */ }
+}
+
+// サンプルのリスニング模試に、問題PDF・解答PDF・音声を付ける（オフラインなどで取れなくても教材自体は使える）
+async function sampleFiles(m) {
+  const get = async (path, name, type) => {
+    const r = await fetch(`samples/${path}?v=${APP_VERSION}`);
+    if (!r.ok) throw new Error(path);
+    return new File([await r.blob()], name, { type });
+  };
+  toast('サンプルの問題PDF・音声を読み込み中…');
+  try {
+    const [q, a, s] = await Promise.all([
+      get('listening-q.pdf', 'listening-q.pdf', 'application/pdf'),
+      get('listening-a.pdf', 'listening-a.pdf', 'application/pdf'),
+      get('listening.mp3', 'listening.mp3', 'audio/mpeg'),
+    ]);
+    if (!state.materials.includes(m)) return; // 読み込み中に消された
+    await attachPdf(m, 'q', q); await attachPdf(m, 'a', a); await attachAudio(m, s);
+    toast('サンプルの問題PDF・解答PDF・音声を付けました');
+    route();
+  } catch (e) {
+    toast('サンプルのPDF・音声を読み込めませんでした（教材は使えます）');
+  }
 }
 
 async function removePdf(m, k) {
@@ -2794,8 +2817,22 @@ const acts = {
   },
   sample() {
     // 英語の例: 参考書(範囲マップ) + リスニング模試(本番モード) + スピーキング練習(録音)。
-    // 問題・音声は入れない（自分の教材のPDF・音声を添付して使う）。演習の問題を参考書の項目に紐づけた状態で作る。
-    const listen = { id: uid(), name: '英語 リスニング模試（サンプル）', kind: '過去問', count: 40, examMin: 25, timer: true, questions: {}, chapters: [] };
+    // リスニング模試には、オリジナルの模擬問題PDF・解答(スクリプト)PDF・音声を samples/ から取ってきて付ける。
+    // 問題ごとに 見出し・問題ページ・解答ページ・音声の頭の位置 を入れてあるので、そのまま演習・本番モードで使える。
+    const listen = { id: uid(), name: '英語 リスニング模試（サンプル）', kind: '過去問', count: 40, examMin: 15, timer: true, questions: {}, chapters: [] };
+    const Q = [
+      ['写真: ノートパソコンとカップ',2,1,14], ['写真: 木のそばの自転車',2,1,37], ['写真: ドアの前の箱',3,1,58], ['写真: ソファの上の時計',3,1,78],
+      ['写真: 浜辺のパラソル',4,1,99], ['写真: バス停のバス',4,1,119], ['応答: 会議の時間',5,2,148], ['応答: 資料の場所',5,2,162],
+      ['応答: ランチの誘い',5,2,176], ['応答: 担当者',5,2,190], ['応答: 窓',5,2,205], ['応答: 遅れた理由',5,2,219],
+      ['応答: 予約',5,2,233], ['応答: 印刷',5,2,248], ['応答: 付加疑問',5,2,263], ['応答: 提案',5,2,278],
+      ['応答: 選択',5,2,292], ['応答: 締切',5,2,306], ['応答: 手伝い',5,2,320], ['応答: 感想',5,2,334],
+      ['会話: オフィスのプリンター（1）',6,3,357], ['会話: オフィスのプリンター（2）',6,3,357], ['会話: オフィスのプリンター（3）',6,3,357], ['会話: レストランの予約（1）',6,3,404],
+      ['会話: レストランの予約（2）',6,3,404], ['会話: レストランの予約（3）',6,3,404], ['会話: 図書館の本（1）',7,4,451], ['会話: 図書館の本（2）',7,4,451],
+      ['会話: 図書館の本（3）',7,4,451], ['会話: 週末のイベント（1）',7,4,499], ['会話: 週末のイベント（2）',7,4,499], ['会話: 週末のイベント（3）',7,4,499],
+      ['説明文: 駅のアナウンス（1）',8,5,552], ['説明文: 駅のアナウンス（2）',8,5,552], ['説明文: 店内放送（1）',8,5,588], ['説明文: 店内放送（2）',8,5,588],
+      ['説明文: 留守番電話（1）',8,5,620], ['説明文: 留守番電話（2）',8,5,620], ['説明文: ツアーガイド（1）',8,5,654], ['説明文: ツアーガイド（2）',8,5,654],
+    ];
+    Q.forEach(([title, page, apage, at], i) => { listen.questions[i + 1] = { ...blankQ(), title, page, apage, at }; });
     const speak = { id: uid(), name: '英語 スピーキング練習（サンプル）', kind: '問題集', count: 10, timer: true, rec: true, questions: {}, chapters: [] };
     const book = {
       id: uid(), name: '英語 テキスト（サンプル）', kind: '参考書', count: 0, questions: {},
@@ -2805,8 +2842,15 @@ const acts = {
       [listen, '1-6'], [listen, '7-20'], [listen, '21-32'], [listen, '33-40'],
       [speak, '1-2'], [speak, '3-4'], [speak, '5-10'],
     ];
-    itemsOf(book).forEach((it, i) => { it.links = [{ mid: links[i][0].id, range: links[i][1] }]; });
+    const notes = [
+      '選択肢が流れる前に絵を見て、人・物・場所を英語で思い浮かべておく。\n「is being + 過去分詞（今されている）」と「has been + 過去分詞（もうされた）」の違いでひっかける。',
+      '最初の疑問詞（When / Where / Who / Why）だけは絶対に聞き逃さない。\n問いかけと同じ単語・似た音の選択肢はひっかけのことが多い。',
+      '音声が流れる前に3問の問いを先に読んでおく。\n答えはだいたい会話の順番どおりに出てくる。',
+      '最初の一文で「どこで・誰に向けた話か」をつかむ。\n数字・時間・お願い（Please ...）はメモする。',
+    ];
+    itemsOf(book).forEach((it, i) => { it.links = [{ mid: links[i][0].id, range: links[i][1] }]; if (notes[i]) it.note = notes[i]; });
     state.materials.push(book, listen, speak); save(); route();
+    sampleFiles(listen);
   },
   'practice-due'() { startPractice(dueList().map(({ mid, n }) => ({ mid, n })), '/'); },
   'practice-mat-due'(el) { startPractice(dueList([el.dataset.m]).map(({ mid, n }) => ({ mid, n })), `/m/${el.dataset.m}`); },
