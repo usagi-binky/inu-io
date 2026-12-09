@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-70';
+const APP_VERSION = '2026.12.09-71';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1104,14 +1104,14 @@ function detail(m, tab) {
     ${m.deck ? '' : `<nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>`}
     ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
       <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
-      <a class="btn block" href="#/m/${m.id}/cards"><span style="display:block;text-align:center">カードを追加<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">問いと答えがもうあるものを、まとめて入れる</span></span></a>`
+      <a class="btn block" href="#/words/${langOf(m).code}/${m.id}"><span style="display:block;text-align:center">カードを追加<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">拾った単語・スクショ・用語集から、AIで作って入れる</span></span></a>`
     : m.count ? `<div class="row grow">
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
-    ${matLang(m) ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
+    ${matLang(m) && !m.deck ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
   render({
@@ -1833,43 +1833,6 @@ function parseCards(text) {
   return rows.filter((r) => r.q);
 }
 
-function deckAddView(m) {
-  if (!ui.cards || ui.cards.mid !== m.id) ui.cards = { mid: m.id, text: '', rows: null };
-  const c = ui.cards;
-  const rows = c.rows;
-  const preview = rows ? (rows.length ? `<section class="card"><form data-form="cards-create" data-m="${m.id}">
-      <div class="panel-title" style="font-size:15px">④ この内容で追加</div>
-      <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。答えが空のカードは、追加後に「カードを編集」で入れられます。</p>
-      ${rows.some((r) => r.noSep) ? '<div class="warn">「｜」がない行があります。問いだけが入り、答えは空になります。</div>' : ''}
-      <div class="dk-prev">${rows.map((r, i) => `<div class="dk-prow">
-        <input class="inp" name="cq_${i}" value="${esc(r.q)}" aria-label="問い ${i + 1}">
-        <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="答え（空でも追加できます）" aria-label="答え ${i + 1}">
-        <label class="check dk-skip"><input type="checkbox" name="cx_${i}" value="1"> 外す</label></div>`).join('')}</div>
-      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">「${esc(m.name)}」に追加</button></div>
-    </form></section>` : '<div class="warn">カードを読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「問い｜答え」の行でも読めます）。</div>') : '';
-  const body = `
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
-      <p class="mute small" style="margin:4px 0 10px">ChatGPT・Claude・GeminiなどのAIアプリで使います。教材そのものを作る「AIでまとめて作る」とは別のプロンプトです。</p>
-      <div class="row"><button class="btn primary" data-act="card-copy">プロンプトをコピー</button></div>
-      <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
-        <textarea id="card-prompt" class="ai-prompt" readonly>${esc(CARD_PROMPT)}</textarea></details>
-    </section>
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">② AIに送る</div>
-      <p class="mute small" style="margin:4px 0 0">単語帳や問題集のスクショ（文字を選べるPDFなら、文字そのまま）と一緒に、コピーしたプロンプトを送ります。1回に20〜40問くらいが読み取りやすいです。自分で「問い｜答え」を1行ずつ書いて貼り付けてもかまいません。</p>
-    </section>
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">③ AIの返答（JSON）を貼り付け</div>
-      <p class="mute small" style="margin:4px 0 0">AIが出したJSONを、そのまま貼り付けます（「問い｜答え」の行でも読めます）。</p>
-      <textarea id="card-input" style="margin-top:8px;min-height:160px" placeholder='{"cards":[{"q":"問い","a":"答え"}]}'>${esc(c.text)}</textarea>
-      <div class="row" style="margin-top:8px"><button class="btn" data-act="card-parse">読み取る</button></div>
-      <p class="mute small" style="margin:8px 0 0">AIの読み取りは間違うことがあります。追加する前に確認してください。</p>
-    </section>
-    ${preview}`;
-  render({ title: 'カードを追加', back: `/m/${m.id}`, body });
-}
-
 function createDeck(name) {
   return { id: uid(), name, kind: DECK_KIND, count: 0, timer: false, rec: false, questions: {}, chapters: [], deck: true, cards: [] };
 }
@@ -2031,7 +1994,11 @@ const words = () => (state.words = Array.isArray(state.words) ? state.words : []
 const wordsIn = (code) => words().filter((x) => (x.lang || 'en-US') === code);
 const wordCount = (m) => wordsIn(langOf(m).code).length;
 // 追加先の初期値: 同じ言語の、いちばん最後に作った一問一答（なければ新規）
-const defaultDest = () => { const ds = state.materials.filter((m) => m.deck && langOf(m).code === wordLang().code); return ds.length ? ds[ds.length - 1].id : ''; };
+// 追加先に選べる教材: 単語モードは同じ言語の一問一答だけ（言語が混ざらないように）、スクショ・用語集モードはすべての一問一答
+const wdMode = () => ui.wd.mode || (wordsIn(wordLang().code).length ? 'words' : 'shot');
+const wdDecks = () => state.materials.filter((m) => m.deck && (wdMode() === 'shot' || langOf(m).code === wordLang().code));
+// 追加先の初期値: 教材ページから来たときはその教材、なければ最後に作った教材（なければ新規）
+const defaultDest = () => { const ds = wdDecks(); const t = ui.wd.to && ds.find((m) => m.id === ui.wd.to); return t ? t.id : ds.length ? ds[ds.length - 1].id : ''; };
 ui.wd = { text: '', rows: null };
 const wordLang = () => LANGS.find((l) => l.code === state.wordLang) || LANGS.find((l) => l.code === (state.materials.find(matLang) || {}).langCode) || LANGS[0];
 // プロンプトの出力例（JSON）。LANGS の out（単語｜意味の行）から作る
@@ -2083,24 +2050,28 @@ const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div 
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
     <button class="btn sm primary" type="submit">追加</button></form></section>`;
 function wordsView() {
-  const u = ui.wd, rows = u.rows;
-  const decks = state.materials.filter((m) => m.deck && langOf(m).code === wordLang().code); // 追加先は、同じ言語の教材だけ（言語が混ざらないように）
+  const u = ui.wd, rows = u.rows, mode = wdMode(), isWords = mode === 'words';
+  const decks = wdDecks();
   const preview = rows ? (rows.length ? `<section class="card"><form data-form="words-create">
-      <div class="panel-title" style="font-size:15px">④ 追加先を選んで追加</div>
-      <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。追加先にすでにある単語は、最初から「外す」になっています。</p>
+      <div class="panel-title" style="font-size:15px">${isWords ? '④' : '③'} 追加先を選んで追加</div>
+      <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。追加先にすでにあるものは、最初から「外す」になっています。</p>
       <label>追加先</label>
-      <select name="dest" data-wdest>${decks.map((m) => `<option value="${m.id}" ${u.dest === m.id ? 'selected' : ''}>${esc(m.name)}（${m.count}枚）</option>`).join('')}<option value="" ${u.dest === '' || !decks.length ? 'selected' : ''}>＋ 新しい一問一答の教材を作る（${wordLang().name}）</option></select>
-      <div data-wnew ${decks.length && u.dest !== '' ? 'hidden' : ''}><label>新しい教材の名前</label><input class="inp" name="newname" value="${esc(u.newname || wordLang().name + 'の単語')}"></div>
+      <select name="dest" data-wdest>${decks.map((m) => `<option value="${m.id}" ${u.dest === m.id ? 'selected' : ''}>${esc(m.name)}（${m.count}枚）</option>`).join('')}<option value="" ${u.dest === '' || !decks.length ? 'selected' : ''}>＋ 新しい一問一答の教材を作る</option></select>
+      <div data-wnew ${decks.length && u.dest !== '' ? 'hidden' : ''}><label>新しい教材の名前</label><input class="inp" name="newname" value="${esc(u.newname || (isWords ? wordLang().name + 'の単語' : '一問一答'))}"></div>
       <div class="dk-prev" style="margin-top:8px">${rows.map((r, i) => `<div class="dk-prow">
-        <input class="inp" name="cq_${i}" value="${esc(r.q)}" aria-label="英単語 ${i + 1}">
-        <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="意味（空でも追加できます）" aria-label="意味 ${i + 1}">
+        <input class="inp" name="cq_${i}" value="${esc(r.q)}" aria-label="問い ${i + 1}">
+        <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="答え（空でも追加できます）" aria-label="答え ${i + 1}">
         <label class="check dk-skip"><input type="checkbox" name="cx_${i}" value="1" ${r.dup ? 'checked' : ''}> 外す${r.dup ? '（追加先にあります）' : ''}</label></div>`).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加する</button></div>
-    </form></section>` : '<div class="warn">読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「単語｜意味」の行でも読めます）。</div>') : '';
+    </form></section>` : '<div class="warn">読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「問い｜答え」の行でも読めます）。</div>') : '';
+  let n = 0;
+  const step = (t) => `${'①②③④'[n++]} ${t}`;
   const body = `
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">① 単語を入れる</div>
-      <p class="mute small" style="margin:4px 0 8px">勉強していて出会った単語を、1つずつ入れて「追加」。入れるたびに空欄に戻ります。</p>
+    <div class="chips"><button class="chip ${isWords ? 'on' : ''}" data-act="wd-mode" data-v="words">拾った単語に意味をつける</button>
+      <button class="chip ${isWords ? '' : 'on'}" data-act="wd-mode" data-v="shot">スクショ・用語集から作る</button></div>
+    ${isWords ? `<section class="card">
+      <div class="panel-title" style="font-size:15px">${step('単語を入れる')}</div>
+      <p class="mute small" style="margin:4px 0 8px">勉強していて出会った単語を、1つずつ入れて「追加」。入れるたびに空欄に戻ります。意味はAIがつけます。</p>
       <label style="margin-top:0">言語</label>
       <select data-wlang>${LANGS.map((l) => `<option value="${l.code}" ${wordLang().code === l.code ? 'selected' : ''}>${l.name}</option>`).join('')}</select>
       <form data-form="word-add" class="row" style="flex-wrap:nowrap">
@@ -2108,21 +2079,21 @@ function wordsView() {
         <button class="btn primary" type="submit">追加</button></form>
       <div class="chips" id="word-list" style="margin-top:10px">${wordListHtml()}</div>
       <p class="mute small" style="margin:8px 0 0" id="word-count">${wordsIn(wordLang().code).length ? `${wordsIn(wordLang().code).length}語` : ''}</p>
+    </section>` : ''}
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">${step('プロンプトをコピーしてAIに送る')}</div>
+      <p class="mute small" style="margin:4px 0 10px">${isWords ? '入れた単語がプロンプトの中に入ります。' : '単語帳・用語集・問題集のスクショ（文字を選べるPDFなら文字そのまま）を、一緒に送ります。1回に20〜40問くらいが読み取りやすいです。'}ChatGPT・Claude・GeminiなどのAIアプリに貼り付けて送ってください。返事はJSONで返ってきます。</p>
+      <div class="row"><button class="btn primary" id="word-copy-btn" data-act="word-copy" ${isWords && !wordsIn(wordLang().code).length ? 'disabled' : ''}>プロンプトをコピー</button></div>
     </section>
     <section class="card">
-      <div class="panel-title" style="font-size:15px">② プロンプトをコピーしてAIに送る</div>
-      <p class="mute small" style="margin:4px 0 10px">入れた単語がプロンプトの中に入ります。ChatGPT・Claude・Geminiなどに貼り付けて送ってください。返事はJSONで返ってきます。</p>
-      <div class="row"><button class="btn primary" data-act="word-copy" ${wordsIn(wordLang().code).length ? '' : 'disabled'}>プロンプトをコピー</button></div>
-    </section>
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">③ AIの返答（JSON）を貼り付け</div>
+      <div class="panel-title" style="font-size:15px">${step('AIの返答（JSON）を貼り付け')}</div>
       <p class="mute small" style="margin:4px 0 0">AIが出したJSONを、そのまま貼り付けます。読み取って、次の画面で確認してから追加します。</p>
-      <textarea id="word-input" style="margin-top:8px;min-height:140px" placeholder='{"cards":[{"q":"単語","a":"意味"}]}'>${esc(u.text)}</textarea>
+      <textarea id="word-input" style="margin-top:8px;min-height:140px" placeholder='{"cards":[{"q":"問い","a":"答え"}]}'>${esc(u.text)}</textarea>
       <div class="row" style="margin-top:8px"><button class="btn" data-act="word-parse">読み取る</button></div>
-      <p class="mute small" style="margin:8px 0 0">AIの意味は間違うことがあります。追加する前に確認してください。</p>
+      <p class="mute small" style="margin:8px 0 0">AIの読み取りは間違うことがあります。追加する前に確認してください。</p>
     </section>
     ${preview}`;
-  render({ title: '単語ストック', back: '/mats', body });
+  render({ title: 'カードを追加', back: u.to ? `/m/${u.to}` : '/mats', body });
 }
 // 追加先にすでにある単語は、最初から「外す」にしておく
 function markWordDups() {
@@ -3001,7 +2972,17 @@ function route() {
   }
   if (!p.length) return home();
   if (p[0] === 'mats') return matsView();
-  if (p[0] === 'words') { if (LANGS.some((l) => l.code === p[1])) state.wordLang = p[1]; return wordsView(); } // 教材のページから開いたときは、その教材の言語で
+  if (p[0] === 'words') {
+    if (LANGS.some((l) => l.code === p[1])) state.wordLang = p[1]; // 教材のページから開いたときは、その教材の言語で
+    if (ui.wd.entry !== location.hash) { // 入り直したときだけ、モードと追加先を決め直す
+      ui.wd.entry = location.hash;
+      const dm = p[2] && find(p[2]);
+      ui.wd.to = dm && dm.deck ? dm.id : null;
+      ui.wd.mode = ui.wd.to ? undefined : 'words'; // 教材ページ（カードを追加）からは、ストックがあれば単語、なければスクショ。それ以外の入口は単語
+      ui.wd.rows = null; ui.wd.dest = '';
+    }
+    return wordsView();
+  }
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
   if (p[0] === 'deck' && p[1]) return deckView(p[1]);
@@ -3010,7 +2991,7 @@ function route() {
     const m = find(p[1]);
     if (!m) return go('/');
     if (p[2] === 'edit') return materialForm(m);
-    if (p[2] === 'cards') return m.deck ? deckAddView(m) : go(`/m/${m.id}`);
+    if (p[2] === 'cards') return m.deck ? go(`/words/${langOf(m).code}/${m.id}`) : go(`/m/${m.id}`);
     // 参考書(問題数0)は範囲マップから開く
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count || m.deck ? 'q' : 'map'));
   }
@@ -3141,21 +3122,6 @@ const acts = {
     state.materials.push(book, listen, speak); save(); route();
     sampleFiles(listen);
   },
-  async 'card-copy'() {
-    try { await navigator.clipboard.writeText(CARD_PROMPT); toast('プロンプトをコピーしました'); }
-    catch (e) {
-      const d = document.querySelector('#card-prompt')?.closest('details'); if (d) d.open = true;
-      const t = document.getElementById('card-prompt'); if (t) { t.focus(); t.select(); }
-      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
-    }
-  },
-  'card-parse'() {
-    const c = ui.cards; if (!c) return;
-    c.text = document.getElementById('card-input').value;
-    c.rows = parseWordReply(c.text); // JSON（{"cards":[...]}）も「問い｜答え」の行も読める
-    route();
-    if (c.rows.length) setTimeout(() => document.querySelector('form[data-form=cards-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
-  },
   'speak'(el) {
     const m = find((dk && dk.mid) || (session && session.queue[session.i].mid) || ''); if (!m) return;
     speakText(m, dkCard(m, +el.dataset.n)[el.dataset.side]);
@@ -3172,8 +3138,14 @@ const acts = {
     }
   },
   async 'word-copy'() {
-    try { await navigator.clipboard.writeText(wordPromptFull()); toast('プロンプトをコピーしました（単語入り）'); }
+    const shot = wdMode() === 'shot';
+    try { await navigator.clipboard.writeText(shot ? CARD_PROMPT : wordPromptFull()); toast(shot ? 'プロンプトをコピーしました' : 'プロンプトをコピーしました（単語入り）'); }
     catch (e) { toast('自動でコピーできませんでした'); }
+  },
+  'wd-mode'(el) {
+    const t = document.getElementById('word-input'); if (t) ui.wd.text = t.value;
+    ui.wd.mode = el.dataset.v; ui.wd.rows = null; ui.wd.dest = '';
+    route();
   },
   'word-del'(el) {
     state.words = words().filter((x) => x.id !== el.dataset.id); save();
@@ -3718,32 +3690,21 @@ document.addEventListener('submit', async (e) => {
       const q = clip(d[`cq_${i}`], 300);
       if (q) rows.push({ q, a: clip(d[`ca_${i}`], 300) });
     });
-    if (!rows.length) return toast('追加する単語がありません');
+    if (!rows.length) return toast('追加するカードがありません');
+    const isWords = wdMode() === 'words';
     let m = d.dest ? find(d.dest) : null;
     if (m && !m.deck) return;
     if (m && m.cards.length + rows.length > 3000) return toast('1つの教材に入れられるのは3000枚までです');
-    if (!m) { m = createDeck(clip(d.newname, 80) || `${wordLang().name}の単語`); m.tts = 'q'; m.ttsRate = '1'; m.lang = true; m.langCode = wordLang().code; state.materials.push(m); } // 新しい単語帳は、英語を読み上げる設定で作る
+    if (!m) {
+      m = createDeck(clip(d.newname, 80) || (isWords ? `${wordLang().name}の単語` : '一問一答'));
+      if (isWords) { m.tts = 'q'; m.ttsRate = '1'; m.lang = true; m.langCode = wordLang().code; } // 単語から作った教材は、語学モードで、問いを読み上げる設定にする
+      state.materials.push(m);
+    }
     addCards(m, rows);
     const done = new Set(rows.map((r) => normName(r.q)));
-    state.words = words().filter((x) => (x.lang || 'en-US') !== wordLang().code || !done.has(normName(x.w))); save(); // 追加できた単語は、ストックから外す
+    if (isWords) { state.words = words().filter((x) => (x.lang || 'en-US') !== wordLang().code || !done.has(normName(x.w))); save(); } // 追加できた単語は、ストックから外す
     ui.wd = { text: '', rows: null };
     toast(`${rows.length}枚を「${m.name}」に追加しました`);
-    return go(`/m/${m.id}`);
-  }
-  if (kind === 'cards-create') {
-    const rows = [];
-    ((ui.cards && ui.cards.rows) || []).forEach((_, i) => {
-      if (d[`cx_${i}`]) return;
-      const q = clip(d[`cq_${i}`], 300);
-      if (q) rows.push({ q, a: clip(d[`ca_${i}`], 300) });
-    });
-    if (!rows.length) return toast('追加するカードがありません');
-    const m = find(f.dataset.m);
-    if (!m || !m.deck) return;
-    if (m.cards.length + rows.length > 3000) return toast('1つの教材に入れられるのは3000枚までです');
-    addCards(m, rows);
-    ui.cards = null;
-    toast(`${rows.length}枚を追加しました`);
     return go(`/m/${m.id}`);
   }
   if (kind === 'material') {
