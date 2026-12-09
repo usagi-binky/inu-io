@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-69';
+const APP_VERSION = '2026.12.09-70';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1111,7 +1111,7 @@ function detail(m, tab) {
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
-    ${matLang(m) ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック（${langOf(m).name}）${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
+    ${matLang(m) ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
   render({
@@ -2078,7 +2078,7 @@ function wordListHtml() {
     : '<span class="mute small">まだ入っていません</span>';
 }
 // 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
-const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック（${langOf(m).name}） <span class="wq-n" data-code="${langOf(m).code}">${wordCount(m) ? `${wordCount(m)}語 ・ ` : ''}</span><a href="#/words/${langOf(m).code}">開く</a></div>
+const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n" data-code="${langOf(m).code}">${wordCount(m) ? `${wordCount(m)}語 ・ ` : ''}</span><a href="#/words/${langOf(m).code}">開く</a></div>
   <form data-form="word-add" data-code="${langOf(m).code}" class="row" style="flex-wrap:nowrap;margin-top:6px">
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
     <button class="btn sm primary" type="submit">追加</button></form></section>`;
