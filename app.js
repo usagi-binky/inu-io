@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-61';
+const APP_VERSION = '2026.12.09-62';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2108,7 +2108,8 @@ function wordsView() {
     <section class="card">
       <div class="panel-title" style="font-size:15px">② プロンプトをコピーしてAIに送る</div>
       <p class="mute small" style="margin:4px 0 10px">入れた単語がプロンプトの中に入ります。ChatGPT・Claude・Geminiなどに貼り付けて送ってください。</p>
-      <div class="row"><button class="btn primary" id="word-copy-btn" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button></div>
+      <div class="row"><button class="btn primary" id="word-copy-btn" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button>
+        <button class="btn" id="word-plain-btn" data-act="word-copy-plain" ${words().length ? '' : 'disabled'}>単語だけコピー</button></div>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
@@ -3234,7 +3235,7 @@ const acts = {
     state.words = words().filter((x) => x.id !== el.dataset.id); save();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    const b = document.getElementById('word-copy-btn'); if (b) b.disabled = !words().length;
+    for (const id of ['word-copy-btn', 'word-plain-btn']) { const b = document.getElementById(id); if (b) b.disabled = !words().length; }
     refreshWq();
   },
   'word-parse'() {
@@ -3764,7 +3765,7 @@ document.addEventListener('submit', async (e) => {
     inp.value = ''; inp.focus();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    const b = document.getElementById('word-copy-btn'); if (b) b.disabled = !words().length;
+    for (const id of ['word-copy-btn', 'word-plain-btn']) { const b = document.getElementById(id); if (b) b.disabled = !words().length; }
     return;
   }
   if (kind === 'words-create') {
