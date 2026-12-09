@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-36';
+const APP_VERSION = '2026.12.09-37';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1057,7 +1057,8 @@ function matsView() {
   const body = `${dashStats()}
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
-    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>`;
+    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>
+    <a class="btn block" href="#/cards" style="margin-top:8px">＋ 一問一答を作る</a>`;
   render({ title: '教材', tab: 'mats', body });
 }
 
@@ -1074,7 +1075,7 @@ function materialCard(m) {
   const c = counts(m, allNums(m));
   const dueN = dueList([m.id]).length;
   const ms = mapSummary(m);
-  const sub = m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${ms.total}項目`;
+  const sub = m.deck ? `一問一答 ・ ${m.count}枚` : m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${ms.total}項目`;
   const stat = m.count
     ? `${bar(c, m.count)}${legend(c)}`
     : `<div class="mute small">問題が紐づいた項目 ${ms.linked} ・ まだ ${ms.total - ms.linked}</div>`;
@@ -1095,13 +1096,17 @@ function detail(m, tab) {
   const body = `
     ${m.count ? `<section class="card">${bar(c, m.count)}${legend(c)}</section>` : ''}
     <nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>
-    ${m.count ? `<div class="row grow">
+    ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
+      <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
+      <a class="btn block" href="#/m/${m.id}/cards">カードを追加（貼り付け）</a>`
+    : m.count ? `<div class="row grow">
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
-    ${tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}`;
+    ${tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
+    ${m.deck && tab === 'q' ? deckEditor(m) : ''}`;
   render({
     title: m.name, back: '/mats', body,
     actions: `<a class="icon-btn" href="#/m/${m.id}/edit" aria-label="教材の設定">⚙</a>`,
@@ -1144,6 +1149,8 @@ function questionPanel(m, n) {
   return `<section class="card" data-qpanel>
     <div class="mute small">選択中</div>
     <div class="panel-title">問${n} ${q.title ? esc(q.title) : ''}</div>
+    ${m.deck ? `<div class="small" style="margin-bottom:6px">答え: <b>${esc(dkCard(m, n).a) || '—'}</b></div>
+      ${q.c1 ? `<div class="mute small" style="margin-bottom:6px">前回のテスト: 答える前 ${DK[q.c1].name} → 答えを見て ${DK[q.c2].name}${q.over ? ` ・ 過信 ${q.over}回` : ''}</div>` : ''}` : ''}
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
     ${timerOn(m) ? timeInfo(q, m, n) : ''}
     ${relatedChips(m.id, n)}
@@ -1383,8 +1390,8 @@ function materialForm(m) {
     <label>教材名</label><input class="inp" name="name" value="${esc(m?.name || '')}" placeholder="例: 宅建 過去問2023" required>
     <div class="field-row"><div><label>種類</label>
       <select name="kind">${KINDS.map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-      <div><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" required></div></div>
-    <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
+      <div><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
+    <p class="mute small">${m?.deck ? '一問一答は、カードの数が問題数になります（「カードを追加」で増やせます）。' : '参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。'}</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
@@ -1457,7 +1464,7 @@ async function wipe(m, keys) {
 /* ---------- 教材の整理（表示・非表示） ---------- */
 function manageView() {
   const rows = state.materials.map((m) => {
-    const sub = m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${itemsOf(m).length}項目`;
+    const sub = m.deck ? `一問一答 ・ ${m.count}枚` : m.count ? `${esc(m.kind)} ・ ${m.count}問` : `${esc(m.kind)} ・ ${itemsOf(m).length}項目`;
     return `<div class="mg-row ${m.hidden ? 'off' : ''}">
       <div class="mg-main"><div class="mat-name">${esc(m.name)}</div><div class="mute small">${sub}</div></div>
       <button class="switch ${m.hidden ? '' : 'on'}" role="switch" aria-checked="${!m.hidden}" aria-label="${esc(m.name)}をホームに表示" data-act="toggle-hidden" data-m="${m.id}"><i></i></button>
@@ -1670,6 +1677,232 @@ function aiView() {
   render({ title: 'AIでまとめて作る', back: '/new', body });
 }
 
+/* ---------- 一問一答 ----------
+   カードは教材（m.deck = true）の m.cards = [{ q, a }] に入れる。カードi番目 = 問(i+1)で、
+   判定・復習間隔・つまずきノート・今日の復習は、ふつうの問題と同じ仕組みをそのまま使う。
+   テストは「1画面にまとめて並べ、答える前に色を付ける → 答えを見て色を付け直す」の2段階。
+   最初の色（答える前の自信）と、答えを見たあとの色（合っていたか）の両方を問題ごとに残す。 */
+const DK = {
+  g: { name: '緑', ask: '答える前に、自分で言い切れた', ans: '答えと合っていた' },
+  y: { name: '黄', ask: '出かかったが、言い切れなかった', ans: '合っていたが迷った／一部だけ合っていた' },
+  r: { name: '赤', ask: '思い出せなかった', ans: '間違っていた／出てこなかった' },
+};
+const DK_CYCLE = ['', 'g', 'y', 'r'];
+const DK_SIZES = [10, 15, 20];
+const dkCard = (m, n) => (m.cards || [])[n - 1] || { q: '', a: '' };
+let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order, c1, c2, res, judged, rounds }
+ui.dk = { scope: 'all', size: 15 };
+
+const CARD_PROMPT = `あなたは学習アプリ「Orbit」の一問一答カード作成を手伝います。
+添付した画像（単語帳・用語集・問題集・ノートのスクショなど）を読み取り、1行に1問ずつ、次の形式だけで出力してください。
+
+問い｜答え
+
+## 守ること
+- 画面に書かれているものだけを写す。答えが載っていない問題は、推測で埋めずに「問い｜」のまま答えを空にする。
+- 1行に1問。説明文・見出し・番号・箇条書きの記号・コードブロックは付けない。
+- 「｜」（全角の縦棒）は、問いと答えの区切りにだけ使う。問いや答えの中には使わない。
+- 読み取れない文字は、勝手に直さず「？」にする。
+- 答えが複数あるときは、1つの答えの中に「、」で並べる。
+- 日本語の文章は、意味を変えずにそのまま写す。短くまとめたり言い換えたりしない。
+
+## 出力例
+photosynthesis｜光合成
+抵当権の順位は何で決まるか｜登記の前後
+鎌倉幕府を開いた人物｜`;
+
+function parseCards(text) {
+  const rows = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    let line = raw.replace(/^[\s　]*(?:[-*・●○]|\d+[.)．）])[\s　]*/, '').trim();
+    if (!line) continue;
+    if (/^```/.test(line)) continue;
+    const mm = line.match(/^(.*?)[｜|\t]\s*(.*)$/);
+    rows.push({ q: clip(mm ? mm[1] : line, 300), a: clip(mm ? mm[2] : '', 300), noSep: !mm });
+  }
+  return rows.filter((r) => r.q);
+}
+
+function deckAddView(m) {
+  const c = ui.cards || (ui.cards = { text: '', rows: null, name: '' });
+  const rows = c.rows;
+  const preview = rows ? (rows.length ? `<section class="card"><form data-form="cards-create" ${m ? `data-m="${m.id}"` : ''}>
+      <div class="panel-title" style="font-size:15px">④ この内容で追加</div>
+      <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。答えが空のカードは、追加後に「カードを編集」で入れられます。</p>
+      ${rows.some((r) => r.noSep) ? '<div class="warn">「｜」がない行があります。問いだけが入り、答えは空になります。</div>' : ''}
+      <div class="dk-prev">${rows.map((r, i) => `<div class="dk-prow">
+        <input class="inp" name="cq_${i}" value="${esc(r.q)}" aria-label="問い ${i + 1}">
+        <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="答え（空でも追加できます）" aria-label="答え ${i + 1}">
+        <label class="check dk-skip"><input type="checkbox" name="cx_${i}" value="1"> 外す</label></div>`).join('')}</div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${m ? `「${esc(m.name)}」に追加` : '新しい一問一答を作る'}</button></div>
+    </form></section>` : '<div class="warn">カードを読み取れませんでした。「問い｜答え」を1行に1問ずつ貼り付けてください。</div>') : '';
+  const body = `
+    ${m ? '' : `<section class="card"><label style="margin-top:0">一問一答の名前</label>
+      <input class="inp" id="dk-name" value="${esc(c.name)}" placeholder="例: 英単語 Part1" maxlength="80"></section>`}
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
+      <p class="mute small" style="margin:4px 0 10px">ChatGPT・Claude・GeminiなどのAIアプリで使います。教材そのものを作る「AIでまとめて作る」とは別のプロンプトです。</p>
+      <div class="row"><button class="btn primary" data-act="card-copy">プロンプトをコピー</button></div>
+      <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
+        <textarea id="card-prompt" class="ai-prompt" readonly>${esc(CARD_PROMPT)}</textarea></details>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">② AIに送る</div>
+      <p class="mute small" style="margin:4px 0 0">単語帳や問題集のスクショ（文字を選べるPDFなら、文字そのまま）と一緒に、コピーしたプロンプトを送ります。1回に20〜40問くらいが読み取りやすいです。自分で「問い｜答え」を書いて貼り付けてもかまいません。</p>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
+      <textarea id="card-input" style="margin-top:8px;min-height:160px" placeholder="問い｜答え&#10;問い｜答え">${esc(c.text)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="card-parse">読み取る</button></div>
+      <p class="mute small" style="margin:8px 0 0">AIの読み取りは間違うことがあります。追加する前に確認してください。</p>
+    </section>
+    ${preview}`;
+  render({ title: m ? 'カードを追加' : '一問一答を作る', back: m ? `/m/${m.id}` : '/mats', body });
+}
+
+function createDeck(name) {
+  return { id: uid(), name, kind: '問題集', count: 0, timer: false, rec: false, questions: {}, chapters: [], deck: true, cards: [] };
+}
+function addCards(m, rows) {
+  for (const r of rows) {
+    m.cards.push({ q: r.q, a: r.a });
+    const n = m.cards.length;
+    m.questions[n] = { ...getQ(m, n), title: clip(r.q, 120) };
+  }
+  m.count = m.cards.length;
+  save();
+}
+
+/* ---- カードの編集（教材のページの折りたたみ） ---- */
+function deckEditor(m) {
+  if (!m.cards.length) return '';
+  return `<details class="card fold" data-fold="cards-edit"><summary>カードを編集（${m.cards.length}枚）</summary>
+    <p class="mute small" style="margin:0 0 8px">直すとその場で保存されます。判定の記録が番号でひもづいているため、カードは削除せず、問いと答えの書き換えだけできます。</p>
+    <div class="dk-prev">${m.cards.map((c, i) => `<div class="dk-prow"><span class="mute small">問${i + 1}</span>
+      <input class="inp" data-ck="q" data-ci="${i}" data-m="${m.id}" value="${esc(c.q)}" aria-label="問${i + 1}の問い">
+      <input class="inp" data-ck="a" data-ci="${i}" data-m="${m.id}" value="${esc(c.a)}" placeholder="答え" aria-label="問${i + 1}の答え"></div>`).join('')}</div></details>`;
+}
+
+/* ---- テストの準備 ---- */
+function deckScope(m, scope) {
+  const all = allNums(m);
+  if (scope === 'due') return dueList([m.id]).map((x) => x.n);
+  if (scope === 'new') return all.filter((n) => getQ(m, n).status === 'new');
+  if (scope === 'weak') return all.filter((n) => getQ(m, n).status === 'weak');
+  return all;
+}
+const shuffle = (a) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
+
+function dkStart(m, ids, size) {
+  dk = { mid: m.id, phase: 'ask', ids: shuffle(ids), size, bi: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set() };
+  dkBatch();
+}
+function dkBatch() {
+  dk.order = shuffle(dk.ids.slice(dk.bi * dk.size, (dk.bi + 1) * dk.size));
+  dk.c1 = {}; dk.c2 = {}; dk.phase = 'ask';
+}
+
+function deckSetup(m) {
+  const u = ui.dk;
+  const opts = [['all', '全部'], ['due', '今日の復習'], ['new', '未着手'], ['weak', '未理解']];
+  const chip = ([k, label]) => `<button class="chip ${u.scope === k ? 'on' : ''}" data-act="dk-scope" data-v="${k}">${label} ${deckScope(m, k).length}</button>`;
+  const n = deckScope(m, u.scope).length;
+  const c = counts(m, allNums(m));
+  const body = `
+    ${m.count ? `<section class="card">${bar(c, m.count)}${legend(c)}</section>` : ''}
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">範囲</div>
+      <div class="chips" style="margin-top:8px">${opts.map(chip).join('')}</div>
+      <div class="panel-title" style="font-size:15px;margin-top:14px">1画面の数</div>
+      <div class="chips" style="margin-top:8px">${DK_SIZES.map((s) => `<button class="chip ${u.size === s ? 'on' : ''}" data-act="dk-size" data-v="${s}">${s}問</button>`).join('')}</div>
+      <p class="mute small" style="margin:10px 0 0">長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : '対象のカードがありません'}</button></div>
+    </section>
+    <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
+      <ol class="small mute" style="margin:6px 0 0;padding-left:18px">
+        <li>問いだけが並ぶ。答えを頭の中で言ってから、右のボタンで色を付ける（押すたびに 緑 → 黄 → 赤 → 未）</li>
+        <li>全部付けたら「答えを見る」。答えが出るので、合っていたかで色を付け直す</li>
+        <li>最後に色ごとに振り返る。最初に緑にしたのに外れたものは「過信」として別に出る</li>
+      </ol></section>`;
+  render({ title: m.name, back: `/m/${m.id}`, body });
+}
+
+/* ---- テスト画面（答える前 / 答えを見たあと） ---- */
+const dkBtn = (n, c) => `<button class="dk-c ${c ? 'c-' + c : ''}" data-act="dk-cycle" data-n="${n}" aria-label="${c ? DK[c].name : '未'}">${c ? DK[c].name : '未'}</button>`;
+function dkLegend(phase) {
+  const key = phase === 'ask' ? 'ask' : 'ans';
+  return `<div class="dk-legend small">${['g', 'y', 'r'].map((c) => `<span><i class="dk-dot c-${c}"></i>${DK[c].name}: ${DK[c][key]}</span>`).join('')}</div>`;
+}
+function deckRun(m) {
+  const asking = dk.phase === 'ask';
+  const cs = asking ? dk.c1 : dk.c2;
+  const left = dk.order.filter((n) => !cs[n]).length;
+  const total = Math.ceil(dk.ids.length / dk.size);
+  const rows = dk.order.map((n) => {
+    const c = dkCard(m, n);
+    return asking
+      ? `<div class="dk-row"><div class="dk-q">${esc(c.q)}</div>${dkBtn(n, cs[n])}</div>`
+      : `<div class="dk-row"><i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
+          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(n, cs[n])}</div>`;
+  }).join('');
+  const last = dk.bi + 1 >= total;
+  const next = asking ? '答えを見る' : (last ? '結果を見る' : `次の${Math.min(dk.size, dk.ids.length - (dk.bi + 1) * dk.size)}問へ`);
+  const body = `
+    <div class="progress"><i style="width:${(dk.bi / total) * 100}%"></i></div>
+    <div class="mute small" style="text-align:center">${asking ? '答える前に、自信で色を付ける' : '答えを見て、合っていたかで色を付け直す'}（${dk.bi + 1}/${total}）</div>
+    ${dkLegend(dk.phase)}
+    <section class="card dk-list">${rows}</section>
+    <button class="btn primary block" data-act="dk-next" ${left ? 'disabled' : ''}>${left ? `あと${left}問に色を付ける` : next}</button>`;
+  render({ title: asking ? '答える前に' : '答え合わせ', body, actions: '<button class="icon-btn" data-act="dk-exit" aria-label="終了">×</button>' });
+}
+
+// 1画面ぶんの判定を、ふつうの判定（未理解／理解）として記録する
+function dkCommit(m) {
+  for (const n of dk.order) {
+    const c1 = dk.c1[n], c2 = dk.c2[n];
+    const pass = c2 === 'g';
+    if (!dk.judged.has(n)) { judge(m, n, pass ? 'ok' : 'weak'); dk.judged.add(n); }
+    else if (!pass) judge(m, n, 'weak'); // 同じテストの中の再テストでは、できても連続回数は進めない。できなければ落とす
+    const q = getQ(m, n);
+    setQ(m, n, { c1, c2, over: (q.over || 0) + (c1 === 'g' && !pass ? 1 : 0) });
+    dk.res[n] = { c1, c2 };
+  }
+}
+
+/* ---- 結果（色ごと） ---- */
+function dkSum(m) {
+  const ns = dk.ids;
+  const by = (c) => ns.filter((n) => dk.res[n] && dk.res[n].c2 === c);
+  const over = ns.filter((n) => dk.res[n] && dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g');
+  const row = (n, tag) => { const c = dkCard(m, n); return `<div class="dk-srow" data-act="dk-peek">
+      <div class="dk-q">${esc(c.q)}</div><div class="dk-a dk-hide">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div>${tag || ''}</div>`; };
+  const sec = (c) => { const l = by(c); return l.length ? `<section class="card"><div class="dk-sh"><span><i class="dk-dot c-${c}"></i><b>${DK[c].name}</b> ${l.length}問</span>
+      ${c === 'g' ? '' : `<button class="btn sm" data-act="dk-retest" data-c="${c}">この色だけテスト</button>`}</div>${l.map((n) => row(n)).join('')}</section>` : ''; };
+  const hide = ui.dk.hide !== false;
+  const body = `
+    <section class="card empty" style="padding-bottom:14px"><h2>${ns.length}問おつかれさま</h2>
+      <div class="chips" style="justify-content:center">${['g', 'y', 'r'].map((c) => `<span class="chip"><i class="dk-dot c-${c}"></i>${DK[c].name} ${by(c).length}</span>`).join('')}</div>
+      <p class="mute small" style="margin:10px 0 0">緑は理解、黄と赤は未理解として記録しました。</p></section>
+    ${over.length ? `<section class="card dk-over"><div class="dk-sh"><span><b>過信</b> ${over.length}問</span>
+      <button class="btn sm" data-act="dk-retest" data-c="over">過信だけテスト</button></div>
+      <p class="mute small" style="margin:0 0 6px">答える前は緑にしたのに、答えを見たら合っていなかった問題。「分かる気がする」が一番あてにならないところです。</p>
+      ${over.map((n) => row(n, `<span class="mute small">${DK[dk.res[n].c2].name}に</span>`)).join('')}</section>` : ''}
+    <div class="row"><button class="chip ${hide ? 'on' : ''}" data-act="dk-hide">答えを隠して見る</button>
+      <span class="mute small">${hide ? '行をタップすると答えが出ます' : '答えを全部出しています'}</span></div>
+    <div class="dk-sum ${hide ? 'hide-a' : ''}">${sec('r')}${sec('y')}${sec('g')}</div>
+    <div class="row grow"><button class="btn" data-act="dk-again">全部もう一度</button><a class="btn primary" href="#/m/${m.id}" data-act="dk-exit">おわる</a></div>`;
+  render({ title: 'テストの結果', body, actions: '<button class="icon-btn" data-act="dk-exit" aria-label="終了">×</button>' });
+}
+
+function deckView(mid) {
+  const m = find(mid);
+  if (!m || !m.deck) return go('/');
+  if (!dk || dk.mid !== mid) dk = null;
+  if (!dk) return deckSetup(m);
+  if (dk.phase === 'sum') return dkSum(m);
+  deckRun(m);
+}
+
 /* ---------- 過去問の本番モード ----------
    試験全体の制限時間でカウントダウンし、途中で止めない。
    問題（＝ページ）を開いている間の時間をその問題に足していく（戻って見直した分も足す）。
@@ -1828,9 +2061,11 @@ function practice() {
     : `<section class="card q-card">
         <div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
         <div class="q-num">問${n}</div>
-        <div>${q.title ? esc(q.title) : '&nbsp;'}</div>
+        <div>${m.deck ? esc(dkCard(m, n).q) : q.title ? esc(q.title) : '&nbsp;'}</div>
         <div class="row center" style="margin-top:8px">${prev}</div></section>
-      <div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>`;
+      ${m.deck ? `<button class="btn block" data-act="deck-reveal">答えを見る</button>
+        <section class="card q-card" id="deck-ans" hidden><div class="dk-a">${esc(dkCard(m, n).a) || '<span class="mute">（答えが空です）</span>'}</div></section>`
+      : '<div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>'}`;
   const body = `
     <div class="progress"><i style="width:${pct}%"></i></div>
     ${timerHtml(m, q)}
@@ -2515,6 +2750,7 @@ function keepTaskAiEdits() {
 function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
+  if (p[0] !== 'deck') dk = null; // 一問一答のテストは、画面を離れたら終わり（判定は1画面ごとに記録済み）
   // 参考書を見ているあいだ止めていた演習のタイマーを、参考書から離れたら再開する
   if (p[0] !== 'look' && ui.look && ui.look.paused) {
     const t = session && session.timer;
@@ -2525,11 +2761,14 @@ function route() {
   if (p[0] === 'mats') return matsView();
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
+  if (p[0] === 'cards') return deckAddView(null);
+  if (p[0] === 'deck' && p[1]) return deckView(p[1]);
   if (p[0] === 'manage') return manageView();
   if (p[0] === 'm' && p[1]) {
     const m = find(p[1]);
     if (!m) return go('/');
     if (p[2] === 'edit') return materialForm(m);
+    if (p[2] === 'cards') return m.deck ? deckAddView(m) : go(`/m/${m.id}`);
     // 参考書(問題数0)は範囲マップから開く
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count ? 'q' : 'map'));
   }
@@ -2651,6 +2890,77 @@ const acts = {
     itemsOf(book).forEach((it, i) => { it.links = [{ mid: links[i][0].id, range: links[i][1] }]; if (notes[i]) it.note = notes[i]; });
     state.materials.push(book, listen, speak); save(); route();
     sampleFiles(listen);
+  },
+  async 'card-copy'() {
+    try { await navigator.clipboard.writeText(CARD_PROMPT); toast('プロンプトをコピーしました'); }
+    catch (e) {
+      const d = document.querySelector('#card-prompt')?.closest('details'); if (d) d.open = true;
+      const t = document.getElementById('card-prompt'); if (t) { t.focus(); t.select(); }
+      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
+    }
+  },
+  'card-parse'() {
+    const c = ui.cards || (ui.cards = { text: '', rows: null, name: '' });
+    c.text = document.getElementById('card-input').value;
+    const nm = document.getElementById('dk-name'); if (nm) c.name = nm.value;
+    c.rows = parseCards(c.text);
+    route();
+    if (c.rows.length) setTimeout(() => document.querySelector('form[data-form=cards-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  },
+  'deck-due'(el) {
+    const m = find(el.dataset.m); if (!m) return;
+    const ids = deckScope(m, 'due');
+    if (!ids.length) return toast('今日の復習はありません');
+    dkStart(m, ids, ui.dk.size); go(`/deck/${m.id}`);
+  },
+  'deck-reveal'(el) { const a = document.getElementById('deck-ans'); if (a) a.hidden = false; el.hidden = true; },
+  'dk-scope'(el) { ui.dk.scope = el.dataset.v; route(); },
+  'dk-size'(el) { ui.dk.size = +el.dataset.v; route(); },
+  'dk-go'() {
+    const m = find(location.hash.split('/')[2]); if (!m) return;
+    const ids = deckScope(m, ui.dk.scope);
+    if (!ids.length) return;
+    dkStart(m, ids, ui.dk.size); window.scrollTo(0, 0); route();
+  },
+  'dk-cycle'(el) {
+    const m = dk && find(dk.mid); if (!m) return;
+    const cs = dk.phase === 'ask' ? dk.c1 : dk.c2;
+    const n = +el.dataset.n;
+    const nx = DK_CYCLE[(DK_CYCLE.indexOf(cs[n] || '') + 1) % DK_CYCLE.length];
+    if (nx) cs[n] = nx; else delete cs[n];
+    const y = window.scrollY; deckRun(m); window.scrollTo(0, y);
+  },
+  'dk-next'() {
+    const m = dk && find(dk.mid); if (!m) return;
+    const cs = dk.phase === 'ask' ? dk.c1 : dk.c2;
+    if (dk.order.some((n) => !cs[n])) return;
+    if (dk.phase === 'ask') dk.phase = 'ans';
+    else {
+      dkCommit(m);
+      if ((dk.bi + 1) * dk.size >= dk.ids.length) dk.phase = 'sum';
+      else { dk.bi++; dkBatch(); }
+    }
+    window.scrollTo(0, 0); route();
+  },
+  'dk-exit'(el) {
+    const mid = dk && dk.mid;
+    if (el.tagName === 'A') { dk = null; return; }
+    dk = null; go(mid ? `/m/${mid}` : '/');
+  },
+  'dk-peek'(el) { el.classList.toggle('show'); },
+  'dk-hide'() { ui.dk.hide = !(ui.dk.hide !== false); route(); },
+  'dk-retest'(el) {
+    const m = dk && find(dk.mid); if (!m) return;
+    const c = el.dataset.c;
+    const ids = dk.ids.filter((n) => dk.res[n] && (c === 'over' ? dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g' : dk.res[n].c2 === c));
+    if (!ids.length) return;
+    const judged = dk.judged; dkStart(m, ids, ui.dk.size); dk.judged = judged;
+    window.scrollTo(0, 0); route();
+  },
+  'dk-again'() {
+    const m = dk && find(dk.mid); if (!m) return;
+    const judged = dk.judged; dkStart(m, [...dk.ids], ui.dk.size); dk.judged = judged;
+    window.scrollTo(0, 0); route();
   },
   'practice-due'() { startPractice(dueList().map(({ mid, n }) => ({ mid, n })), '/'); },
   'practice-mat-due'(el) { startPractice(dueList([el.dataset.m]).map(({ mid, n }) => ({ mid, n })), `/m/${el.dataset.m}`); },
@@ -3021,7 +3331,7 @@ document.addEventListener('input', (e) => {
     typingTimer = setTimeout(() => saveTaskField(el), 400);
     return;
   }
-  if (!el.dataset || !(el.dataset.q || el.dataset.i)) return;
+  if (!el.dataset || !(el.dataset.q || el.dataset.i || el.dataset.ck)) return;
   clearTimeout(typingTimer);
   typingTimer = setTimeout(() => saveField(el), 400);
 });
@@ -3031,6 +3341,10 @@ function saveField(el) {
     const key = el.dataset.q;
     const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : key === 'goal' ? parseDur(el.value) : el.value;
     setQ(m, +el.dataset.n, { [key]: val });
+  } else if (el.dataset.ck) {
+    const m = find(el.dataset.m); const c = m && (m.cards || [])[+el.dataset.ci]; if (!c) return;
+    c[el.dataset.ck] = clip(el.value, 300);
+    if (el.dataset.ck === 'q') setQ(m, +el.dataset.ci + 1, { title: clip(c.q, 120) }); else save();
   } else if (el.dataset.i) {
     const m = find(el.dataset.m); if (!m) return;
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
@@ -3047,7 +3361,7 @@ document.addEventListener('change', (e) => {
     return;
   }
   // 入力欄は変更時に静かに保存（再描画しない）
-  if (el.dataset.q || el.dataset.i) { clearTimeout(typingTimer); saveField(el); }
+  if (el.dataset.q || el.dataset.i || el.dataset.ck) { clearTimeout(typingTimer); saveField(el); }
 });
 document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-form]');
@@ -3074,13 +3388,34 @@ document.addEventListener('submit', async (e) => {
     toast(`${rows.length}件の課題を追加しました`);
     return go('/tasks');
   }
+  if (kind === 'cards-create') {
+    const rows = [];
+    ((ui.cards && ui.cards.rows) || []).forEach((_, i) => {
+      if (d[`cx_${i}`]) return;
+      const q = clip(d[`cq_${i}`], 300);
+      if (q) rows.push({ q, a: clip(d[`ca_${i}`], 300) });
+    });
+    if (!rows.length) return toast('追加するカードがありません');
+    let m = f.dataset.m ? find(f.dataset.m) : null;
+    if (!m) {
+      const name = ((document.getElementById('dk-name') || {}).value || ui.cards.name || '').trim();
+      if (!name) return toast('一問一答の名前を入れてください');
+      m = createDeck(name);
+      state.materials.push(m);
+    }
+    if (m.cards.length + rows.length > 3000) return toast('1つの教材に入れられるのは3000枚までです');
+    addCards(m, rows);
+    ui.cards = null;
+    toast(`${rows.length}枚を追加しました`);
+    return go(`/m/${m.id}`);
+  }
   if (kind === 'material') {
     const parsed = parseInt(d.count, 10);
     const count = Math.max(0, Math.min(3000, Number.isNaN(parsed) ? 0 : parsed));
     let m = f.dataset.m ? find(f.dataset.m) : null;
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { name: d.name.trim(), kind: d.kind, count, timer, rec: recOn });
+    if (m) Object.assign(m, { name: d.name.trim(), kind: d.kind, count: m.deck ? m.cards.length : count, timer, rec: recOn });
     else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');

@@ -556,3 +556,36 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 /* 手で追加するリンク（AIを使う入口を目立たせるため、控えめにする） */
 .text-link { color: var(--mute); text-decoration: underline; text-underline-offset: 3px; }
 .start-opt .text-link { align-self: center; padding: 6px 0 2px; }
+
+/* 一問一答 */
+:root { --dk-g: #3bb273; --dk-y: #f2b84b; --dk-r: #e5565b; }
+.dk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--mute); }
+.dk-dot.c-g, .dk-c.c-g { background: var(--dk-g); }
+.dk-dot.c-y, .dk-c.c-y { background: var(--dk-y); }
+.dk-dot.c-r, .dk-c.c-r { background: var(--dk-r); }
+.dk-legend { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; color: var(--mute); }
+.dk-legend span { display: flex; align-items: center; gap: 6px; }
+.dk-list { padding: 4px 12px; }
+.dk-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.dk-row:first-child { border-top: none; }
+.dk-q { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dk-a { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.dk-sub { font-size: 11.5px; color: var(--mute); margin-top: 2px; }
+.dk-c {
+  flex: none; width: 60px; height: 42px; border-radius: 12px; border: 1.5px dashed var(--line); background: transparent;
+  color: var(--mute); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 0;
+}
+.dk-c.c-g, .dk-c.c-r { border: none; color: #fff; }
+.dk-c.c-y { border: none; color: #5a3b00; }
+.dk-sh { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dk-sh .dk-dot { margin-right: 6px; }
+.dk-srow { padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.dk-sh + .dk-srow { border-top: none; }
+.dk-srow .dk-a { font-size: 15px; margin-top: 2px; }
+.hide-a .dk-srow:not(.show) .dk-hide { filter: blur(7px); user-select: none; }
+.dk-sum { display: flex; flex-direction: column; gap: 12px; }
+.dk-over { border-left: 4px solid var(--dk-r); }
+.dk-prev { display: flex; flex-direction: column; }
+.dk-prow { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.dk-prow:first-child { border-top: none; }
+.dk-skip { margin: 0; font-size: 13px; }
