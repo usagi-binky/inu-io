@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-9';
+const APP_VERSION = '2026.12.09-10';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -902,7 +902,7 @@ function render({ title, back, tab, body, actions = '' }) {
   mountRecs($app);
 }
 function tabbar(cur) {
-  const t = [['home', '/', 'ホーム'], ['tasks', '/tasks', '課題'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ['tasks', '/tasks', '課題'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
   return `<nav class="tabbar">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
@@ -935,8 +935,8 @@ function totals() {
   for (const m of shown()) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
   return t;
 }
-function dashboard(due) {
-  const t = totals(), wk = weekBars(), max = Math.max(1, ...wk.map((x) => x.n)), week = wk.reduce((s, x) => s + x.n, 0);
+// ホーム: 今日の復習（メーター）と今日のキュー
+function dashToday(due) {
   const topDue = due.slice(0, 4).map((x) => {
     const m = find(x.mid), q = getQ(m, x.n);
     return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-queue" data-m="${m.id}" data-n="${x.n}">
@@ -951,16 +951,21 @@ function dashboard(due) {
         <div class="dash-msg">${due.length ? `${due.length}問が待っています` : '今日の復習は完了です'}</div>
         <button class="btn primary" data-act="practice-due" ${due.length ? '' : 'disabled'}>はじめる</button></div>
     </section>
+    ${due.length ? `<section class="card dash-queue"><div class="dash-h"><b>今日のキュー</b><span class="mute small">上位${Math.min(4, due.length)}件</span></div>${topDue}</section>` : ''}
+  </div>`;
+}
+// 教材タブ: 判定ごとの数・連続日数・直近7日の演習
+function dashStats() {
+  const t = totals(), wk = weekBars(), max = Math.max(1, ...wk.map((x) => x.n)), week = wk.reduce((s, x) => s + x.n, 0);
+  return `<div class="dash">
     <section class="kpis">
       <div class="kpi"><span class="mute small">連続日数</span><b>${streakDays()}<small>日</small></b></div>
       <div class="kpi"><span class="mute small">自動化</span><b>${t.auto}</b></div>
       <div class="kpi"><span class="mute small">理解</span><b>${t.ok}</b></div>
       <div class="kpi"><span class="mute small">未理解</span><b>${t.weak}</b></div>
     </section>
-    <section class="card dash-week"><div class="dash-h"><b>直近7日の演習</b><span class="mute small">${week}問</span></div>
+    <section class="card dash-week dash-cal"><div class="dash-h"><b>直近7日の演習</b><span class="mute small">${week}問</span></div>
       <div class="tubes">${wk.map((x) => `<div><u><i style="height:${x.n ? Math.max(8, Math.round(x.n / max * 100)) : 0}%"></i></u><span>${x.label}</span></div>`).join('')}</div></section>
-    <section class="card dash-queue"><div class="dash-h"><b>今日のキュー</b><span class="mute small">${due.length ? `上位${Math.min(4, due.length)}件` : ''}</span></div>
-      ${topDue || '<div class="mute small" style="padding:6px 2px">復習する問題はありません</div>'}</section>
   </div>`;
 }
 
@@ -1050,30 +1055,33 @@ function guideCard() {
 }
 
 /* ---------- screens ---------- */
-function home() {
-  const due = dueList();
-  let body;
-  if (!state.materials.length) {
-    body = `<section class="card empty">
+const welcomeCard = () => `<section class="card empty">
       <h2>まず教材を登録しましょう</h2>
       <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
       <div class="row center"><a class="btn primary" href="#/new">教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
-    </section>
-    ${taskHomeCard() || `<a class="card ai-entry" href="#/tasks"><div><div class="mat-name">課題モード</div>
-      <div class="mute small">レポート・発表・プリントなどの課題を、締切から逆算して進める</div></div><span class="ai-arrow">›</span></a>`}`;
-  } else {
-    const bk = needBackup();
-    const hiddenN = state.materials.length - shown().length;
-    body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
+    </section>`;
+const taskEntry = () => `<a class="card ai-entry" href="#/tasks"><div><div class="mat-name">課題モード</div>
+      <div class="mute small">レポート・発表・プリントなどの課題を、締切から逆算して進める</div></div><span class="ai-arrow">›</span></a>`;
+
+/* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
+function home() {
+  const bk = needBackup();
+  const body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
-      ${dashboard(due)}
-      ${taskHomeCard()}
-      ${itemReviewCard()}
-      <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
-      <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
-      <a class="btn block" href="#/new">＋ 教材を追加</a>`;
-  }
+    ${state.materials.length ? `${dashToday(dueList())}${itemReviewCard()}` : welcomeCard()}
+    ${taskHomeCard() || (tasks().length ? '' : taskEntry())}`;
   render({ title: '自動化スタディ', tab: 'home', body });
+}
+
+/* 教材タブ: 勉強の全体（数字・直近7日・教材の一覧） */
+function matsView() {
+  if (!state.materials.length) return render({ title: '教材', tab: 'mats', body: welcomeCard() });
+  const hiddenN = state.materials.length - shown().length;
+  const body = `${dashStats()}
+    <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
+    <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
+    <div class="row grow"><a class="btn primary" href="#/new">＋ 教材を追加</a><a class="btn" href="#/ai">AIでまとめて作る</a></div>`;
+  render({ title: '教材', tab: 'mats', body });
 }
 
 /* 問題数0の教材（参考書など）は、章・項目とノートの状況をサマリーにする */
@@ -1118,7 +1126,7 @@ function detail(m, tab) {
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
     ${tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}`;
   render({
-    title: m.name, back: '/', body,
+    title: m.name, back: '/mats', body,
     actions: `<a class="icon-btn" href="#/m/${m.id}/edit" aria-label="教材の設定">⚙</a>`,
   });
 }
@@ -1390,7 +1398,7 @@ function materialForm(m) {
   ${m ? `<button class="btn block" data-act="hide-one" data-m="${m.id}">${m.hidden ? 'ホームに表示する' : 'ホームから非表示にする'}</button>
   <button class="btn danger block" data-act="del-material" data-m="${m.id}">この教材を削除</button>
   ${wipePanel(m)}` : ''}`;
-  render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/' : `/m/${m.id}`, body });
+  render({ title: isNew ? '教材を追加' : '教材の設定', back: isNew ? '/mats' : `/m/${m.id}`, body });
 }
 
 
@@ -1456,7 +1464,7 @@ function manageView() {
       <div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="show-all">すべて表示</button><button class="btn sm" data-act="hide-all">すべて非表示</button></div>
       ${rows || '<div class="mute small">教材がありません</div>'}
     </section>`;
-  render({ title: '教材の整理', back: '/', body });
+  render({ title: '教材の整理', back: '/mats', body });
 }
 
 /* ---------- AIでまとめて作る ----------
@@ -2635,6 +2643,7 @@ function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
   if (!p.length) return home();
+  if (p[0] === 'mats') return matsView();
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
   if (p[0] === 'manage') return manageView();
@@ -2938,7 +2947,7 @@ const acts = {
     const m = find(el.dataset.m);
     if (!(await ask(`「${m.name}」と記録をすべて削除しますか？`))) return;
     removeFiles(m);
-    state.materials = state.materials.filter((x) => x.id !== m.id); save(); go('/');
+    state.materials = state.materials.filter((x) => x.id !== m.id); save(); go('/mats');
   },
   'judge-pick'(el) {
     session.sel = el.dataset.s;
@@ -3189,7 +3198,7 @@ document.addEventListener('submit', async (e) => {
     const added = finals.length - updated;
     toast(failed.length ? `${failed.join('・')}を読み込めませんでした`
       : [added ? `${added}件を追加` : '', updated ? `${updated}件を上書き` : ''].filter(Boolean).join('・') + 'しました');
-    go(finals.length === 1 ? `/m/${first.id}` : '/');
+    go(finals.length === 1 ? `/m/${first.id}` : '/mats');
   } else if (kind === 'autopage') {
     const m = find(f.dataset.m);
     const start = Math.max(1, parseInt(d.start, 10) || 1);
