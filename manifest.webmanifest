@@ -1,6 +1,6 @@
 {
-  "name": "自動化スタディ",
-  "short_name": "自動化スタディ",
+  "name": "Orbit ─ 勉強も課題も、次が回ってくる",
+  "short_name": "Orbit",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#ffffff",

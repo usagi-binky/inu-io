@@ -1,13 +1,13 @@
 'use strict';
 
 /* ============================================================
-   自動化スタディ
+   Orbit（旧: 自動化スタディ）
    参考書で学び(インプット)、PDF・プリントで確認する(アウトプット)学習アプリ。
    教材 → 問題番号 → 判定 を管理する。番号・判定・メモ・範囲は localStorage、
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-12';
+const APP_VERSION = '2026.12.09-13';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1070,7 +1070,7 @@ function home() {
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
     ${state.materials.length ? `${dashToday(dueList())}${itemReviewCard()}` : welcomeCard()}
     ${taskHomeCard() || (tasks().length ? '' : taskEntry())}`;
-  render({ title: '自動化スタディ', tab: 'home', body });
+  render({ title: 'Orbit', tab: 'home', body });
 }
 
 /* 教材タブ: 勉強の全体（数字・直近7日・教材の一覧） */
@@ -1470,7 +1470,7 @@ function manageView() {
 /* ---------- AIでまとめて作る ----------
    プロンプトをコピー → AIアプリにPDFと一緒に送る → 返ってきたJSONを貼り付けて、教材・範囲マップ・紐づけを一括作成。
    PDFはこのアプリからAIへは送らない（ユーザーが自分でAIアプリに添付する）。 */
-const AI_PROMPT = `あなたは学習アプリ「自動化スタディ」のデータ作成を手伝います。
+const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を手伝います。
 添付したPDF（参考書・テキスト、問題集・演習プリント・過去問など）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
 
 ## 形式
@@ -2024,7 +2024,7 @@ function settingsView() {
     </details>
     ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>
-    <p class="mute small" style="text-align:center;margin:4px 0 0">バージョン ${APP_VERSION}</p>`;
+    <p class="mute small" style="text-align:center;margin:4px 0 0"><b>Orbit</b> ─ 勉強も課題も、次が回ってくる<br>バージョン ${APP_VERSION}</p>`;
   render({ title: '設定', tab: 'settings', body });
 }
 
@@ -2710,7 +2710,7 @@ async function exportFull() {
   }
   markBackup();
   const n = Object.keys(pdfs).length;
-  download(new Blob([JSON.stringify({ ...state, pdfs })], { type: 'application/json' }), `jidouka-study-full-${today().replace(/-/g, '')}.json`);
+  download(new Blob([JSON.stringify({ ...state, pdfs })], { type: 'application/json' }), `orbit-full-${today().replace(/-/g, '')}.json`);
   return { n, missing };
 }
 
@@ -3026,7 +3026,7 @@ const acts = {
   },
   export() {
     markBackup();
-    download(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), `jidouka-study-backup-${today().replace(/-/g, '')}.json`);
+    download(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), `orbit-backup-${today().replace(/-/g, '')}.json`);
     route();
   },
   async 'export-full'(el) {
