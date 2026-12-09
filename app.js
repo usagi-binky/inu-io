@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-67';
+const APP_VERSION = '2026.12.09-68';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1408,6 +1408,8 @@ function materialForm(m) {
       <div data-nodeck ${m?.deck ? 'hidden' : ''}><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
     <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード</label>
     <div data-langsel><label>言語（読み上げに使います）</label><select name="langCode">${LANGS.map((l) => `<option value="${l.code}" ${langOf(m).code === l.code ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
+    <div data-deckonly ${m?.deck ? '' : 'hidden'}><label>読み上げる側（一問一答）</label>
+      <select name="tts"><option value="q" ${ttsSide(m || {}) === 'q' ? 'selected' : ''}>問いを読む</option><option value="a" ${ttsSide(m || {}) === 'a' ? 'selected' : ''}>答えを読む</option><option value="" ${ttsSide(m || {}) === '' ? 'selected' : ''}>読み上げない</option></select></div>
     <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。教材のページに「単語ストック」への入口も出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
@@ -1778,7 +1780,9 @@ const LANGS = [
   { code: 'ja-JP', name: '日本語', ex: '拙い', sample: 'こんにちは。勉強を始めましょう。', out: '拙い｜つたない、下手である\n慮る｜おもんぱかる、よく考える', extra: '- 意味の前に、読み（ひらがな）を書き、「、」で区切る。' },
 ];
 const langOf = (m) => LANGS.find((l) => l.code === (m && m.langCode)) || LANGS[0];
-const speechOn = (m, side) => SPEECH && matLang(m) && m.tts === side;
+// 読み上げる側: 語学モードの一問一答は、選ぶまでは「問い」を読む（'' を選んだときだけ読み上げない）
+const ttsSide = (m) => (m.tts === undefined ? 'q' : m.tts);
+const speechOn = (m, side) => SPEECH && matLang(m) && ttsSide(m) === side;
 function speakStop() { if (SPEECH) { try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } } }
 function speakText(m, text, queue) {
   if (!SPEECH || !String(text || '').trim()) return;
@@ -1799,8 +1803,8 @@ const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] |
 function speechCard(m) {
   if (!matLang(m)) return '';
   if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは読み上げに対応していません。</div></section>`;
-  const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>▶︎ 読み上げ（${langOf(m).name}）${m.tts ? '・オン' : ''}</summary>
+  const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(k === 'tts' ? ttsSide(m) : m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<details class="card fold" data-fold="speech" ${ttsSide(m) ? 'open' : ''}><summary>▶︎ 読み上げ（${langOf(m).name}）${ttsSide(m) ? '・オン' : ''}</summary>
     <p class="mute small" style="margin:0 0 8px">端末の音声で${langOf(m).name}を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に▶︎が出て、「全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。言語は、教材の設定で変えられます。</p>
     <label>${langOf(m).name}が書いてあるのは</label>${sel('tts', [['', '読み上げない'], ['q', '問い'], ['a', '答え']])}
     <label>速さ</label>${sel('ttsRate', [['0.7', 'ゆっくり'], ['0.85', 'やや遅め'], ['1', 'ふつう']])}
@@ -3171,8 +3175,8 @@ const acts = {
     const asking = dk.phase === 'ask';
     for (const n of dk.order) {
       const c = dkCard(m, n);
-      if (m.tts === 'q') speakText(m, c.q, true);
-      else if (m.tts === 'a' && !asking) speakText(m, c.a, true);
+      if (ttsSide(m) === 'q') speakText(m, c.q, true);
+      else if (ttsSide(m) === 'a' && !asking) speakText(m, c.a, true);
     }
   },
   async 'word-copy'() {
@@ -3757,13 +3761,13 @@ document.addEventListener('submit', async (e) => {
     let m = f.dataset.m ? find(f.dataset.m) : null;
     if (!m && d.kind === DECK_KIND) {
       const dm = createDeck(d.name.trim());
-      dm.lang = d.lang === 'on'; dm.langCode = d.langCode || 'en-US';
+      dm.lang = d.lang === 'on'; dm.langCode = d.langCode || 'en-US'; dm.tts = d.tts ?? 'q';
       state.materials.push(dm); save();
       return go(`/m/${dm.id}/cards`);
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
     else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
