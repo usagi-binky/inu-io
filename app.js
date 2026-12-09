@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-62';
+const APP_VERSION = '2026.12.09-63';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1233,7 +1233,6 @@ function lookView(bid, iid) {
       <div class="panel-title" style="margin:2px 0 6px">${esc(it.name)}${pg ? ` <span class="mute small">${esc(pg)}</span>` : ''}</div>
       ${lk.paused ? '<div class="mute small" style="margin-top:8px">演習のタイマーは止めています。戻ると再開します。</div>' : ''}</section>
     ${wordQuick(book)}
-    ${transCard(book, it)}
     ${hasPdf ? `${viewerHtml('q', '参考書PDF', true)}
       <div class="row"><button class="btn sm" data-act="look-reg" data-m="${book.id}" data-id="${it.id}">${it.pdfPage ? '✓ ' : ''}今のページをこの項目のページにする</button></div>
       <div class="mute small" style="margin-top:6px">ページがずれていたら、正しいページを開いて押してください。同じ参考書のほかの項目も、そのずれに合わせて開きます。</div>`
@@ -1325,7 +1324,6 @@ function itemPanel(m, it) {
     ${itemQGrid(m, it)}
     ${m.pdf && m.pdf.q ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="look" data-m="${m.id}" data-id="${it.id}">📖 この項目のページをPDFで開く</button></div>` : ''}
     ${wordQuick(m)}
-    ${transCard(m, it)}
     <details class="fold-edit" data-fold="link-${it.id}"><summary class="mute small">紐づけを編集（問題 ${total}問${peers ? `・項目 ${peers}` : ''}）</summary>
     <label>演習の問題を紐づける</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
@@ -2036,26 +2034,43 @@ function deckView(mid) {
 const words = () => (state.words = Array.isArray(state.words) ? state.words : []);
 ui.wd = { text: '', rows: null };
 const wordLang = () => LANGS.find((l) => l.code === state.wordLang) || LANGS.find((l) => l.code === (state.materials.find(matLang) || {}).langCode) || LANGS[0];
-const wordPromptFull = (L = wordLang()) => {
+// プロンプトの出力例（JSON）。LANGS の out（単語｜意味の行）から作る
+const wordExample = (L) => JSON.stringify({ cards: L.out.split('\n').map((l) => { const [q, a] = l.split('｜'); return { q, a }; }) });
+const wordPromptFull = () => {
+  const L = wordLang();
   return `あなたは語学学習アプリ「Orbit」の単語帳づくりを手伝います。
-下の「単語」の${L.name}の単語・表現を、1つずつ、次の形式で出力してください。
+下の「単語」の${L.name}の単語・表現それぞれに日本語の意味を付けて、次のJSONだけを出力してください。説明文は不要です。
 
-${L.name}の単語｜日本語の意味
+{"cards":[{"q":"単語","a":"日本語の意味"}]}
 
 ## 守ること
-- 「単語」に書かれたものだけを、書かれた順に1行ずつ出す。勝手に増やしたり、減らしたりしない。
-- 意味は、よく使われるものを1〜3個、「、」で並べる。品詞が分かりにくいときだけ（動）（名）（形）のように先頭につける。
-${L.extra ? L.extra + '\n' : ''}- つづりが間違っていそうなときは、そのまま出して、意味の先頭に「？」をつける。
-- 意味が分からないものは、推測せず「${L.name}の単語｜」のまま意味を空にする。
-- 説明文・見出し・番号・箇条書きの記号・コードブロックは付けない。
-- 「｜」（全角の縦棒）は、単語と意味の区切りにだけ使う。
+- 「単語」に書かれたものだけを、書かれた順に cards に入れる。勝手に増やしたり、減らしたりしない。
+- q は、単語をそのまま書く。a は、よく使われる意味を1〜3個、「、」で並べる。品詞が分かりにくいときだけ（動）（名）（形）のように先頭につける。
+${L.extra ? L.extra.replace('意味の前に', 'a の先頭に') + '\n' : ''}- つづりが間違っていそうなときは、q はそのままにして、a の先頭に「？」をつける。
+- 意味が分からないものは、推測せず a を空文字 "" にする。
+- JSON以外の文字（説明・見出し・番号）は出力しない。コードブロック（\`\`\`）で囲んでもよい。
+- 文字列の中に半角のダブルクォート（"）は使わない。
 
 ## 出力例
-${L.out}
+${wordExample(L)}
 
 ## 単語
 ${words().map((x) => x.w).join('\n')}`;
 };
+// AIの返事を、カードの行（{ q, a }）にする。JSON（{"cards":[...]}）を優先し、「単語｜意味」の行でも読める
+function parseWordReply(text) {
+  const t = String(text || '');
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = (fence ? fence[1] : t).trim();
+  let data = null;
+  if (body.startsWith('[')) { try { data = JSON.parse(body.slice(0, body.lastIndexOf(']') + 1)); } catch (e) { data = null; } } // {} を持たない配列だけの返事
+  if (!data) data = extractJson(t);
+  const arr = Array.isArray(data) ? data : data && (data.cards || data.words || data.items);
+  if (Array.isArray(arr)) {
+    return arr.map((x) => (typeof x === 'string' ? { q: clip(x, 300), a: '' } : { q: clip(x && (x.q ?? x.word ?? x.w), 300), a: clip(x && (x.a ?? x.meaning ?? x.m), 300) })).filter((r) => r.q);
+  }
+  return parseCards(t);
+}
 
 function wordListHtml() {
   const w = words();
@@ -2063,21 +2078,10 @@ function wordListHtml() {
     : '<span class="mute small">まだ入っていません</span>';
 }
 // 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
-// 入れた単語と、そのままコピーするボタン（教材の言語のプロンプト／単語だけ）
-const wqBody = (m) => {
-  const w = words();
-  if (!w.length) return '';
-  const mid = m ? m.id : '';
-  return `<div class="chips wq-list">${w.map((x) => `<span class="chip">${esc(x.w)}<button class="x" type="button" data-act="word-del" data-id="${x.id}" aria-label="${esc(x.w)}を外す">×</button></span>`).join('')}</div>
-    <div class="row" style="margin-top:8px"><button class="btn sm primary" type="button" data-act="word-copy" data-m="${mid}">プロンプトをコピー（${w.length}語）</button>
-      <button class="btn sm" type="button" data-act="word-copy-plain">単語だけコピー</button></div>`;
-};
-const refreshWq = () => document.querySelectorAll('.wq-body').forEach((x) => { x.innerHTML = wqBody(find(x.dataset.m)); });
-const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <a href="#/words">開く</a></div>
+const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
   <form data-form="word-add" class="row" style="flex-wrap:nowrap;margin-top:6px">
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
-    <button class="btn sm primary" type="submit">追加</button></form>
-  <div class="wq-body" data-m="${m.id}" style="margin-top:10px">${wqBody(m)}</div></section>`;
+    <button class="btn sm primary" type="submit">追加</button></form></section>`;
 function wordsView() {
   const u = ui.wd, rows = u.rows;
   const decks = state.materials.filter((m) => m.deck);
@@ -2092,7 +2096,7 @@ function wordsView() {
         <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="意味（空でも追加できます）" aria-label="意味 ${i + 1}">
         <label class="check dk-skip"><input type="checkbox" name="cx_${i}" value="1" ${r.dup ? 'checked' : ''}> 外す${r.dup ? '（追加先にあります）' : ''}</label></div>`).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加する</button></div>
-    </form></section>` : '<div class="warn">読み取れませんでした。「英単語｜意味」を1行に1つずつ貼り付けてください。</div>') : '';
+    </form></section>` : '<div class="warn">読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「単語｜意味」の行でも読めます）。</div>') : '';
   const body = `
     <section class="card">
       <div class="panel-title" style="font-size:15px">① 単語を入れる</div>
@@ -2107,13 +2111,13 @@ function wordsView() {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② プロンプトをコピーしてAIに送る</div>
-      <p class="mute small" style="margin:4px 0 10px">入れた単語がプロンプトの中に入ります。ChatGPT・Claude・Geminiなどに貼り付けて送ってください。</p>
-      <div class="row"><button class="btn primary" id="word-copy-btn" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button>
-        <button class="btn" id="word-plain-btn" data-act="word-copy-plain" ${words().length ? '' : 'disabled'}>単語だけコピー</button></div>
+      <p class="mute small" style="margin:4px 0 10px">入れた単語がプロンプトの中に入ります。ChatGPT・Claude・Geminiなどに貼り付けて送ってください。返事はJSONで返ってきます。</p>
+      <div class="row"><button class="btn primary" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button></div>
     </section>
     <section class="card">
-      <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
-      <textarea id="word-input" style="margin-top:8px;min-height:140px" placeholder="英単語｜意味&#10;英単語｜意味">${esc(u.text)}</textarea>
+      <div class="panel-title" style="font-size:15px">③ AIの返答（JSON）を貼り付け</div>
+      <p class="mute small" style="margin:4px 0 0">AIが出したJSONを、そのまま貼り付けます。読み取って、次の画面で確認してから追加します。</p>
+      <textarea id="word-input" style="margin-top:8px;min-height:140px" placeholder='{"cards":[{"q":"単語","a":"意味"}]}'>${esc(u.text)}</textarea>
       <div class="row" style="margin-top:8px"><button class="btn" data-act="word-parse">読み取る</button></div>
       <p class="mute small" style="margin:8px 0 0">AIの意味は間違うことがあります。追加する前に確認してください。</p>
     </section>
@@ -2136,51 +2140,6 @@ function addWords(text) {
   }
   if (n) save();
   return n;
-}
-
-/* ---------- 翻訳（コピペ） ----------
-   参考書の項目ごとに、翻訳プロンプトをコピー → PDFのページと一緒にAIへ送る → 返事を貼って保存する。
-   翻訳はAPIを使わず、項目の it.trans に文字列で持つ（要点メモとは別。バックアップにも入る）。 */
-function transPrompt(book, it) {
-  const L = langOf(book), pg = pageLabel(it);
-  return `あなたは語学学習アプリ「Orbit」の翻訳を手伝います。
-添付した画像・PDF（${book.name}の「${it.name}」${pg ? `・${pg}` : ''}）の${L.name}の文章を、日本語に翻訳してください。
-
-## 出力の形式
-段落ごとに、次の形で出す。
-【原文】${L.name}の原文をそのまま
-【訳】日本語訳
-
-最後に、次の2つを付ける。
-## ポイント
-- 文法や表現で押さえるところ（3〜5個）
-## 単語
-単語｜日本語の意味（覚えたい単語を5〜15個。1行に1つ）
-
-## 守ること
-- 画面に書かれている文章だけを訳す。書かれていない部分を補わない。
-- 読み取れない文字は、推測せず「？」にする。
-- 訳は、意味を変えずに、自然な日本語にする。
-- 「｜」（全角の縦棒）は、単語と意味の区切りにだけ使う。`;
-}
-// 翻訳の「## 単語」の欄から、単語だけを取り出す
-function transWords(text) {
-  const lines = String(text || '').split(/\r?\n/);
-  const i = lines.findIndex((l) => /^#+\s*単語/.test(l.trim()));
-  if (i < 0) return [];
-  const out = [];
-  for (const l of lines.slice(i + 1)) { if (/^#/.test(l.trim())) break; out.push(l); }
-  return parseCards(out.join('\n')).map((r) => r.q);
-}
-const transWordsBtn = (m, it) => { const n = transWords(it.trans).length; return n ? `<button class="btn sm" type="button" data-act="trans-words" data-m="${m.id}" data-id="${it.id}">単語${n}個をストックへ</button>` : ''; };
-function transCard(m, it) {
-  if (!matLang(m)) return '';
-  const L = langOf(m);
-  return `<section class="card trans-card"><div class="panel-title" style="font-size:15px">翻訳（${L.name} → 日本語）</div>
-    <p class="mute small" style="margin:4px 0 8px">「プロンプトをコピー」→ このページのPDF（またはスクショ）と一緒にAIアプリへ送る → 返事を下に貼る。貼ると自動で保存されます。</p>
-    <div class="row"><button class="btn sm primary" type="button" data-act="trans-copy" data-m="${m.id}" data-id="${it.id}">プロンプトをコピー</button>
-      <span data-transwords>${transWordsBtn(m, it)}</span></div>
-    <textarea class="trans-text" data-i="trans" data-m="${m.id}" data-id="${it.id}" placeholder="AIの翻訳をここに貼り付け" style="margin-top:8px;min-height:140px">${esc(it.trans || '')}</textarea></section>`;
 }
 
 /* ---------- 過去問の本番モード ----------
@@ -3201,16 +3160,6 @@ const acts = {
     const m = find((dk && dk.mid) || (session && session.queue[session.i].mid) || ''); if (!m) return;
     speakText(m, dkCard(m, +el.dataset.n)[el.dataset.side]);
   },
-  async 'trans-copy'(el) {
-    const f = findItem(el.dataset.m, el.dataset.id); if (!f) return;
-    try { await navigator.clipboard.writeText(transPrompt(f.book, f.it)); toast('翻訳のプロンプトをコピーしました'); }
-    catch (e) { toast('自動でコピーできませんでした'); }
-  },
-  'trans-words'(el) {
-    const f = findItem(el.dataset.m, el.dataset.id); if (!f) return;
-    const ws = transWords(f.it.trans), n = addWords(ws.join('\n'));
-    toast(n ? `${n}語を単語ストックに入れました` : 'もう全部ストックに入っています');
-  },
   'speak-try'(el) { const m = find(el.dataset.m); if (m) speakText(m, langOf(m).sample); },
   'dk-speak-all'() {
     const m = dk && find(dk.mid); if (!m || !SPEECH) return;
@@ -3222,25 +3171,19 @@ const acts = {
       else if (m.tts === 'a' && !asking) speakText(m, c.a, true);
     }
   },
-  async 'word-copy'(el) {
-    const m = el.dataset.m ? find(el.dataset.m) : null; // 勉強中の画面からは、その教材の言語で
-    try { await navigator.clipboard.writeText(wordPromptFull(m ? langOf(m) : wordLang())); toast('プロンプトをコピーしました（単語入り）'); }
-    catch (e) { toast('自動でコピーできませんでした'); }
-  },
-  async 'word-copy-plain'() {
-    try { await navigator.clipboard.writeText(words().map((x) => x.w).join('\n')); toast('単語をコピーしました'); }
+  async 'word-copy'() {
+    try { await navigator.clipboard.writeText(wordPromptFull()); toast('プロンプトをコピーしました（単語入り）'); }
     catch (e) { toast('自動でコピーできませんでした'); }
   },
   'word-del'(el) {
     state.words = words().filter((x) => x.id !== el.dataset.id); save();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    for (const id of ['word-copy-btn', 'word-plain-btn']) { const b = document.getElementById(id); if (b) b.disabled = !words().length; }
-    refreshWq();
+    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !words().length;
   },
   'word-parse'() {
     ui.wd.text = document.getElementById('word-input').value;
-    ui.wd.rows = parseCards(ui.wd.text);
+    ui.wd.rows = parseWordReply(ui.wd.text);
     const decks = state.materials.filter((m) => m.deck);
     ui.wd.dest = decks.length ? decks[decks.length - 1].id : '';
     markWordDups();
@@ -3693,10 +3636,7 @@ function saveField(el) {
   } else if (el.dataset.i) {
     const m = find(el.dataset.m); if (!m) return;
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
-    if (it) {
-      it[el.dataset.i] = el.value; save();
-      if (el.dataset.i === 'trans') { const slot = el.closest('.trans-card')?.querySelector('[data-transwords]'); if (slot) { const h = transWordsBtn(m, it); if (slot.innerHTML !== h) slot.innerHTML = h; } } // 同じなら差し替えない（押している最中のボタンが入れ替わると、タップが無効になる） // 貼った中に単語欄があれば、ボタンを出す
-    }
+    if (it) { it[el.dataset.i] = el.value; save(); }
   }
 }
 document.addEventListener('change', (e) => {
@@ -3761,11 +3701,11 @@ document.addEventListener('submit', async (e) => {
     const n = addWords(d.w);
     if (!n && String(d.w || '').trim()) toast('その単語はもう入っています');
     else if (n && !document.getElementById('word-list')) toast(`ストックに追加しました（${words().length}語）`);
-    refreshWq();
+    document.querySelectorAll('.wq-n').forEach((x) => { x.textContent = words().length ? `${words().length}語 ・ ` : ''; });
     inp.value = ''; inp.focus();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    for (const id of ['word-copy-btn', 'word-plain-btn']) { const b = document.getElementById(id); if (b) b.disabled = !words().length; }
+    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !words().length;
     return;
   }
   if (kind === 'words-create') {
