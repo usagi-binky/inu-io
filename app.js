@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-27';
+const APP_VERSION = '2026.12.09-28';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1032,7 +1032,7 @@ const startCard = () => `<section class="card start">
     <p class="mute small">使いたいほうから始めてください。片方だけでも使えます。</p>
     <div class="start-grid">
       <div class="start-opt"><b>課題</b><span class="mute small">レポート・発表・提出物を、締切から逆算して進める。シラバスや課題一覧をAIに読ませると、締切つきで一気に並びます。</span>
-        <a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div>
+        <a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="text-link small" href="#/tasks/new">手で1件追加</a></div>
       <div class="start-opt"><b>教材</b><span class="mute small">参考書や問題集・過去問の問題を解いて判定し、間隔をあけて復習する。テスト勉強向けです。</span>
         <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="text-link small" href="#/new">手で1つ追加</a></div>
     </div>
@@ -1047,7 +1047,7 @@ function home() {
     ${state.materials.length ? `${dashToday(dueList(), taskHomeCard())}`
       : !tasks().length ? startCard()
       : taskHomeCard() || `<section class="card empty"><h2>進行中の課題はありません</h2>
-          <div class="row center"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div></section>`}`;
+          <div class="row center"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="text-link small" href="#/tasks/new">手で1件追加</a></div></section>`}`;
   render({ title: 'Orbit', tab: 'home', body });
 }
 
@@ -2203,7 +2203,8 @@ function tasksView() {
     ${list.length ? `<div class="mats">${list.map(card).join('')}</div>` : `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
       <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p>
       ${f === 'open' && !all.length ? '<div class="row center"><button class="btn" data-act="task-sample">サンプルを入れる</button></div>' : ''}</section>`}
-    <div class="add-row"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">＋ 1件ずつ追加</a></div>`;
+    <div class="add-row"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a></div>
+    <p class="mute small" style="text-align:center;margin:6px 0 0"><a href="#/tasks/new" class="text-link">AIを使わず、手で1件追加する</a></p>`;
   render({ title: '課題', tab: 'tasks', body });
 }
 
