@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-57';
+const APP_VERSION = '2026.12.09-58';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1405,8 +1405,8 @@ function materialForm(m) {
     <div class="field-row"><div><label>種類</label>
       <select name="kind" ${m?.deck ? 'disabled' : ''}>${(m?.deck ? [DECK_KIND] : m ? KINDS : [...KINDS, DECK_KIND]).map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
       <div data-nodeck ${m?.deck ? 'hidden' : ''}><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
-    <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード（英語など）</label>
-    <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、英語の読み上げ（▶︎）も使えます。下のタブの「単語」は、どれかの教材がオンのときに出ます。</p>
+    <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード</label>
+    <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。下のタブの「単語」は、どれかの教材がオンのときに出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
