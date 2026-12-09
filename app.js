@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-21';
+const APP_VERSION = '2026.12.09-22';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -123,6 +123,12 @@ const dueText = (s) => {
 const find = (id) => state.materials.find((m) => m.id === id);
 const shown = () => state.materials.filter((m) => !m.hidden); // 非表示の教材は、ホーム・今日の復習・集計から外す
 const go = (h) => { location.hash = '#' + h; };
+
+// 画面を移って、描き終わったら指定の場所までスクロールする
+function goScroll(h, sel) {
+  if (location.hash === '#' + h) route(); else go(h);
+  setTimeout(() => document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+}
 
 /* confirm() の代わりに画面内ダイアログを使う（埋め込み表示やホーム画面アプリでは confirm が効かないことがある） */
 function ask(msg, okLabel = '削除') {
@@ -1203,7 +1209,7 @@ const noted = (i) => {
 function questionPanel(m, n) {
   const q = getQ(m, n);
   const hasPdf = m.pdf && (m.pdf.q || m.pdf.a);
-  return `<section class="card">
+  return `<section class="card" data-qpanel>
     <div class="mute small">選択中</div>
     <div class="panel-title">問${n} ${q.title ? esc(q.title) : ''}</div>
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
@@ -1313,6 +1319,15 @@ function mapView(m, u) {
     </details>`;
 }
 
+/* 項目に紐づく問題を、問題一覧と同じ色のマスで並べる。タップでその教材の問題一覧へ（問題を選んだ状態・演習はまだ始めない） */
+function itemQGrid(m, it) {
+  const t = today();
+  const rows = itemTargets(m, it).map(({ m: lm, nums }) => `<div class="mute small" style="margin:8px 0 4px">${esc(lm.name)}</div>
+    <div class="grid">${nums.map((n) => { const q = getQ(lm, n);
+      return `<button class="cell s-${q.status}${q.due && q.due <= t ? ' due' : ''}" data-act="goto-q" data-m="${lm.id}" data-n="${n}">${n}</button>`; }).join('')}</div>`).join('');
+  return rows ? `<label>この項目の問題（タップで問題の詳細へ）</label>${rows}` : '';
+}
+
 function itemPanel(m, it) {
   const { c, total } = itemCounts(m, it);
   const hasNote = noted(it);
@@ -1329,6 +1344,7 @@ function itemPanel(m, it) {
     <input class="inp" data-i="range" data-m="${m.id}" data-id="${it.id}" value="${esc(it.range)}" placeholder="例: 1-12, 15">` : ''}
     ${itemJudgeBlock(m, it)}
     <div class="stat3"><div class="weak"><b>${c.weak}</b><span>未理解</span></div><div class="ok"><b>${c.ok}</b><span>理解</span></div><div class="auto"><b>${c.auto}</b><span>自動化</span></div></div>
+    ${itemQGrid(m, it)}
     <label>演習の問題を紐づける（紐づく問題 ${total}問）</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
     ${others.length ? `<div class="field-row">
@@ -2895,7 +2911,13 @@ const acts = {
     const queue = itemTargets(m, it).flatMap((t) => t.nums.map((n) => ({ mid: t.m.id, n })));
     startPractice(queue, `/m/${m.id}/map`);
   },
-  'open-item'(el) { mui(find(el.dataset.m)).item = el.dataset.id; go(`/m/${el.dataset.m}/map`); },
+  'open-item'(el) { mui(find(el.dataset.m)).item = el.dataset.id; goScroll(`/m/${el.dataset.m}/map`, `[data-itempanel="${el.dataset.id}"]`); },
+  // 範囲マップの項目から: その教材の問題一覧で問題を選んだ状態にする（演習は始めない）
+  'goto-q'(el) {
+    const m = find(el.dataset.m), u = mui(m);
+    u.sel = +el.dataset.n; u.filter = null;
+    goScroll(`/m/${m.id}/q`, '[data-qpanel]');
+  },
   'add-link'(el) {
     const m = find(el.dataset.m);
     const it = itemsOf(m).find((i) => i.id === el.dataset.id);
