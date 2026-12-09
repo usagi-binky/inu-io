@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-68';
+const APP_VERSION = '2026.12.09-69';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1104,15 +1104,14 @@ function detail(m, tab) {
     ${m.deck ? '' : `<nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>`}
     ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
       <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
-      <a class="btn block" href="#/m/${m.id}/cards">カードを追加（貼り付け）</a>
-      ${speechCard(m)}`
+      <a class="btn block" href="#/m/${m.id}/cards"><span style="display:block;text-align:center">カードを追加<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">問いと答えがもうあるものを、まとめて入れる</span></span></a>`
     : m.count ? `<div class="row grow">
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
-    ${matLang(m) ? `<a class="btn block" href="#/words/${langOf(m).code}">単語ストック（${langOf(m).name}）${wordCount(m) ? `${wordCount(m)}語` : ''}</a>` : ''}
+    ${matLang(m) ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック（${langOf(m).name}）${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
   render({
@@ -1124,7 +1123,7 @@ function detail(m, tab) {
 function questionsView(m, u, c) {
   if (m.deck && !m.count) {
     return `<section class="card empty"><h2>カードがまだありません</h2>
-      <p>「問い｜答え」を貼り付けて、カードを入れましょう。</p>
+      <p>AIが返したJSON（「問い｜答え」の行でも）を貼り付けて、カードを入れましょう。</p>
       <a class="btn primary" href="#/m/${m.id}/cards">カードを追加</a></section>`;
   }
   if (!m.count) {
@@ -1409,7 +1408,10 @@ function materialForm(m) {
     <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード</label>
     <div data-langsel><label>言語（読み上げに使います）</label><select name="langCode">${LANGS.map((l) => `<option value="${l.code}" ${langOf(m).code === l.code ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
     <div data-deckonly ${m?.deck ? '' : 'hidden'}><label>読み上げる側（一問一答）</label>
-      <select name="tts"><option value="q" ${ttsSide(m || {}) === 'q' ? 'selected' : ''}>問いを読む</option><option value="a" ${ttsSide(m || {}) === 'a' ? 'selected' : ''}>答えを読む</option><option value="" ${ttsSide(m || {}) === '' ? 'selected' : ''}>読み上げない</option></select></div>
+      <select name="tts"><option value="q" ${ttsSide(m || {}) === 'q' ? 'selected' : ''}>問いを読む</option><option value="a" ${ttsSide(m || {}) === 'a' ? 'selected' : ''}>答えを読む</option><option value="" ${ttsSide(m || {}) === '' ? 'selected' : ''}>読み上げない</option></select>
+      <label>読み上げの速さ</label>
+      <select name="ttsRate">${[['0.7', 'ゆっくり'], ['0.85', 'やや遅め'], ['1', 'ふつう']].map(([v, l]) => `<option value="${v}" ${String(m?.ttsRate || '1') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${m ? `<div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-act="speak-try" data-m="${m.id}">試し聞き（保存した設定で）</button></div>` : ''}</div>
     <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。教材のページに「単語ストック」への入口も出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
@@ -1800,16 +1802,6 @@ function speakText(m, text, queue) {
 const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] || '').trim()
   ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">▶︎</button>` : '');
 
-function speechCard(m) {
-  if (!matLang(m)) return '';
-  if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは読み上げに対応していません。</div></section>`;
-  const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(k === 'tts' ? ttsSide(m) : m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<details class="card fold" data-fold="speech" ${ttsSide(m) ? 'open' : ''}><summary>▶︎ 読み上げ（${langOf(m).name}）${ttsSide(m) ? '・オン' : ''}</summary>
-    <p class="mute small" style="margin:0 0 8px">端末の音声で${langOf(m).name}を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に▶︎が出て、「全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。言語は、教材の設定で変えられます。</p>
-    <label>${langOf(m).name}が書いてあるのは</label>${sel('tts', [['', '読み上げない'], ['q', '問い'], ['a', '答え']])}
-    <label>速さ</label>${sel('ttsRate', [['0.7', 'ゆっくり'], ['0.85', 'やや遅め'], ['1', 'ふつう']])}
-    <div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-act="speak-try" data-m="${m.id}">試し聞き</button></div></details>`;
-}
 let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order, c1, c2, res, judged, rounds }
 ui.dk = { scope: 'next', size: 15 };
 
@@ -3670,7 +3662,6 @@ document.addEventListener('change', (e) => {
     el.closest('form').querySelector('[data-wnew]').hidden = el.value !== '';
     return;
   }
-  if (el.dataset.dset) { const m = find(el.dataset.m); if (m) { m[el.dataset.dset] = el.value; save(); if (el.dataset.dset === 'tts') route(); } return; }
   if (el.dataset.act === 'nsel') return acts.nsel(el);
   if (el.dataset.tf) { clearTimeout(typingTimer); saveTaskField(el); if (el.dataset.rr) rerender(); return; }
   if (el.id === 'import') {
@@ -3761,13 +3752,13 @@ document.addEventListener('submit', async (e) => {
     let m = f.dataset.m ? find(f.dataset.m) : null;
     if (!m && d.kind === DECK_KIND) {
       const dm = createDeck(d.name.trim());
-      dm.lang = d.lang === 'on'; dm.langCode = d.langCode || 'en-US'; dm.tts = d.tts ?? 'q';
+      dm.lang = d.lang === 'on'; dm.langCode = d.langCode || 'en-US'; dm.tts = d.tts ?? 'q'; dm.ttsRate = d.ttsRate || '1';
       state.materials.push(dm); save();
       return go(`/m/${dm.id}/cards`);
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
     else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
