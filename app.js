@@ -1941,9 +1941,9 @@ function deckRun(m) {
   const rows = dk.order.map((n) => {
     const c = dkCard(m, n);
     return asking
-      ? `<div ${dkRowAttr(n, cs[n])}><div class="dk-q">${esc(c.q)}</div>${spkBtn(m, n, 'q')}${dkBtn(cs[n])}</div>`
-      : `<div ${dkRowAttr(n, cs[n])}><i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
-          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${spkBtn(m, n, 'a')}${spkBtn(m, n, 'q')}${dkBtn(cs[n])}</div>`;
+      ? `<div ${dkRowAttr(n, cs[n])}>${spkBtn(m, n, 'q')}<div class="dk-q">${esc(c.q)}</div>${dkBtn(cs[n])}</div>`
+      : `<div ${dkRowAttr(n, cs[n])}>${spkBtn(m, n, 'a') || spkBtn(m, n, 'q')}<i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
+          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(cs[n])}</div>`;
   }).join('');
   const speakAll = speechOn(m, 'q') || (speechOn(m, 'a') && !asking)
     ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">▶︎ 英語を全部読み上げる</button></div>` : '';
