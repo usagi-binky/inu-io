@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-8';
+const APP_VERSION = '2026.12.09-9';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2154,6 +2154,64 @@ function taskHomeCard() {
     <div class="dash-h"><b>課題</b><a class="link-sm" href="#/tasks">${list.length > 3 ? `ほか${list.length - 3}件・` : ''}一覧</a></div>${rows}</section>`;
 }
 
+/* 課題ごとの進み具合: 自動で決まる手順（課題文・主張・資料・構成）＋提出。「書く」はアプリの外なので数えない */
+function taskSegs(t) {
+  const names = { ask: '課題文', claim: '主張', src: '資料', outline: '構成' };
+  return [...ttype(t).steps.filter(([k]) => names[k]).map(([k]) => ({ label: names[k], on: !!t.doneAt || stepDone(t, k) })),
+    { label: '提出', on: !!t.doneAt }];
+}
+const segBar = (t) => {
+  const segs = taskSegs(t);
+  return `<div class="segbar">${segs.map((x) => `<i class="${x.on ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="seglab">${segs.map((x) => `<span class="${x.on ? 'on' : ''}">${x.label}</span>`).join('')}</div>`;
+};
+const daysTo = (s) => (s ? -daysAgo(s) : null);
+const isLate = (t) => { const n = taskNext(t); return !!(n && n.date && n.date < today()); };
+
+/* 課題のダッシュボード: いちばん近い締切・数字・14日の締切カレンダー */
+function taskDashboard() {
+  const open = openTasks();
+  const withDue = open.filter((t) => t.due);
+  const near = withDue[0];
+  const d0 = near ? daysTo(near.due) : null;
+  const week = withDue.filter((t) => { const d = daysTo(t.due); return d >= 0 && d <= 6; }).length;
+  const late = open.filter(isLate).length;
+  const doneN = tasks().filter((t) => t.doneAt).length;
+  const knob = near
+    ? `<b>${d0 < 0 ? '!' : d0}</b><span>${d0 < 0 ? '締切すぎ' : d0 === 0 ? '今日が締切' : '日後が締切'}</span>`
+    : `<b>${open.length}</b><span>進行中</span>`;
+  const hero = `<section class="card dash-hero">
+      <div class="knob"><div class="knob-in">${knob}</div></div>
+      <div class="dash-side"><div class="mute small">${near ? `いちばん近い締切 ${mdText(near.due)}` : '締切の入った課題はありません'}</div>
+        ${near ? `<div class="dash-msg">${esc(near.name)}</div><div class="mute small">${near.course ? `${esc(near.course)} ・ ` : ''}${nextLine(near)}</div>
+          <a class="btn primary" href="#/t/${near.id}">開く</a>` : `<div class="dash-msg">${open.length ? '締切を入れると、ここに出ます' : '課題を追加しましょう'}</div>`}</div>
+    </section>`;
+  const kpis = `<section class="kpis">
+      <div class="kpi"><span class="mute small">進行中</span><b>${open.length}</b></div>
+      <div class="kpi"><span class="mute small">7日以内が締切</span><b>${week}</b></div>
+      <div class="kpi"><span class="mute small">遅れ気味</span><b>${late}</b></div>
+      <div class="kpi"><span class="mute small">提出済み</span><b>${doneN}</b></div>
+    </section>`;
+  // これから14日。締切のある日は、その日の課題を開ける
+  const names = '日月火水木金土';
+  const cells = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() + i);
+    const key = ymd(d);
+    const due = withDue.filter((t) => t.due === key);
+    const inner = `<span class="cw">${i === 0 ? '今日' : names[d.getDay()]}</span><span class="cd">${d.getDate()}</span>
+      <span class="cdots">${due.slice(0, 3).map(() => '<i></i>').join('')}</span>`;
+    const cls = `cal-day ${due.length ? 'has' : ''} ${d.getDay() === 0 || d.getDay() === 6 ? 'we' : ''}`;
+    return due.length ? `<a class="${cls}" href="#/t/${due[0].id}" title="${esc(due.map((t) => t.name).join('、'))}">${inner}</a>` : `<div class="${cls}">${inner}</div>`;
+  }).join('');
+  const past = withDue.filter((t) => daysTo(t.due) < 0).length;
+  const later = withDue.filter((t) => daysTo(t.due) > 13).length;
+  const cal = `<section class="card dash-week dash-cal">
+      <div class="dash-h"><b>これから2週間の締切</b><span class="mute small">${[past ? `締切すぎ ${past}` : '', later ? `それより先 ${later}` : ''].filter(Boolean).join('・')}</span></div>
+      <div class="cal">${cells}</div>
+    </section>`;
+  return `<div class="dash">${hero}${kpis}${cal}</div>`;
+}
+
 function tasksView() {
   const f = ui.taskF || 'open';
   const all = tasks();
@@ -2162,11 +2220,13 @@ function tasksView() {
   const card = (t) => `<a class="card mat" href="#/t/${t.id}">
       <div class="mat-head"><div><div class="mat-name">${esc(t.name)}</div>
         <div class="mute small">${esc(ttype(t).name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div></div>
-        ${t.doneAt ? `<span class="badge s-new">提出 ${mdText(t.doneAt)}</span>` : t.due ? `<span class="pill">${mdText(t.due)}</span>` : ''}</div>
-      <div class="mute small">${t.doneAt ? (t.result ? esc(t.result) : '提出済み') : `${dueLeft(t)} ・ ${nextLine(t)}`}</div></a>`;
-  const body = `<nav class="tabs"><a href="#/tasks" data-act="task-f" data-v="open" class="${f === 'open' ? 'on' : ''}">進行中 ${openTasks().length}</a>
+        ${t.doneAt ? `<span class="badge s-new">提出 ${mdText(t.doneAt)}</span>` : t.due ? `<span class="pill ${isLate(t) ? '' : 'soft'}">${mdText(t.due)}</span>` : ''}</div>
+      ${t.doneAt ? '' : segBar(t)}
+      <div class="mute small" style="margin-top:6px">${t.doneAt ? (t.result ? esc(t.result) : '提出済み') : `${dueLeft(t)} ・ ${nextLine(t)}`}</div></a>`;
+  const body = `${f === 'open' && all.length ? taskDashboard() : ''}
+    <nav class="tabs"><a href="#/tasks" data-act="task-f" data-v="open" class="${f === 'open' ? 'on' : ''}">進行中 ${openTasks().length}</a>
       <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${done.length}</a></nav>
-    ${list.map(card).join('') || `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
+    ${list.length ? `<div class="mats">${list.map(card).join('')}</div>` : `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
       <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p></section>`}
     <div class="row grow"><a class="btn primary" href="#/tasks/new">＋ 課題を追加</a><a class="btn" href="#/tasks/ai">AIでまとめて追加</a></div>`;
   render({ title: '課題', tab: 'tasks', body });
