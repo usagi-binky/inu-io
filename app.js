@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-30';
+const APP_VERSION = '2026.12.09-31';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1035,7 +1035,7 @@ const startCard = () => `<section class="card start">
       <div class="start-opt"><b>教材</b><span class="mute small">参考書や問題集・過去問の問題を解いて判定し、間隔をあけて復習する。テスト勉強向けです。</span>
         <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a></div>
     </div>
-    <div class="row center" style="margin-top:12px"><button class="btn sm" data-act="task-sample">課題のサンプルを入れる</button><button class="btn sm" data-act="sample">教材のサンプルを入れる</button></div>
+    <div class="row center" style="margin-top:12px;flex-wrap:nowrap;gap:6px"><button class="btn sm" style="padding:6px 8px;white-space:nowrap" data-act="task-sample">課題のサンプルを入れる</button><button class="btn sm" style="padding:6px 8px;white-space:nowrap" data-act="sample">教材のサンプルを入れる</button></div>
   </section>`;
 
 /* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
