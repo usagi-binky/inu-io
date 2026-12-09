@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-41';
+const APP_VERSION = '2026.12.09-42';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1385,7 +1385,9 @@ function pdfField(m, k) {
 function materialForm(m) {
   const isNew = !m;
   const body = `${isNew ? `<a class="card ai-entry" href="#/ai"><div><div class="mat-name">AIでまとめて作る</div>
-      <div class="mute small">PDFをAIに読ませて、教材・範囲マップ・問題の紐づけを一度に作成</div></div><span class="ai-arrow">›</span></a>` : ''}
+      <div class="mute small">PDFをAIに読ませて、教材・範囲マップ・問題の紐づけを一度に作成</div></div><span class="ai-arrow">›</span></a>
+  <a class="card ai-entry" href="#/cards"><div><div class="mat-name">一問一答を作る</div>
+      <div class="mute small">単語・用語を「問い｜答え」のカードにして、答える前と答えを見たあとの2回、色を付けて覚える</div></div><span class="ai-arrow">›</span></a>` : ''}
   <section class="card"><form data-form="material" ${m ? `data-m="${m.id}"` : ''}>
     <label>教材名</label><input class="inp" name="name" value="${esc(m?.name || '')}" placeholder="例: 宅建 過去問2023" required>
     <div class="field-row"><div><label>種類</label>
