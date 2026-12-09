@@ -562,6 +562,8 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 .dk-dot.c-g, .dk-c.c-g { background: var(--auto); }
 .dk-dot.c-y, .dk-c.c-y { background: var(--ok); }
 .dk-dot.c-r, .dk-c.c-r { background: color-mix(in srgb, var(--weak) 30%, var(--bg)); box-shadow: inset 0 0 0 2px var(--weak); }
+.bar .dkb-g { background: var(--auto); } .bar .dkb-y { background: var(--ok); } .bar .dkb-r { background: var(--weak); }
+.legend .dk-dot { margin-right: 5px; }
 .dk-legend { display: flex; justify-content: center; gap: 16px; color: var(--mute); }
 .dk-legend span { display: flex; align-items: center; gap: 6px; }
 .dk-list { padding: 4px 12px; }
