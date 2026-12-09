@@ -350,27 +350,57 @@ function syncDock() {
    演習中に自分の答えを録音し、あとで聞き返して振り返る。
    本体は IndexedDB に `${mid}:rec:${n}:${id}`、一覧は q.recs = [{ id, d, dur, type, memo }]。 */
 const REC_MAX = 600; // 10分で自動で止める
-let rec = null; // { mr, stream, chunks, mid, n, where, start, timer }
+const REC_RATE = 16000; // 声の聞き返しには16kHzモノラルで十分（1分で約2MB）
+let rec = null; // { ctx, stream, src, proc, chunks, rate, mid, n, where, start, timer }
+let recBusy = false;
 const recKey = (mid, n, id) => `${mid}:rec:${n}:${id}`;
 const recUrls = [];
-function recMime() {
-  if (typeof MediaRecorder === 'undefined') return null;
-  return ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+const AC = () => window.AudioContext || window.webkitAudioContext;
+
+/* マイクの音を自分でWAVにする。MediaRecorder はブラウザごとに形式が違い、
+   iPhone・iPadのSafariでは録れても再生できないことがあるため使わない。 */
+function encodeWav(chunks, inRate, outRate) {
+  const total = chunks.reduce((a, c) => a + c.length, 0);
+  const all = new Float32Array(total);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const ratio = Math.max(1, inRate / outRate);
+  const len = Math.floor(total / ratio);
+  const buf = new ArrayBuffer(44 + len * 2);
+  const v = new DataView(buf);
+  const str = (off, t) => { for (let i = 0; i < t.length; i++) v.setUint8(off + i, t.charCodeAt(i)); };
+  const rate = Math.round(inRate / ratio);
+  str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) {
+    // 間引くぶんの平均をとる
+    const a = Math.floor(i * ratio), b = Math.min(total, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = a; j < b; j++) sum += all[j];
+    const x = Math.max(-1, Math.min(1, b > a ? sum / (b - a) : 0));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return buf;
 }
 async function recStart(m, n, where) {
-  if (rec) return;
-  const mime = recMime();
-  if (mime === null || !navigator.mediaDevices?.getUserMedia) return toast('このブラウザでは録音できません');
+  if (rec || recBusy) return;
+  const Ctx = AC();
+  if (!Ctx || !navigator.mediaDevices?.getUserMedia) return toast('このブラウザでは録音できません');
+  recBusy = true;
+  const ctx = new Ctx(); // ボタンを押した流れで作る（iPhone・iPadの制限のため）
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) { return toast('マイクを使えませんでした。ブラウザのマイクの許可を確かめてください'); }
-  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  rec = { mr, stream, chunks: [], mid: m.id, n, where, start: Date.now() };
-  const r = rec;
-  mr.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
-  mr.onstop = () => recSave(r);
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { recBusy = false; ctx.close().catch(() => {}); return toast('マイクを使えませんでした。ブラウザのマイクの許可を確かめてください'); }
+  await ctx.resume().catch(() => {});
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const r = (rec = { ctx, stream, src, proc, chunks: [], rate: ctx.sampleRate, mid: m.id, n, where, start: Date.now() });
+  recBusy = false;
+  proc.onaudioprocess = (e) => { if (!r.done) r.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+  src.connect(proc); proc.connect(ctx.destination); // 出力は無音。つながないと動かないブラウザがある
   if (au.el) au.el.pause(); // 流している音声が録音に入らないように止める
-  mr.start(1000);
   r.timer = setInterval(() => {
     const sec = (Date.now() - r.start) / 1000;
     const el = document.getElementById('rec-time');
@@ -381,24 +411,46 @@ async function recStart(m, n, where) {
 }
 function recStop() {
   if (!rec) return;
-  clearInterval(rec.timer);
-  rec.dur = Math.round((Date.now() - rec.start) / 1000);
-  try { rec.mr.stop(); } catch (e) { recSave(rec); }
-  rec.stream.getTracks().forEach((t) => t.stop());
-  rec = null;
+  const r = rec; rec = null;
+  r.done = true;
+  clearInterval(r.timer);
+  r.dur = Math.round((Date.now() - r.start) / 1000);
+  try { r.src.disconnect(); r.proc.disconnect(); } catch (e) { /* ignore */ }
+  r.stream.getTracks().forEach((t) => t.stop());
+  r.ctx.close().catch(() => {});
+  recSave(r);
 }
 async function recSave(r) {
-  if (r.saved) return; r.saved = true;
   const m = find(r.mid);
   if (!m || !r.chunks.length) { refreshRecCard(); return toast('録音できませんでした'); }
-  const type = (r.mr.mimeType || r.chunks[0].type || 'audio/webm').split(';')[0];
-  const buf = await new Blob(r.chunks, { type }).arrayBuffer();
+  const buf = encodeWav(r.chunks, r.rate, REC_RATE);
   const id = uid();
   await DB.put(recKey(m.id, r.n, id), buf);
   const q = getQ(m, r.n);
-  setQ(m, r.n, { recs: [...(q.recs || []), { id, d: new Date().toISOString(), dur: r.dur || null, type, memo: '' }] });
+  setQ(m, r.n, { recs: [...(q.recs || []), { id, d: new Date().toISOString(), dur: r.dur || null, type: 'audio/wav', memo: '' }] });
   toast(`録音しました（${fmtSec(r.dur || 0)}）`);
   refreshRecCard();
+}
+// 前の作りで録った録音（mp4・webm）が再生できないときは、読み直してWAVに作り直し、保存し直す
+async function recToWav(key, buf) {
+  const Ctx = AC(); if (!Ctx) throw new Error('no audio');
+  const ctx = new Ctx();
+  try {
+    const ab = await new Promise((res, rej) => {
+      const p = ctx.decodeAudioData(buf.slice(0), res, rej);
+      if (p && p.then) p.then(res, rej);
+    });
+    const chunks = [];
+    for (let c = 0; c < ab.numberOfChannels; c++) chunks.push(ab.getChannelData(c));
+    const mono = new Float32Array(ab.length);
+    for (const ch of chunks) for (let i = 0; i < ab.length; i++) mono[i] += ch[i] / chunks.length;
+    const wav = encodeWav([mono], ab.sampleRate, REC_RATE);
+    await DB.put(key, wav);
+    const [mid, , n, id] = key.split(':');
+    const m = find(mid);
+    if (m) { const q = getQ(m, +n); setQ(m, +n, { recs: (q.recs || []).map((x) => (x.id === id ? { ...x, type: 'audio/wav' } : x)) }); }
+    return wav;
+  } finally { ctx.close().catch(() => {}); }
 }
 async function recDel(m, n, id) {
   await DB.del(recKey(m.id, n, id));
@@ -419,7 +471,7 @@ function recRow(m, n, x, latest) {
   return `<div class="rec-row">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="small"><b>${recWhen(x.d)}</b>${x.dur ? ` ・ ${fmtSec(x.dur)}` : ''}${latest ? ' <span class="badge s-ok">最新</span>' : ''}</span>
       <button class="btn sm danger" data-act="rec-del" data-m="${m.id}" data-n="${n}" data-id="${x.id}">削除</button></div>
-    <audio controls preload="none" data-recsrc="${recKey(m.id, n, x.id)}" data-type="${esc(x.type || '')}"></audio>
+    <audio controls preload="metadata" data-recsrc="${recKey(m.id, n, x.id)}" data-type="${esc(x.type || '')}"></audio>
     <input class="inp" data-recmemo="${x.id}" data-m="${m.id}" data-n="${n}" value="${esc(x.memo || '')}" placeholder="聞き返して気づいたこと（例: 過去形が言えてない）">
   </div>`;
 }
@@ -447,12 +499,23 @@ function refreshRecCard() {
 // 録音のプレーヤーに中身を入れる（画面を描くたびに前のURLは捨てる）
 function mountRecs(root) {
   root.querySelectorAll('audio[data-recsrc]').forEach(async (a) => {
-    const buf = await DB.get(a.dataset.recsrc).catch(() => null);
+    const key = a.dataset.recsrc;
+    const buf = await DB.get(key).catch(() => null);
     if (!a.isConnected) return;
-    if (!buf) { a.replaceWith(Object.assign(document.createElement('div'), { className: 'mute small', textContent: '録音を読み込めませんでした' })); return; }
-    const url = URL.createObjectURL(new Blob([buf], { type: a.dataset.type || 'audio/webm' }));
-    recUrls.push(url);
-    a.src = url;
+    const fail = () => a.replaceWith(Object.assign(document.createElement('div'), { className: 'mute small', textContent: 'この録音は再生できませんでした' }));
+    if (!buf) return fail();
+    const set = (b, type) => { const url = URL.createObjectURL(new Blob([b], { type })); recUrls.push(url); a.src = url; };
+    if (a.dataset.type === 'audio/wav') return set(buf, 'audio/wav');
+    // WAV以外（前の作りの録音）は、再生できなければWAVに直す
+    let fixing = false;
+    const fix = async () => {
+      if (fixing) return; fixing = true;
+      try { const wav = await recToWav(key, buf); if (a.isConnected) { a.dataset.type = 'audio/wav'; set(wav, 'audio/wav'); } }
+      catch (e) { if (a.isConnected) fail(); }
+    };
+    a.addEventListener('error', fix, { once: true });
+    a.addEventListener('loadedmetadata', () => { if (!(a.duration > 0)) fix(); }, { once: true });
+    set(buf, a.dataset.type || 'audio/mp4');
   });
 }
 // 演習の別の問題・別の画面に移ったら、録音中のものは止めて保存する
