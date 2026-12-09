@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-32';
+const APP_VERSION = '2026.12.09-33';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2130,17 +2130,17 @@ function taskSegs(t) {
   const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆' };
   const plan = taskPlan(t);
   const n = taskNext(t);
-  // 今いる段階の位置。提出の段階（締切後・段階なしの課題）は plan.length
+  // 今いる段階の位置（それより前だけ塗る）。提出の段階（締切後・段階なしの課題）は plan.length
   let cur = n ? plan.findIndex((x) => x.label === n.label) : plan.length;
   if (cur < 0) cur = plan.length;
-  const segs = plan.map((x, i) => ({ label: names[x.k] || x.label, on: !!t.doneAt || i < cur, now: !t.doneAt && i === cur }));
-  segs.push({ label: '提出', on: !!t.doneAt, now: !t.doneAt && cur === plan.length });
+  const segs = plan.map((x, i) => ({ label: names[x.k] || x.label, on: !!t.doneAt || i < cur }));
+  segs.push({ label: '提出', on: !!t.doneAt });
   return segs;
 }
 const segBar = (t) => {
   const segs = taskSegs(t);
-  return `<div class="segbar">${segs.map((x) => `<i class="${x.on ? 'on' : x.now ? 'now' : ''}"></i>`).join('')}</div>
-    <div class="seglab">${segs.map((x) => `<span class="${x.on ? 'on' : x.now ? 'now' : ''}">${x.label}</span>`).join('')}</div>`;
+  return `<div class="segbar">${segs.map((x) => `<i class="${x.on ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="seglab">${segs.map((x) => `<span class="${x.on ? 'on' : ''}">${x.label}</span>`).join('')}</div>`;
 };
 const daysTo = (s) => (s ? -daysAgo(s) : null);
 const isLate = (t) => !t.doneAt && !!t.due && t.due < today();
