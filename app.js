@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-55';
+const APP_VERSION = '2026.12.09-56';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -920,7 +920,7 @@ function render({ title, back, tab, body, actions = '' }) {
 }
 function tabbar(cur) {
   // 課題は、1件でも入れるまでタブに出さない（課題の画面を開いているあいだは出す）。使い始めるのは設定から
-  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ['words', '/words', '単語'], ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(langMode() || cur === 'words' ? [['words', '/words', '単語']] : []), ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
   return `<nav class="tabbar">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
@@ -1759,7 +1759,11 @@ const dkCard = (m, n) => (m.cards || [])[n - 1] || { q: '', a: '' };
 /* ---- 読み上げ（英単語など）: ブラウザ内蔵の音声合成を使う。APIもネット接続も要らない ----
    m.tts = 'q'（問いが英語）| 'a'（答えが英語）| ''（読み上げない）、m.ttsRate = 速さ */
 const SPEECH = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-const speechOn = (m, side) => SPEECH && m.tts === side;
+// 語学モード: 読み上げ・単語タブ・単語ストックの入口を出すか。設定で切り替える。
+// まだ選んでいなくても、すでに単語ストックや読み上げを使っているデータなら、オンとして扱う
+const langMode = () => (typeof state.langMode === 'boolean' ? state.langMode
+  : (Array.isArray(state.words) && state.words.length > 0) || state.materials.some((m) => m.tts));
+const speechOn = (m, side) => SPEECH && langMode() && m.tts === side;
 function speakStop() { if (SPEECH) { try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } } }
 function speakText(m, text, queue) {
   if (!SPEECH || !String(text || '').trim()) return;
@@ -1776,6 +1780,7 @@ const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] |
   ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">▶︎</button>` : '');
 
 function speechCard(m) {
+  if (!langMode()) return '';
   if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは英語の読み上げに対応していません。</div></section>`;
   const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>▶︎ 英語の読み上げ${m.tts ? '（オン）' : ''}</summary>
@@ -2036,7 +2041,7 @@ function wordListHtml() {
     : '<span class="mute small">まだ入っていません</span>';
 }
 // 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
-const wordQuick = () => `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
+const wordQuick = () => !langMode() ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
   <form data-form="word-add" class="row" style="flex-wrap:nowrap;margin-top:6px">
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
     <button class="btn sm primary" type="submit">追加</button></form></section>`;
@@ -2434,6 +2439,10 @@ function settingsView() {
       <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
+    <section class="card"><div class="panel-title" style="font-size:15px">語学モード</div>
+      <p class="mute small" style="margin:4px 0 10px">英語など語学の勉強で使う機能を出すか選びます。オンにすると、下のタブに「単語」（単語ストック）が出て、演習などの画面に単語を入れる欄、一問一答に英語の読み上げ（▶︎）が出ます。資格や大学の勉強だけなら、オフのままで使えます。</p>
+      <button class="fontopt ${langMode() ? 'on' : ''}" data-act="lang-mode" data-v="1">オン<small>単語タブ・単語ストック・読み上げを出す</small></button>
+      <button class="fontopt ${langMode() ? '' : 'on'}" data-act="lang-mode" data-v="0">オフ<small>語学用の機能を隠す（入れた単語や設定は消えません）</small></button></section>
     ${tasks().length ? '' : `<section class="card"><div class="panel-title" style="font-size:15px">課題</div>
       <p class="mute small" style="margin:4px 0 10px">大学の課題などの締切を、教材と一緒に管理できます。課題を1件入れると、下のタブに「課題」が出ます。</p>
       <a class="btn" href="#/tasks">課題を使う</a></section>`}
@@ -3145,6 +3154,7 @@ const acts = {
     route();
     if (ui.wd.rows.length) setTimeout(() => document.querySelector('form[data-form=words-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
   },
+  'lang-mode'(el) { state.langMode = el.dataset.v === '1'; save(); route(); },
   'deck-due'(el) {
     const m = find(el.dataset.m); if (!m) return;
     const ids = deckScope(m, 'due');
