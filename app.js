@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-44';
+const APP_VERSION = '2026.12.09-45';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1529,12 +1529,6 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
         }
       ],
       "questions": [{ "n": 1, "title": "問題の短い見出し（10字程度）", "page": 1 }]
-    },
-    {
-      "key": "vocab",
-      "name": "教材名（例: 英単語 Part1）",
-      "kind": "一問一答",
-      "cards": [{ "q": "問い（単語・用語・短い問題）", "a": "答え" }]
     }
   ]
 }
@@ -1542,8 +1536,7 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 
 ## ルール
 - 添付したPDF1つにつき、materials を1つ作る。
-- kind は「参考書」「過去問」「問題集」「演習プリント」「一問一答」のどれか。
-- 単語帳・用語集・一問一答集のように、問いと答えの組が並ぶ教材は、kind を「一問一答」にして cards に入れる（chapters・count・questions は書かない）。q は問い、a は答え。ページに書かれているものだけを写し、答えが載っていないときは a を空にする（推測で埋めない）。読み取れない文字は「？」にする。1つの教材に入れるのは3000枚まで。
+- kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
 - 番号付きの問題が1問もない解説だけの本は、count を 0 にして、目次をもとに chapters（章）と items（項目）を作る。項目は、1回の勉強で扱える細かさにする。
 - 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
 - pages は参考書のページ範囲。わからなければ省略する。
@@ -1554,6 +1547,34 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 - 過去問で、試験時間（制限時間）がPDFに書いてあれば、その教材に "time" を分の数字で入れる（例 "time": 80）。書いてなければ省略する。問題ごとの時間は推測で書かない。
 - links は「参考書の項目」と「別の問題の教材の問題番号」の対応。参考書と問題の教材を別々に添付したときだけ書く。material には問題側の key、range には「1-5」「3,7,10」のような番号を書く。対応がはっきりしないときは書かない。
 - 推測で内容を作らない。PDFに書かれていることだけを使う。
+- 出力はJSONのコードブロック1つだけにする。`;
+
+const AI_DECK_PROMPT = `あなたは学習アプリ「Orbit」の一問一答カード作成を手伝います。
+添付した画像・PDF（単語帳・用語集・一問一答集・ノートなど）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
+
+## 形式
+\`\`\`json
+{
+  "materials": [
+    {
+      "name": "教材名（例: 英単語 Part1）",
+      "kind": "一問一答",
+      "cards": [
+        { "q": "問い（単語・用語・短い問題）", "a": "答え" }
+      ]
+    }
+  ]
+}
+\`\`\`
+
+## ルール
+- 1つの単語帳・用語集・章につき、materials を1つ作る。kind は必ず「一問一答」にする。
+- cards は1問1枚。q は問い、a は答え。目次・章・ページ・問題番号などは作らない。
+- 画面に書かれているものだけを写す。答えが載っていないときは a を空にする（推測で埋めない）。
+- 読み取れない文字は、勝手に直さず「？」にする。
+- 答えが複数あるときは、1つの a の中に「、」で並べる。
+- 文章は意味を変えずにそのまま写す。短くまとめたり言い換えたりしない。
+- 1つの教材に入れるのは3000枚まで。
 - 出力はJSONのコードブロック1つだけにする。`;
 
 function extractJson(text) {
@@ -1680,9 +1701,13 @@ function aiView() {
     <section class="card">
       <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
       <p class="mute small" style="margin:4px 0 10px">ChatGPT・Claude・GeminiなどのAIアプリで使います。</p>
-      <div class="row"><button class="btn primary" data-act="ai-copy">プロンプトをコピー</button></div>
+      <div class="row"><button class="btn primary" data-act="ai-copy">プロンプトをコピー</button>
+        <button class="btn" data-act="ai-copy-deck">一問一答用をコピー</button></div>
+      <p class="mute small" style="margin:8px 0 0">参考書・問題集のPDFは左、単語帳・用語集は右のプロンプトを使います。混ぜずに、別々にAIへ送ってください。</p>
       <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
-        <textarea id="ai-prompt" class="ai-prompt" readonly>${esc(AI_PROMPT)}</textarea></details>
+        <textarea id="ai-prompt" class="ai-prompt" readonly>${esc(AI_PROMPT)}</textarea>
+        <div class="mute small" style="margin:8px 0 4px">一問一答用</div>
+        <textarea id="ai-prompt-deck" class="ai-prompt" readonly>${esc(AI_DECK_PROMPT)}</textarea></details>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② AIに送る</div>
@@ -2855,6 +2880,14 @@ const acts = {
     catch (e) {
       const d = document.querySelector('#ai-prompt')?.closest('details'); if (d) d.open = true;
       const t = document.getElementById('ai-prompt'); if (t) { t.focus(); t.select(); }
+      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
+    }
+  },
+  async 'ai-copy-deck'() {
+    try { await navigator.clipboard.writeText(AI_DECK_PROMPT); toast('一問一答用のプロンプトをコピーしました'); }
+    catch (e) {
+      const d = document.querySelector('#ai-prompt-deck')?.closest('details'); if (d) d.open = true;
+      const t = document.getElementById('ai-prompt-deck'); if (t) { t.focus(); t.select(); }
       toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
     }
   },
