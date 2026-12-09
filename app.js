@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-54';
+const APP_VERSION = '2026.12.09-55';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1232,6 +1232,7 @@ function lookView(bid, iid) {
     <section class="card">${ch ? `<div class="mute small">${esc(ch.name)}</div>` : ''}
       <div class="panel-title" style="margin:2px 0 6px">${esc(it.name)}${pg ? ` <span class="mute small">${esc(pg)}</span>` : ''}</div>
       ${lk.paused ? '<div class="mute small" style="margin-top:8px">演習のタイマーは止めています。戻ると再開します。</div>' : ''}</section>
+    ${wordQuick()}
     ${hasPdf ? `${viewerHtml('q', '参考書PDF', true)}
       <div class="row"><button class="btn sm" data-act="look-reg" data-m="${book.id}" data-id="${it.id}">${it.pdfPage ? '✓ ' : ''}今のページをこの項目のページにする</button></div>
       <div class="mute small" style="margin-top:6px">ページがずれていたら、正しいページを開いて押してください。同じ参考書のほかの項目も、そのずれに合わせて開きます。</div>`
@@ -1322,6 +1323,7 @@ function itemPanel(m, it) {
     <div class="stat3"><div class="weak"><b>${c.weak}</b><span>未理解</span></div><div class="ok"><b>${c.ok}</b><span>理解</span></div><div class="auto"><b>${c.auto}</b><span>自動化</span></div></div>
     ${itemQGrid(m, it)}
     ${m.pdf && m.pdf.q ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="look" data-m="${m.id}" data-id="${it.id}">📖 この項目のページをPDFで開く</button></div>` : ''}
+    ${wordQuick()}
     <details class="fold-edit" data-fold="link-${it.id}"><summary class="mute small">紐づけを編集（問題 ${total}問${peers ? `・項目 ${peers}` : ''}）</summary>
     <label>演習の問題を紐づける</label>
     ${links ? `<div class="chips" style="margin-bottom:8px">${links}</div>` : ''}
@@ -2033,6 +2035,11 @@ function wordListHtml() {
   return w.length ? w.map((x) => `<span class="chip">${esc(x.w)}<button class="x" type="button" data-act="word-del" data-id="${x.id}" aria-label="${esc(x.w)}を外す">×</button></span>`).join('')
     : '<span class="mute small">まだ入っていません</span>';
 }
+// 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
+const wordQuick = () => `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
+  <form data-form="word-add" class="row" style="flex-wrap:nowrap;margin-top:6px">
+    <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
+    <button class="btn sm primary" type="submit">追加</button></form></section>`;
 function wordsView() {
   const u = ui.wd, rows = u.rows;
   const decks = state.materials.filter((m) => m.deck);
@@ -2208,6 +2215,7 @@ function examReview(m) {
     actions: '<button class="icon-btn" data-act="exam-quit" aria-label="閉じる">×</button>',
     body: `<section class="card"><div class="panel-title" style="font-size:15px">${exam.timeUp ? '時間切れ' : '解き終わり'}</div>
       <p class="mute small" style="margin:4px 0 0">${hide ? '' : `使った時間 ${fmtSec(exam.used)} ／ ${exam.limit / 60}分。色の濃いバーは、目安時間より長くかかった問題です。`}判定した問題だけ、いつもの復習スケジュールに入ります。</p></section>
+      ${wordQuick()}
       <section class="card">${rows}</section>
       <button class="btn primary block" data-act="exam-save">時間と判定を記録する</button>`,
   });
@@ -2263,6 +2271,7 @@ function practice() {
     <div class="mute small judge-note" id="judge-note" hidden></div>
     <section class="card"><label style="margin-top:0">分からなかった場所・メモ</label>
       <textarea id="memo" placeholder="つまずいた理由を一言">${esc(q.memo)}</textarea></section>
+    ${wordQuick()}
     <div class="row grow"><button class="btn" data-act="skip">スキップ</button><button class="btn primary" id="next" data-act="judge-next" disabled>判定して次へ</button></div>
     ${relatedFold(mid, n)}`;
   render({
@@ -3641,6 +3650,8 @@ document.addEventListener('submit', async (e) => {
     const inp = f.querySelector('input[name=w]');
     const n = addWords(d.w);
     if (!n && String(d.w || '').trim()) toast('その単語はもう入っています');
+    else if (n && !document.getElementById('word-list')) toast(`ストックに追加しました（${words().length}語）`);
+    document.querySelectorAll('.wq-n').forEach((x) => { x.textContent = words().length ? `${words().length}語 ・ ` : ''; });
     inp.value = ''; inp.focus();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
     const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
