@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-20';
+const APP_VERSION = '2026.12.09-21';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -730,7 +730,7 @@ function dueList(mids) {
 /* ---------- タイマー（1問あたりの時間） ----------
    合計の勉強時間は集計も表示もしない。時間は「どれだけ身についたか」の物差しとして使う。
    1回目は測るだけ。2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて色を変える。
-   問題ごとの記録: t1=1回目 / tl=前回 / tp=その前 / tb=自己ベスト / goal=手で決めた目安（秒） */
+   問題ごとの記録: t1=1回目 / tl=前回 / tp=その前 / tb=自己ベスト / goal=手で決めた目安（秒） / tu=前回を記録する前の値 */
 // これより長いのは置きっぱなしとみなして記録しない。
 // 基本は90分。1回目が45分を超える長い問題は「1回目の2倍」。1回目はまだ基準がないので3時間まで。
 const timeCap = (q) => (q.t1 ? Math.max(90 * 60, q.t1 * 2) : 180 * 60);
@@ -752,7 +752,9 @@ function parseDur(v) {
 }
 function recordTime(m, n, sec) {
   const q = getQ(m, n);
-  setQ(m, n, { t1: q.t1 || sec, tp: q.tl || null, tl: sec, tb: Math.min(q.tb || sec, sec) });
+  // tu = 記録する前の値。「前回の時間だけ消す」で1回分だけ戻せるようにする
+  setQ(m, n, { t1: q.t1 || sec, tp: q.tl || null, tl: sec, tb: Math.min(q.tb || sec, sec),
+    tu: { t1: q.t1 || null, tp: q.tp || null, tl: q.tl || null, tb: q.tb || null } });
 }
 // 前回とその前の比べ方（数字を隠す設定でも使う）
 function timeTrend(q) {
@@ -1233,7 +1235,8 @@ function timeInfo(q, m, n) {
     : `<span>時間 ${q.tp ? `${fmtSec(q.tp)} → ` : ''}${fmtSec(q.tl)}${tr ? `（${tr}）` : ''}</span><span>自己ベスト ${fmtSec(q.tb)}</span>`;
   return `<div class="meta">${line}${g && !hide ? `<span>目安 ${fmtSec(g)}${q.goal ? '（手動）' : ''}</span>` : ''}</div>
     <label>目安時間（任意・空欄で自動）</label><input class="inp" data-q="goal" data-m="${m.id}" data-n="${n}" inputmode="decimal" value="${q.goal ? fmtSec(q.goal) : ''}" placeholder="${g ? `自動: ${fmtSec(g)}` : '例: 2:30 / 3（分）'}">
-    ${q.tl ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="time-reset" data-m="${m.id}" data-n="${n}">時間の記録を消す</button></div>` : ''}`;
+    ${q.tl ? `<div class="row" style="margin-top:8px">${q.tp ? `<button class="btn sm" data-act="time-undo" data-m="${m.id}" data-n="${n}">前回の時間だけ消す${hide ? '' : `（${fmtSec(q.tl)}）`}</button>` : ''}
+      <button class="btn sm" data-act="time-reset" data-m="${m.id}" data-n="${n}">${q.tp ? '全部消す' : '時間の記録を消す'}</button></div>` : ''}`;
 }
 
 /* 関連する参考書の項目へのリンク（見直し用） */
@@ -2863,10 +2866,20 @@ const acts = {
   'practice-all'(el) { const m = find(el.dataset.m); startPractice(allNums(m).map((n) => ({ mid: m.id, n })), `/m/${m.id}`); },
   // 問題一覧から: 選んだ問題から、同じ教材の番号順に最後まで
   // 間違えて開いた時などに、1回目・前回・自己ベストをまとめて消す（手で決めた目安と理解度は残す）
+  // 間違えて開いた時の1回分だけ取り消す。記録前の値(tu)があればそれに戻す。
+  // tu がない古い記録は「その前」を前回にして、自己ベストは残っている記録から出し直す。
+  'time-undo'(el) {
+    const m = find(el.dataset.m), n = +el.dataset.n, q = getQ(m, n);
+    if (!q.tp) return;
+    const back = q.tu && q.tu.tl === q.tp ? q.tu
+      : { t1: q.t1, tp: null, tl: q.tp, tb: Math.min(...[q.t1, q.tp].filter(Boolean)) };
+    setQ(m, n, { t1: back.t1 || null, tp: back.tp || null, tl: back.tl || null, tb: back.tb || null, tu: null });
+    rerender(); toast('前回の時間を消しました');
+  },
   async 'time-reset'(el) {
     const m = find(el.dataset.m), n = +el.dataset.n;
-    if (!(await ask(`問${n}の時間の記録（1回目・前回・自己ベスト）を消しますか？\n理解度と手で決めた目安時間は残ります。`, '消す'))) return;
-    setQ(m, n, { t1: null, tl: null, tp: null, tb: null });
+    if (!(await ask(`問${n}の時間の記録を全部（1回目・前回・自己ベスト）消しますか？\n理解度と手で決めた目安時間は残ります。`, '消す'))) return;
+    setQ(m, n, { t1: null, tl: null, tp: null, tb: null, tu: null });
     rerender(); toast('時間の記録を消しました');
   },
   'practice-one'(el) {
