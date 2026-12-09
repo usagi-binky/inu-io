@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-63';
+const APP_VERSION = '2026.12.09-64';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -920,7 +920,7 @@ function render({ title, back, tab, body, actions = '' }) {
 }
 function tabbar(cur) {
   // 課題は、1件でも入れるまでタブに出さない（課題の画面を開いているあいだは出す）。使い始めるのは設定から
-  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(langAny() || cur === 'words' ? [['words', '/words', '単語']] : []), ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
   return `<nav class="tabbar">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
@@ -1112,6 +1112,7 @@ function detail(m, tab) {
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
+    ${matLang(m) ? `<a class="btn block" href="#/words">単語ストック${words().length ? `（${words().length}語）` : ''}</a>` : ''}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
   render({
@@ -1407,7 +1408,7 @@ function materialForm(m) {
       <div data-nodeck ${m?.deck ? 'hidden' : ''}><label>問題数</label><input class="inp" name="count" type="number" min="0" max="3000" value="${m ? m.count : 50}" ${m?.deck ? 'readonly' : ''} required></div></div>
     <label class="check"><input type="checkbox" name="lang" value="on" ${m && matLang(m) ? 'checked' : ''}> 語学モード</label>
     <div data-langsel><label>言語（読み上げに使います）</label><select name="langCode">${LANGS.map((l) => `<option value="${l.code}" ${langOf(m).code === l.code ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
-    <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。下のタブの「単語」は、どれかの教材がオンのときに出ます。</p>
+    <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。教材のページに「単語ストック」への入口も出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
@@ -1765,7 +1766,6 @@ const SPEECH = typeof window !== 'undefined' && 'speechSynthesis' in window && '
 // 語学モード（教材ごと）: 単語入力欄・読み上げを、その教材で出すか。教材の設定で切り替える。
 // まだ選んでいなくても、読み上げを設定した教材はオンとして扱う
 const matLang = (m) => !!m && (typeof m.lang === 'boolean' ? m.lang : !!m.tts);
-const langAny = () => state.materials.some(matLang) || (Array.isArray(state.words) && state.words.length > 0);
 // 語学の言語。読み上げの音声と、単語ストックのプロンプトに使う。教材ごとに m.langCode で持つ（なければ英語）
 const LANGS = [
   { code: 'en-US', name: '英語', ex: 'resilient', sample: 'Orbit is ready. Let us study English.', out: 'photosynthesis｜光合成\nrun out of｜〜を使い果たす\nresilient｜（形）回復力のある、立ち直りの早い', extra: '' },
@@ -2122,7 +2122,7 @@ function wordsView() {
       <p class="mute small" style="margin:8px 0 0">AIの意味は間違うことがあります。追加する前に確認してください。</p>
     </section>
     ${preview}`;
-  render({ title: '単語ストック', tab: 'words', body });
+  render({ title: '単語ストック', back: '/mats', body });
 }
 // 追加先にすでにある単語は、最初から「外す」にしておく
 function markWordDups() {
