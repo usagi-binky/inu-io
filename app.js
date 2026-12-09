@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-66';
+const APP_VERSION = '2026.12.09-67';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1810,22 +1810,20 @@ let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order,
 ui.dk = { scope: 'next', size: 15 };
 
 const CARD_PROMPT = `あなたは学習アプリ「Orbit」の一問一答カード作成を手伝います。
-添付した画像（単語帳・用語集・問題集・ノートのスクショなど）を読み取り、1行に1問ずつ、次の形式だけで出力してください。
+添付した画像（単語帳・用語集・問題集・ノートのスクショなど）を読み取り、1問を1つのカードとして、次のJSONだけを出力してください。説明文は不要です。
 
-問い｜答え
+{"cards":[{"q":"問い","a":"答え"}]}
 
 ## 守ること
-- 画面に書かれているものだけを写す。答えが載っていない問題は、推測で埋めずに「問い｜」のまま答えを空にする。
-- 1行に1問。説明文・見出し・番号・箇条書きの記号・コードブロックは付けない。
-- 「｜」（全角の縦棒）は、問いと答えの区切りにだけ使う。問いや答えの中には使わない。
+- 画面に書かれているものだけを写す。答えが載っていない問題は、推測で埋めずに a を空文字 "" にする。
+- 説明文・見出し・番号は出力しない。コードブロック（\`\`\`）で囲んでもよい。
 - 読み取れない文字は、勝手に直さず「？」にする。
-- 答えが複数あるときは、1つの答えの中に「、」で並べる。
+- 答えが複数あるときは、1つの a の中に「、」で並べる。
 - 日本語の文章は、意味を変えずにそのまま写す。短くまとめたり言い換えたりしない。
+- 文字列の中に半角のダブルクォート（"）は使わない。
 
 ## 出力例
-photosynthesis｜光合成
-抵当権の順位は何で決まるか｜登記の前後
-鎌倉幕府を開いた人物｜`;
+{"cards":[{"q":"photosynthesis","a":"光合成"},{"q":"抵当権の順位は何で決まるか","a":"登記の前後"},{"q":"鎌倉幕府を開いた人物","a":""}]}`;
 
 function parseCards(text) {
   const rows = [];
@@ -1852,7 +1850,7 @@ function deckAddView(m) {
         <input class="inp" name="ca_${i}" value="${esc(r.a)}" placeholder="答え（空でも追加できます）" aria-label="答え ${i + 1}">
         <label class="check dk-skip"><input type="checkbox" name="cx_${i}" value="1"> 外す</label></div>`).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">「${esc(m.name)}」に追加</button></div>
-    </form></section>` : '<div class="warn">カードを読み取れませんでした。「問い｜答え」を1行に1問ずつ貼り付けてください。</div>') : '';
+    </form></section>` : '<div class="warn">カードを読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「問い｜答え」の行でも読めます）。</div>') : '';
   const body = `
     <section class="card">
       <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
@@ -1863,11 +1861,12 @@ function deckAddView(m) {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② AIに送る</div>
-      <p class="mute small" style="margin:4px 0 0">単語帳や問題集のスクショ（文字を選べるPDFなら、文字そのまま）と一緒に、コピーしたプロンプトを送ります。1回に20〜40問くらいが読み取りやすいです。自分で「問い｜答え」を書いて貼り付けてもかまいません。</p>
+      <p class="mute small" style="margin:4px 0 0">単語帳や問題集のスクショ（文字を選べるPDFなら、文字そのまま）と一緒に、コピーしたプロンプトを送ります。1回に20〜40問くらいが読み取りやすいです。自分で「問い｜答え」を1行ずつ書いて貼り付けてもかまいません。</p>
     </section>
     <section class="card">
-      <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
-      <textarea id="card-input" style="margin-top:8px;min-height:160px" placeholder="問い｜答え&#10;問い｜答え">${esc(c.text)}</textarea>
+      <div class="panel-title" style="font-size:15px">③ AIの返答（JSON）を貼り付け</div>
+      <p class="mute small" style="margin:4px 0 0">AIが出したJSONを、そのまま貼り付けます（「問い｜答え」の行でも読めます）。</p>
+      <textarea id="card-input" style="margin-top:8px;min-height:160px" placeholder='{"cards":[{"q":"問い","a":"答え"}]}'>${esc(c.text)}</textarea>
       <div class="row" style="margin-top:8px"><button class="btn" data-act="card-parse">読み取る</button></div>
       <p class="mute small" style="margin:8px 0 0">AIの読み取りは間違うことがあります。追加する前に確認してください。</p>
     </section>
