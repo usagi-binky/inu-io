@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-24';
+const APP_VERSION = '2026.12.09-25';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2044,47 +2044,39 @@ function settingsView() {
 
 /* ---------- 課題モード ----------
    大学の課題（レポート・小論文・発表・プリントなど）を、締切から逆算して進める。
-   本文はWordなどアプリの外で書く。アプリは「書く前に考える順番」だけを受け持つ。
-   手順は手でチェックしない。書いた欄から「次にやること」を自動で決める。
-   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, aiTool,
-     q, claim, sources: [{ id, ref, cite, memo, checked }], outline: [{ id, name, hint, pct, note }],
-     aiLog: [{ id, d, what }], result, next, doneAt }] */
+   本文はWordなどアプリの外で書く。アプリが持つのは、課題の内容・締切と、「今どの段階か」の目安だけ。
+   手順は手でチェックしない。作った日から締切までを段階ごとに割り振って、今日がどの段階かを自動で出す。
+   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, doneAt }]
+   （q, claim, sources, outline, aiLog, aiTool, result, next は以前の版の入力欄。画面には出さないが、保存データは消さずに残す） */
 const TASK_TYPES = {
   report: {
-    name: 'レポート', note: '問いを立てて、資料を根拠に主張する', thesis: true, src: true, outline: 'report',
-    steps: [['ask', '課題文が何を求めているか決める', 1], ['claim', '問いと主張を1行で書く', 1], ['src', '資料を集める', 3], ['outline', '構成を組む', 2], ['write', '書いて、提出前に見直す', 4]],
+    name: 'レポート', note: '問いを立てて、資料を根拠に主張する',
+    steps: [['ask', '課題文を読んで、何を書くか決める', 1], ['src', '資料を集めて読む', 3], ['outline', '構成を考えて、書き始める', 2], ['write', '書いて、提出前に見直す', 4]],
     review: ['主張は1つで、序論と結論で同じことを言っているか', '根拠（資料）のない段落がないか（感想になっていないか）', '引用と参考文献リストが1対1で対応しているか'],
   },
   essay: {
-    name: '小論文・論述', note: '主張と理由を、決まった型で書く', thesis: true, src: false, outline: 'essay',
-    steps: [['ask', '課題文が何を求めているか決める', 1], ['claim', '主張を1行で書く', 1], ['outline', '構成を組む', 1], ['write', '書いて、提出前に見直す', 3]],
+    name: '小論文・論述', note: '主張と理由を、決まった型で書く',
+    steps: [['ask', '課題文を読んで、何を書くか決める', 1], ['outline', '主張・理由・具体例を組み立てる', 1], ['write', '書いて、提出前に見直す', 3]],
     review: ['最初に主張を言っているか', '理由と具体例が「だから・なぜなら」でつながっているか'],
   },
   summary: {
-    name: '報告・要約', note: '実験・調査・文献の内容をまとめる', thesis: false, src: true, outline: 'summary',
-    steps: [['ask', '課題文が何を求めているか決める', 1], ['src', '資料・データを整理する', 3], ['outline', '構成を組む', 1], ['write', '書いて、提出前に見直す', 4]],
+    name: '報告・要約', note: '実験・調査・文献の内容をまとめる',
+    steps: [['ask', '課題文を読んで、何をまとめるか決める', 1], ['src', '資料・データを整理する', 3], ['outline', '構成を考えて、書き始める', 1], ['write', '書いて、提出前に見直す', 4]],
     review: ['事実（結果・要約）と自分の考えを分けて書いているか', '引用と参考文献リストが1対1で対応しているか'],
   },
   present: {
-    name: '発表・プレゼン', note: 'ゼミの担当・グループ発表・レジュメ', thesis: true, src: true, outline: 'present',
-    steps: [['ask', '課題と担当範囲を確かめる', 1], ['claim', '問いと結論を1行で書く', 1], ['src', '資料を集める', 2], ['outline', '構成を組む', 1], ['write', 'スライド・レジュメを作って、通しで練習する', 4]],
+    name: '発表・プレゼン', note: 'ゼミの担当・グループ発表・レジュメ',
+    steps: [['ask', '課題と担当範囲を確かめる', 1], ['src', '資料を集める', 2], ['outline', '構成を考える', 1], ['write', 'スライド・レジュメを作って、通しで練習する', 4]],
     review: ['最初に結論を言っているか', '通しで計って時間内に収まるか', 'スライド・レジュメに出典を書いたか'],
   },
   other: {
-    name: 'そのほかの課題', note: 'リアクションペーパー・プリント・語学の予習など', thesis: false, src: false, outline: null,
+    name: 'そのほかの課題', note: 'リアクションペーパー・プリント・語学の予習など',
     steps: [], review: [],
   },
 };
 const COMMON_REVIEW = ['課題文が聞いていることに答えているか', '字数・書式・提出方法が条件どおりか'];
 const TASK_ASKS = ['', '説明する（定義・仕組み）', '論じる（自分の意見を根拠つきで）', '比較する（共通点・相違点）', '分析・考察する（理由・原因）', '要約する', '報告する（実験・調査）', 'その他'];
 const TASK_AI = { '?': 'まだ確認していない', no: '使ってはいけない', note: '使ったら明記すれば使える', ok: '使ってよい' };
-// 構成のひな形: [名前, ここに書くこと, 分量の割合%]
-const OUTLINES = {
-  report: [['序論', '問い・主張・この先の流れ', 10], ['本論1', '根拠1と、それで主張が言える理由', 27], ['本論2', '根拠2と、それで主張が言える理由', 27], ['本論3', '予想される反論と、それへの応答', 26], ['結論', '主張をもう一度・言えることの範囲', 10]],
-  essay: [['序論', '主張を先に言う', 15], ['本論1', '理由', 35], ['本論2', '具体例', 30], ['結論', 'まとめ（序論の主張と同じことを言う）', 20]],
-  summary: [['はじめに', '目的・方法', 15], ['結果・内容', '分かったこと（事実）', 45], ['考察', '結果から言えること（自分の考え）', 30], ['おわりに', 'まとめ・残った課題', 10]],
-  present: [['導入', '問いと結論を先に言う', 10], ['本題1', '', 30], ['本題2', '', 30], ['まとめ', '結論・みんなで考えたい点', 15], ['質疑の準備', '想定される質問と答え', 15]],
-};
 const ttype = (t) => TASK_TYPES[t.type] || TASK_TYPES.other;
 
 // 前の作り（種類が8つ・資料の欄が3つ・条件が2欄）のデータを、今の形に寄せる
@@ -2111,32 +2103,34 @@ function newTask(d) {
   return {
     id: uid(), type, name: clip(d.name, 80) || TASK_TYPES[type].name, course: clip(d.course, 60), due: d.due || '', created: today(),
     prompt: String(d.prompt || ''), ask: '', len: '', cond: '', ai: '?', aiTool: '',
-    q: '', claim: '', sources: [], aiLog: [], result: '', next: '', doneAt: null,
-    outline: (OUTLINES[TASK_TYPES[type].outline] || []).map(([name, hint, pct]) => ({ id: uid(), name, hint, pct, note: '' })),
+    q: '', claim: '', sources: [], aiLog: [], result: '', next: '', doneAt: null, outline: [],
   };
 }
 
-// 書いた欄から、手順が済んだかを決める（「書く」はアプリの外なので、提出するまで残る）
-const stepDone = (t, k) => ({
-  ask: !!t.ask, claim: !!t.claim.trim(), src: t.sources.length > 0, outline: t.outline.some((o) => o.note.trim()),
-}[k] || false);
-// 締切から逆算して、次にやることの目安日を出す（作った日から締切までを重みで割り振る）
-function taskNext(t) {
-  if (t.doneAt) return null;
+// 作った日から締切までを、段階の重みで割り振る。段階ごとの「ここまでに」の日付を返す
+function taskPlan(t) {
   const steps = ttype(t).steps;
-  if (!steps.length) return { label: '提出する', date: t.due || null };
-  const total = steps.reduce((a, s) => a + s[2], 0);
+  if (!steps.length) return [];
+  const total = steps.reduce((a, x) => a + x[2], 0);
   const start = new Date((t.created || today()) + 'T00:00:00');
   const span = t.due ? Math.max(0, Math.round((new Date(t.due + 'T00:00:00') - start) / 864e5)) : 0;
   let cum = 0;
-  for (const [k, label, w] of steps) {
+  return steps.map(([k, label, w]) => {
     cum += w;
-    if (stepDone(t, k)) continue;
     let date = null;
     if (t.due) { const d = new Date(start); d.setDate(d.getDate() + Math.round((span * cum) / total)); date = ymd(d); }
-    return { label, date };
-  }
-  return { label: '提出する', date: t.due || null };
+    return { k, label, date };
+  });
+}
+// 今日がどの段階かを自動で決める（手でチェックしない）。締切を過ぎたら「提出する」
+function taskNext(t) {
+  if (t.doneAt) return null;
+  const plan = taskPlan(t);
+  if (!plan.length) return { label: '提出する', date: t.due || null };
+  if (!t.due) return { label: plan[0].label, date: null };
+  if (t.due < today()) return { label: '提出する', date: t.due };
+  const now = plan.find((x) => x.date >= today());
+  return now ? { label: now.label, date: now.date } : { label: '提出する', date: t.due };
 }
 function dueLeft(t) {
   if (!t.due) return '締切未設定';
@@ -2151,21 +2145,6 @@ const nextLine = (t) => {
   const late = n.date && n.date < today();
   return `${late ? '遅れ気味：' : '次：'}${esc(n.label)}${n.date && n.label !== '提出する' ? `（目安 ${mdText(n.date)}）` : ''}`;
 };
-// 分量の欄から「2000字」「10分」などを読み取り、構成の各節の目安を出す
-function parseLen(s) {
-  const m = String(s || '').normalize('NFKC').match(/(\d[\d,]*)\s*(字|文字|分|words?|語)?/i);
-  if (!m) return null;
-  const n = parseInt(m[1].replace(/,/g, ''), 10);
-  const u = m[2] ? (/分/.test(m[2]) ? '分' : /word|語/i.test(m[2]) ? '語' : '字') : '字';
-  return n ? { n, u } : null;
-}
-const secTarget = (t, o) => {
-  const L = parseLen(t.len);
-  if (!L || !o.pct) return '';
-  const v = (L.n * o.pct) / 100;
-  return `目安 ${L.u === '分' ? Math.max(0.5, Math.round(v * 2) / 2) : Math.round(v / 10) * 10}${L.u}`;
-};
-
 /* ホームのカード: 進行中の課題を締切の近い順に、次にやることと一緒に出す */
 function taskHomeCard() {
   const list = openTasks();
@@ -2176,10 +2155,11 @@ function taskHomeCard() {
     <div class="dash-h"><b>課題</b><a class="link-sm" href="#/tasks">${list.length > 3 ? `ほか${list.length - 3}件・` : ''}一覧</a></div>${rows}</section>`;
 }
 
-/* 課題ごとの進み具合: 自動で決まる手順（課題文・主張・資料・構成）＋提出。「書く」はアプリの外なので数えない */
+/* 課題ごとの進み具合: 段階ごとの目安日が過ぎたら塗る（日程の目安であって、手でチェックはしない）＋提出 */
 function taskSegs(t) {
-  const names = { ask: '課題文', claim: '主張', src: '資料', outline: '構成' };
-  return [...ttype(t).steps.filter(([k]) => names[k]).map(([k]) => ({ label: names[k], on: !!t.doneAt || stepDone(t, k) })),
+  const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆' };
+  const t0 = today();
+  return [...taskPlan(t).map((x) => ({ label: names[x.k] || x.label, on: !!t.doneAt || (!!x.date && x.date < t0) })),
     { label: '提出', on: !!t.doneAt }];
 }
 const segBar = (t) => {
@@ -2188,7 +2168,7 @@ const segBar = (t) => {
     <div class="seglab">${segs.map((x) => `<span class="${x.on ? 'on' : ''}">${x.label}</span>`).join('')}</div>`;
 };
 const daysTo = (s) => (s ? -daysAgo(s) : null);
-const isLate = (t) => { const n = taskNext(t); return !!(n && n.date && n.date < today()); };
+const isLate = (t) => !t.doneAt && !!t.due && t.due < today();
 
 /* 課題のダッシュボード: いちばん近い締切・数字・14日の締切カレンダー */
 function taskDashboard() {
@@ -2211,7 +2191,7 @@ function taskDashboard() {
   const kpis = `<section class="kpis">
       <div class="kpi"><span class="mute small">進行中</span><b>${open.length}</b></div>
       <div class="kpi"><span class="mute small">7日以内が締切</span><b>${week}</b></div>
-      <div class="kpi"><span class="mute small">遅れ気味</span><b>${late}</b></div>
+      <div class="kpi"><span class="mute small">締切すぎ</span><b>${late}</b></div>
       <div class="kpi"><span class="mute small">提出済み</span><b>${doneN}</b></div>
     </section>`;
   // これから14日。締切のある日は、その日の課題を開ける
@@ -2244,7 +2224,7 @@ function tasksView() {
         <div class="mute small">${esc(ttype(t).name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div></div>
         ${t.doneAt ? `<span class="badge s-new">提出 ${mdText(t.doneAt)}</span>` : t.due ? `<span class="pill ${isLate(t) ? '' : 'soft'}">${mdText(t.due)}</span>` : ''}</div>
       ${t.doneAt ? '' : segBar(t)}
-      <div class="mute small" style="margin-top:6px">${t.doneAt ? (t.result ? esc(t.result) : '提出済み') : `${dueLeft(t)} ・ ${nextLine(t)}`}</div></a>`;
+      <div class="mute small" style="margin-top:6px">${t.doneAt ? '提出済み' : `${dueLeft(t)} ・ ${nextLine(t)}`}</div></a>`;
   const body = `${f === 'open' && all.length ? taskDashboard() : ''}
     <nav class="tabs"><a href="#/tasks" data-act="task-f" data-v="open" class="${f === 'open' ? 'on' : ''}">進行中 ${openTasks().length}</a>
       <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${done.length}</a></nav>
@@ -2273,7 +2253,7 @@ function taskForm() {
   render({ title: '課題を追加', back: '/tasks', body });
 }
 
-// 入力欄: data-tf=欄の名前、data-t=課題ID、data-s=資料ID、data-o=構成の節ID
+// 入力欄: data-tf=欄の名前、data-t=課題ID
 const tf = (t, k, extra = '') => `data-tf="${k}" data-t="${t.id}" ${extra}`;
 const fold = (key, title, open, inner, sub = '') => `<details class="card fold" data-fold="${key}" ${open ? 'open' : ''}>
   <summary class="panel-title" style="font-size:15px">${title}${sub ? `<span class="mute small fold-sub">${sub}</span>` : ''}</summary>${inner}</details>`;
@@ -2281,12 +2261,10 @@ const fold = (key, title, open, inner, sub = '') => `<details class="card fold" 
 function taskView(t) {
   const tt = ttype(t);
   const light = !tt.steps.length;
-  const prev = tasks().filter((x) => x.id !== t.id && x.doneAt && x.next && x.type === t.type).sort((a, b) => b.doneAt.localeCompare(a.doneAt))[0];
   const head = `<section class="card">
     <div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>
     <div class="panel-title">${t.doneAt ? `${mdText(t.doneAt)} に提出しました` : dueLeft(t)}</div>
     ${t.doneAt ? '' : `<div class="next-line">${nextLine(t)}</div>`}
-    ${prev ? `<div class="warn">前回の「${esc(prev.name)}」で次に活かすと書いたこと：${esc(prev.next)}</div>` : ''}
   </section>`;
 
   // そのほかの課題: 課題文・締切・提出だけ
@@ -2310,104 +2288,23 @@ function taskView(t) {
     <select ${tf(t, 'ai', 'data-rr="1"')}>${Object.entries(TASK_AI).map(([k, v]) => `<option value="${k}" ${t.ai === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`,
     t.ask ? esc(t.ask) : '');
 
-  const secThesis = tt.thesis ? fold('thesis', '問いと主張', !t.claim.trim(), `
-    <p class="mute small" style="margin:0">どちらも1行で。1行で言えないなら、まだ決まっていない合図です。</p>
-    <label>問い</label><input class="inp" ${tf(t, 'q')} value="${esc(t.q)}" placeholder="例: SNSは若者の政治参加を増やしたのか？">
-    <label>${t.type === 'present' ? '結論（いちばん言いたいこと）' : '主張'}</label>
-    <input class="inp" ${tf(t, 'claim', 'data-rr="1"')} value="${esc(t.claim)}" placeholder="例: 関心は広げたが、投票には結びついていない">`,
-    t.claim.trim() ? esc(t.claim) : '') : '';
-
-  const secSrc = tt.src ? fold('src', '資料', !t.sources.length, srcInner(t), srcSub(t)) : '';
-
-  const secs = t.outline.map((o) => `<div class="sec">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-        <input class="inp sec-name" ${tf(t, 'name', `data-o="${o.id}"`)} value="${esc(o.name)}">
-        <span class="mute small" style="white-space:nowrap">${secTarget(t, o)}</span>
-        <button class="icon-btn sm" data-act="task-sec-del" data-t="${t.id}" data-o="${o.id}" aria-label="削除">×</button></div>
-      <textarea ${tf(t, 'note', `data-o="${o.id}"`)} placeholder="${esc(o.hint || 'ここに書くこと')}">${esc(o.note)}</textarea></div>`).join('');
-  const secOutline = fold('outline', '構成', false, `
-    ${parseLen(t.len) ? '' : '<p class="mute small" style="margin:0 0 6px">「字数・分量」に 2000字 や 10分 と入れると、節ごとの目安が出ます。</p>'}
-    ${secs}
-    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="task-sec-add" data-t="${t.id}">＋ 節を追加</button>
-      <button class="btn sm primary" data-act="task-copy-outline" data-t="${t.id}">Word用にコピー</button></div>
-    <p class="mute small" style="margin:6px 0 0">問い・主張・構成・参考文献をまとめてコピーします。Wordに貼ればそのまま下書きになります。</p>`);
-
   const review = [...tt.review, ...COMMON_REVIEW];
   const secReview = `<details class="card fold" data-fold="review"><summary class="panel-title" style="font-size:15px">提出前に見直すこと</summary>
     <ul class="review">${review.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
 
-  const secAi = t.ai === 'no' ? '' : fold('ai', 'AIに相談する', false, taskAiInner(t), t.aiLog.length ? `${t.aiLog.length}回` : '');
-
-  const body = `${head}${secRead}${secThesis}${secSrc}${secOutline}${secReview}${secAi}${doneSection(t)}${footer(t)}`;
+  const body = `${head}${secRead}${secReview}${doneSection(t)}${footer(t)}`;
   render({ title: t.name, back: '/tasks', body });
-}
-const srcSub = (t) => {
-  const n = t.sources.filter((s) => !s.checked).length;
-  return t.sources.length ? `${t.sources.length}件${n ? `・原典未確認${n}` : ''}` : '';
-};
-function srcInner(t) {
-  const cards = t.sources.map((s, i) => {
-    const f = s.ref && findItem(s.ref.mid, s.ref.iid);
-    return `<div class="src">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b class="small">資料${i + 1}${f ? `　📖 ${esc(f.book.name)} › ${esc(f.it.name)}` : ''}</b>
-        <button class="icon-btn sm" data-act="task-src-del" data-t="${t.id}" data-s="${s.id}" aria-label="削除">×</button></div>
-      <input class="inp" ${tf(t, 'cite', `data-s="${s.id}"`)} value="${esc(s.cite)}" placeholder="出典（例: 山田太郎『〇〇入門』△△社, 2020, p.45）">
-      <textarea ${tf(t, 'memo', `data-s="${s.id}"`)} placeholder="メモ（引用したい部分・これで何が言えるか）">${esc(s.memo)}</textarea>
-      ${f ? '' : `<button class="chip ${s.checked ? 'on' : ''}" style="margin-top:6px" data-act="task-src-check" data-t="${t.id}" data-s="${s.id}">${s.checked ? '原典を確認済み' : '原典をまだ確認していない'}</button>`}
-    </div>`;
-  }).join('');
-  return `${cards || '<p class="mute small" style="margin:0">本・論文・記事など、根拠にする資料を1件ずつ入れます。出典は参考文献リストにそのまま使えます。</p>'}
-    <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="task-src-add" data-t="${t.id}">＋ 資料を追加</button></div>
-`;
 }
 function doneSection(t) {
   return `<section class="card">
     ${t.doneAt ? `<div class="row" style="justify-content:space-between"><span class="mute small">${mdText(t.doneAt)} に提出</span>
       <button class="btn sm" data-act="task-undone" data-t="${t.id}">提出を取り消す</button></div>`
       : `<button class="btn primary block" data-act="task-done" data-t="${t.id}">提出した</button>`}
-    ${t.doneAt ? `<label>返ってきた評価・コメント</label><input class="inp" ${tf(t, 'result')} value="${esc(t.result)}" placeholder="例: B。根拠が授業の資料だけで弱い">
-      <label>次の課題で活かすこと</label><input class="inp" ${tf(t, 'next')} value="${esc(t.next)}" placeholder="例: 資料は授業外から2つ以上集める">
-      <p class="mute small" style="margin:4px 0 0">次に同じ種類の課題を作ると、いちばん上に出ます。</p>` : ''}
   </section>`;
 }
 const footer = (t) => `<div class="row grow"><button class="btn" data-act="task-type" data-t="${t.id}">種類を変える</button>
   <button class="btn danger" data-act="task-del" data-t="${t.id}">削除</button></div>`;
 
-/* AIは「本文を書かせる」のではなく、考えるのを手伝ってもらう使い方に絞る。
-   プロンプトをコピーした時点で記録を残し、提出時に明記する文を作れるようにする。 */
-function taskPrompts(t) {
-  const tt = ttype(t);
-  const no = '\n\n※本文の文章は書かないでください。私が自分で書きます。';
-  const p = [{ k: 'read', label: '課題文の読み解き', text: `次の大学の課題文を読んで、何を求められているか（答えるべき問い・書き方の指示・評価されそうな点）を箇条書きで整理してください。${no}\n\n【課題文】\n${t.prompt || '（ここに課題文）'}` }];
-  if (tt.thesis) p.push({ k: 'counter', label: '主張への反論', text: `次の問いと主張に対して、考えられる反論を強い順に3つ挙げてください。それぞれ、どんな資料があれば答えられるかも教えてください。${no}\n\n【問い】${t.q || '（未記入）'}\n【主張】${t.claim || '（未記入）'}` });
-  p.push({ k: 'gap', label: '構成の飛躍チェック', text: `次の構成で、論理が飛んでいるところ・根拠が足りないところ・課題文の問いからずれているところを指摘してください。直した文章は書かないでください。${no}\n\n【課題文】\n${t.prompt || '（未記入）'}\n\n${outlineText(t)}` });
-  if (t.type === 'present') p.push({ k: 'qa', label: '想定質問', text: `次の発表に対して、聞き手から出そうな質問を5つ挙げてください。答えは書かないでください。\n\n${outlineText(t)}` });
-  return p;
-}
-function taskAiInner(t) {
-  return `${t.ai === '?' ? '<div class="warn" style="margin-top:0">AIを使ってよいか、先にシラバスや先生の指示を確かめてください。</div>' : ''}
-    <p class="mute small" style="margin:0 0 8px">コピーして、自分でAIアプリに貼り付けます。本文は書かせず、考えるのを手伝ってもらう相談だけです。</p>
-    <div class="row">${taskPrompts(t).map((p) => `<button class="btn sm" data-act="task-ai-copy" data-t="${t.id}" data-k="${p.k}">${p.label}</button>`).join('')}</div>
-    ${t.aiLog.length ? `<label>相談した記録</label><div class="mute small">${t.aiLog.map((x) => `${mdText(x.d)} ${esc(x.what)}`).join('<br>')}</div>
-      <div class="field-row" style="margin-top:8px;align-items:center"><input class="inp" ${tf(t, 'aiTool')} value="${esc(t.aiTool)}" placeholder="使ったAI（例: ChatGPT）">
-        <button class="btn sm primary" style="flex:none" data-act="task-ai-note" data-t="${t.id}">明記する文をコピー</button></div>` : ''}`;
-}
-function aiNoteText(t) {
-  const uses = [...new Set(t.aiLog.map((x) => x.what))];
-  return `本課題の作成にあたり、生成AI（${t.aiTool || '使用したAI'}）を次の用途で使用した。\n${uses.map((w) => `・${w}`).join('\n')}`
-    + `\n本文の文章は自分で執筆した${t.sources.length && t.sources.every((s) => s.checked || s.ref) ? '。引用した文献は、すべて原典を確認した' : ''}。`;
-}
-function outlineText(t) {
-  const head = ttype(t).thesis ? `【問い】${t.q}\n【${t.type === 'present' ? '結論' : '主張'}】${t.claim}\n\n` : '';
-  const secs = t.outline.map((o) => { const tg = secTarget(t, o); return `■ ${o.name}${tg ? `（${tg}）` : ''}\n${o.note || o.hint || ''}`; }).join('\n\n');
-  const refs = t.sources.filter((s) => s.cite.trim()).map((s) => `・${s.cite}`).join('\n');
-  return `${head}${secs}${refs ? `\n\n参考文献\n${refs}` : ''}`;
-}
-async function copyText(text, msg) {
-  try { await navigator.clipboard.writeText(text); }
-  catch (e) { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
-  toast(msg);
-}
 // 描き直しても、開いていた折りたたみとスクロール位置をそのままにする
 function rerender() {
   const open = [...document.querySelectorAll('details[data-fold]')].map((d) => [d.dataset.fold, d.open]);
@@ -2419,43 +2316,12 @@ function rerender() {
 function saveTaskField(el) {
   const t = findTask(el.dataset.t); if (!t) return;
   const k = el.dataset.tf;
-  if (el.dataset.s) { const s = t.sources.find((x) => x.id === el.dataset.s); if (s) s[k] = el.value; }
-  else if (el.dataset.o) { const o = t.outline.find((x) => x.id === el.dataset.o); if (o) o[k] = el.value; }
-  else t[k] = el.value;
+  t[k] = el.value;
   save();
 }
 
 const taskActs = {
   'task-f'(el) { ui.taskF = el.dataset.v; route(); },
-  'task-src-add'(el) {
-    const t = findTask(el.dataset.t);
-    t.sources.push({ id: uid(), ref: null, cite: '', memo: '', checked: false }); save(); rerender();
-  },
-  'task-src-check'(el) {
-    const t = findTask(el.dataset.t); const s = t.sources.find((x) => x.id === el.dataset.s);
-    s.checked = !s.checked; save(); rerender();
-  },
-  async 'task-src-del'(el) {
-    if (!(await ask('この資料を削除しますか？'))) return;
-    const t = findTask(el.dataset.t);
-    t.sources = t.sources.filter((x) => x.id !== el.dataset.s); save(); rerender();
-  },
-  'task-sec-add'(el) {
-    const t = findTask(el.dataset.t);
-    const at = Math.max(0, t.outline.length - 1); // 結論の前に入れる
-    t.outline.splice(at, 0, { id: uid(), name: '本論', hint: '', pct: 0, note: '' }); save(); rerender();
-  },
-  async 'task-sec-del'(el) {
-    if (!(await ask('この節を削除しますか？'))) return;
-    const t = findTask(el.dataset.t); t.outline = t.outline.filter((o) => o.id !== el.dataset.o); save(); rerender();
-  },
-  'task-copy-outline'(el) { copyText(outlineText(findTask(el.dataset.t)), '構成をコピーしました'); },
-  'task-ai-copy'(el) {
-    const t = findTask(el.dataset.t); const p = taskPrompts(t).find((x) => x.k === el.dataset.k); if (!p) return;
-    copyText(p.text, 'コピーしました。AIアプリに貼り付けてください');
-    t.aiLog.push({ id: uid(), d: today(), what: `${p.label}を相談` }); save(); rerender();
-  },
-  'task-ai-note'(el) { copyText(aiNoteText(findTask(el.dataset.t)), '明記する文をコピーしました'); },
   'task-done'(el) { const t = findTask(el.dataset.t); t.doneAt = today(); save(); toast('おつかれさま！提出を記録しました'); rerender(); },
   'task-undone'(el) { const t = findTask(el.dataset.t); t.doneAt = null; save(); rerender(); },
   'task-type'(el) {
@@ -2472,8 +2338,6 @@ const taskActs = {
       const k = b && b.dataset.v;
       if (!k || !TASK_TYPES[k]) return;
       t.type = k;
-      // 構成がまだ空なら、新しい種類のひな形に入れ替える
-      if (!t.outline.some((x) => x.note.trim())) t.outline = newTask({ type: k }).outline;
       save(); rerender();
     });
     document.body.appendChild(o);
@@ -2612,13 +2476,7 @@ function taskSamples() {
   const report = mk('report', { name: '期末レポート「SNSは若者の政治参加を増やしたか」（サンプル）', course: '政治社会学', due: D(12),
     prompt: 'SNSの普及が若者の政治参加に与えた影響について、授業外の文献を2つ以上用いて論ぜよ。' }, {
     ask: '論じる（自分の意見を根拠つきで）', len: '2000字', cond: 'Word・A4・参考文献リストを付ける・Moodleに提出', ai: 'note',
-    q: 'SNSは若者の政治参加を増やしたのか？', claim: '関心は広げたが、投票には結びついていない',
-    sources: [
-      { id: uid(), ref: null, cite: '山田太郎『メディアと政治参加』架空出版, 2021, pp.45-60（サンプルの架空の文献）', memo: '若者の政治ニュースへの接触はSNS経由が最多。根拠1（関心は広がった）に使う', checked: true },
-      { id: uid(), ref: null, cite: '佐藤花子「若年層の投票行動の変化」『架空社会学研究』12号, 2023（サンプルの架空の文献）', memo: '投票率はSNS普及前後でほぼ変わらない。根拠2に使う', checked: false },
-    ] });
-  report.outline[0].note = '問い：SNSは若者の政治参加を増やしたのか。主張：関心は広げたが、投票には結びついていない。';
-  report.outline[1].note = 'SNSで政治ニュースに触れる若者は増えた（山田2021）';
+  });
   return [
     report,
     mk('essay', { name: '論述課題「格差は自己責任か」（サンプル）', course: '社会学概論', due: D(7),
@@ -2670,8 +2528,7 @@ function keepTaskAiEdits() {
   r.rows.forEach((row, i) => {
     const ty = f.elements[`type_${i}`], du = f.elements[`due_${i}`];
     if (ty && TASK_TYPES[ty.value] && ty.value !== row.t.type) {
-      const keep = row.t; const fresh = newTask({ type: ty.value });
-      keep.type = ty.value; keep.outline = fresh.outline;
+      row.t.type = ty.value;
     }
     if (du) row.t.due = du.value;
   });
