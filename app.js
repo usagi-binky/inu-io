@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-38';
+const APP_VERSION = '2026.12.09-39';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1683,9 +1683,9 @@ function aiView() {
    テストは「1画面にまとめて並べ、答える前に色を付ける → 答えを見て色を付け直す」の2段階。
    最初の色（答える前の自信）と、答えを見たあとの色（合っていたか）の両方を問題ごとに残す。 */
 const DK = {
-  g: { name: '緑', ask: '答える前に、自分で言い切れた', ans: '答えと合っていた' },
-  y: { name: '黄', ask: '出かかったが、言い切れなかった', ans: '合っていたが迷った／一部だけ合っていた' },
-  r: { name: '赤', ask: '思い出せなかった', ans: '間違っていた／出てこなかった' },
+  g: { name: '分かる', ask: '答える前に、自分で言い切れた', ans: '答えと合っていた' },
+  y: { name: '曖昧', ask: '出かかったが、言い切れなかった', ans: '合っていたが迷った／一部だけ合っていた' },
+  r: { name: '分からない', ask: '思い出せなかった', ans: '間違っていた／出てこなかった' },
 };
 const DK_CYCLE = ['', 'g', 'y', 'r'];
 const DK_SIZES = [10, 15, 20];
@@ -1820,9 +1820,9 @@ function deckSetup(m) {
     </section>
     <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
       <ol class="small mute" style="margin:6px 0 0;padding-left:18px">
-        <li>問いだけが並ぶ。答えを頭の中で言ってから、右のボタンで色を付ける（押すたびに 緑 → 黄 → 赤 → 未）</li>
+        <li>問いだけが並ぶ。答えを頭の中で言ってから、右のボタンで色を付ける（押すたびに 分かる → 曖昧 → 分からない → 未）</li>
         <li>全部付けたら「答えを見る」。答えが出るので、合っていたかで色を付け直す</li>
-        <li>最後に色ごとに振り返る。最初に緑にしたのに外れたものは「過信」として別に出る</li>
+        <li>最後に色ごとに振り返る。最初に「分かる」にしたのに外れたものは「過信」として別に出る</li>
       </ol></section>`;
   render({ title: m.name, back: `/m/${m.id}`, body });
 }
@@ -1882,11 +1882,11 @@ function dkSum(m) {
   const body = `
     <section class="card empty" style="padding-bottom:14px"><h2>${ns.length}問おつかれさま</h2>
       <div class="chips" style="justify-content:center">${['g', 'y', 'r'].map((c) => `<span class="chip"><i class="dk-dot c-${c}"></i>${DK[c].name} ${by(c).length}</span>`).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">緑は理解、黄と赤は未理解として記録しました。</p></section>
+      <p class="mute small" style="margin:10px 0 0">「分かる」は理解、「曖昧」と「分からない」は未理解として記録しました。</p></section>
     ${over.length ? `<section class="card dk-over"><div class="dk-sh"><span><b>過信</b> ${over.length}問</span>
       <button class="btn sm" data-act="dk-retest" data-c="over">過信だけテスト</button></div>
-      <p class="mute small" style="margin:0 0 6px">答える前は緑にしたのに、答えを見たら合っていなかった問題。「分かる気がする」が一番あてにならないところです。</p>
-      ${over.map((n) => row(n, `<span class="mute small">${DK[dk.res[n].c2].name}に</span>`)).join('')}</section>` : ''}
+      <p class="mute small" style="margin:0 0 6px">答える前は「分かる」にしたのに、答えを見たら合っていなかった問題。「分かる気がする」が一番あてにならないところです。</p>
+      ${over.map((n) => row(n, `<span class="mute small">「${DK[dk.res[n].c2].name}」に</span>`)).join('')}</section>` : ''}
     <div class="row"><button class="chip ${hide ? 'on' : ''}" data-act="dk-hide">答えを隠して見る</button>
       <span class="mute small">${hide ? '行をタップすると答えが出ます' : '答えを全部出しています'}</span></div>
     <div class="dk-sum ${hide ? 'hide-a' : ''}">${sec('r')}${sec('y')}${sec('g')}</div>
