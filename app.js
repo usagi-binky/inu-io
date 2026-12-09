@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-6';
+const APP_VERSION = '2026.12.09-7';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1038,7 +1038,7 @@ function guideCard() {
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
     </ul>
     <div class="guide-sub">課題モード</div>
-    <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・発表・プリント・語学などの大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料カード（原典を確認したか）・構成・提出前チェックを受け持ちます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。相談した記録から、提出時に明記する文を作れます。</p>
+    <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。</p>
     <div class="guide-sub">タイマー</div>
     <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問・問題集・演習プリント（と、音声を付けた参考書）は「本番モード」で試験全体の時間を計れます。</p>
     <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
@@ -2022,60 +2022,40 @@ function settingsView() {
 
 /* ---------- 課題モード ----------
    大学の課題（レポート・小論文・発表・プリントなど）を、締切から逆算して進める。
-   本文はWordなどアプリの外で書く。アプリは「書く前に考える順番」と「提出前の点検」を受け持つ。
-   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, format, submit, ai, aiRule, aiTool,
-     q, claim, sources: [{ id, ref, cite, quote, use, checked }], outline: [{ id, name, hint, pct, note, src: [] }],
-     steps: { key: true }, checks: { key: true }, aiLog: [{ id, d, what, how }], self, result, next, doneAt }] */
-const tasks = () => (state.tasks = state.tasks || []);
-const findTask = (id) => tasks().find((t) => t.id === id);
-
-// 種類ごとに、進める手順（キー・名前・重み）、使う欄、構成のひな形、点検の項目を決める
+   本文はWordなどアプリの外で書く。アプリは「書く前に考える順番」だけを受け持つ。
+   手順は手でチェックしない。書いた欄から「次にやること」を自動で決める。
+   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, aiTool,
+     q, claim, sources: [{ id, ref, cite, memo, checked }], outline: [{ id, name, hint, pct, note }],
+     aiLog: [{ id, d, what }], result, next, doneAt }] */
 const TASK_TYPES = {
   report: {
-    name: 'レポート（論証型）', note: '問いを立てて、資料を根拠に主張する', thesis: true, src: true, outline: 'report',
-    steps: [['read', '課題文を読み解く', 1], ['thesis', '問いと主張を決める', 1], ['src', '資料を集める', 3], ['outline', '構成を組む', 2], ['write', '書く（Wordなど）', 3], ['check', '点検して提出', 1]],
-    checks: ['主張が1つで、序論と結論で同じことを言っている', '全部の段落が主張を支えている', '根拠のない段落がない（感想になっていない）', '予想される反論に答えている', '自分でも気づいていない前提を点検した', '引用と参考文献リストが1対1で対応している', '引用した文献は、すべて原典を自分で確認した'],
+    name: 'レポート', note: '問いを立てて、資料を根拠に主張する', thesis: true, src: true, outline: 'report',
+    steps: [['ask', '課題文が何を求めているか決める', 1], ['claim', '問いと主張を1行で書く', 1], ['src', '資料を集める', 3], ['outline', '構成を組む', 2], ['write', '書いて、提出前に見直す', 4]],
+    review: ['主張は1つで、序論と結論で同じことを言っているか', '根拠（資料）のない段落がないか（感想になっていないか）', '引用と参考文献リストが1対1で対応しているか'],
   },
   essay: {
     name: '小論文・論述', note: '主張と理由を、決まった型で書く', thesis: true, src: false, outline: 'essay',
-    steps: [['read', '課題文を読み解く', 1], ['thesis', '主張を決める', 1], ['outline', '構成を組む', 1], ['write', '書く', 2], ['check', '点検して提出', 1]],
-    checks: ['最初に主張を言っている', '問いの言葉（説明せよ・論ぜよ・比較せよ）に合った書き方になっている', '理由と具体例がつながっている（だから・なぜなら・一方で）', '結論が序論の主張とずれていない'],
+    steps: [['ask', '課題文が何を求めているか決める', 1], ['claim', '主張を1行で書く', 1], ['outline', '構成を組む', 1], ['write', '書いて、提出前に見直す', 3]],
+    review: ['最初に主張を言っているか', '理由と具体例が「だから・なぜなら」でつながっているか'],
   },
   summary: {
-    name: '報告・要約（実験・調査・文献）', note: '調べたこと・分かったことを整理して伝える', thesis: false, src: true, outline: 'summary',
-    steps: [['read', '課題文を読み解く', 1], ['src', '資料・データを整理する', 3], ['outline', '構成を組む', 1], ['write', '書く', 3], ['check', '点検して提出', 1]],
-    checks: ['事実（結果・要約）と自分の考えを分けて書いている', '方法や手順を、他の人がたどれるくらい書いた', '図表に番号・タイトル・出典を付けた', '引用と参考文献リストが1対1で対応している'],
-  },
-  reaction: {
-    name: 'リアクションペーパー・感想', note: '授業ごとの短い振り返り', thesis: false, src: false, outline: null,
-    steps: [['read', '授業の要点を書き出す', 1], ['write', '書く', 1], ['check', '見直して提出', 1]],
-    checks: ['授業の内容を1つ以上、具体的に挙げた', '感想だけでなく、自分の考えや疑問を書いた'],
+    name: '報告・要約', note: '実験・調査・文献の内容をまとめる', thesis: false, src: true, outline: 'summary',
+    steps: [['ask', '課題文が何を求めているか決める', 1], ['src', '資料・データを整理する', 3], ['outline', '構成を組む', 1], ['write', '書いて、提出前に見直す', 4]],
+    review: ['事実（結果・要約）と自分の考えを分けて書いているか', '引用と参考文献リストが1対1で対応しているか'],
   },
   present: {
-    name: '発表・プレゼン・レジュメ', note: 'ゼミの担当・グループ発表など', thesis: true, src: true, outline: 'present',
-    steps: [['read', '課題と担当範囲を確認', 1], ['thesis', '問いと結論を決める', 1], ['src', '資料を集める', 2], ['outline', '構成を組む', 1], ['make', 'スライド・レジュメを作る', 3], ['rehearse', '通しで練習する', 1], ['check', '点検して本番', 1]],
-    checks: ['最初に結論（言いたいこと）を言っている', '時間内に収まる（通しで計った）', 'スライド・レジュメに出典を書いた', '想定される質問に答えを用意した'],
-  },
-  drill: {
-    name: '問題・プリント', note: '演習問題・小テスト・計算課題など', thesis: false, src: false, outline: null,
-    steps: [['read', '範囲と提出方法を確認', 1], ['solve', '解く', 3], ['review', '答え合わせ・見直し', 1], ['check', '提出', 1]],
-    checks: ['全問解いた（空欄がない）', '途中式や理由も書いた', '答え合わせ・見直しをした'],
-  },
-  lang: {
-    name: '語学（予習・和訳・作文・音読）', note: '外国語の授業の課題', thesis: false, src: false, outline: null,
-    steps: [['read', '範囲と指示を確認', 1], ['work', '予習・和訳・作文をする', 2], ['practice', '音読・確認', 1], ['check', '提出', 1]],
-    checks: ['分からなかった単語・表現をメモした', '声に出して確認した'],
+    name: '発表・プレゼン', note: 'ゼミの担当・グループ発表・レジュメ', thesis: true, src: true, outline: 'present',
+    steps: [['ask', '課題と担当範囲を確かめる', 1], ['claim', '問いと結論を1行で書く', 1], ['src', '資料を集める', 2], ['outline', '構成を組む', 1], ['write', 'スライド・レジュメを作って、通しで練習する', 4]],
+    review: ['最初に結論を言っているか', '通しで計って時間内に収まるか', 'スライド・レジュメに出典を書いたか'],
   },
   other: {
-    name: 'その他', note: '上のどれにも当てはまらない課題', thesis: false, src: false, outline: null,
-    steps: [['read', '課題文を読み解く', 1], ['work', '作業する', 3], ['check', '点検して提出', 1]],
-    checks: [],
+    name: 'そのほかの課題', note: 'リアクションペーパー・プリント・語学の予習など', thesis: false, src: false, outline: null,
+    steps: [], review: [],
   },
 };
-const COMMON_CHECKS = ['課題文が聞いていることに答えている', '字数・分量を守っている', '書式・ファイル形式・ファイル名・学籍番号を確認した', '提出方法と締切を確認した', 'AIの使い方が授業のルールどおり（必要なら使ったことを明記した）'];
-const TASK_ASKS = ['', '説明する（定義・仕組み）', '論じる（自分の意見を根拠つきで）', '比較する（共通点・相違点）', '分析・考察する（理由・原因）', '要約する', '報告する（実験・調査）', '感想・振り返り', 'その他'];
+const COMMON_REVIEW = ['課題文が聞いていることに答えているか', '字数・書式・提出方法が条件どおりか'];
+const TASK_ASKS = ['', '説明する（定義・仕組み）', '論じる（自分の意見を根拠つきで）', '比較する（共通点・相違点）', '分析・考察する（理由・原因）', '要約する', '報告する（実験・調査）', 'その他'];
 const TASK_AI = { '?': 'まだ確認していない', no: '使ってはいけない', note: '使ったら明記すれば使える', ok: '使ってよい' };
-const SELF_RATES = { low: 'がんばろう', mid: '優秀までもう一歩', high: '優秀' };
 // 構成のひな形: [名前, ここに書くこと, 分量の割合%]
 const OUTLINES = {
   report: [['序論', '問い・主張・この先の流れ', 10], ['本論1', '根拠1と、それで主張が言える理由', 27], ['本論2', '根拠2と、それで主張が言える理由', 27], ['本論3', '予想される反論と、それへの応答', 26], ['結論', '主張をもう一度・言えることの範囲', 10]],
@@ -2085,33 +2065,57 @@ const OUTLINES = {
 };
 const ttype = (t) => TASK_TYPES[t.type] || TASK_TYPES.other;
 
+// 前の作り（種類が8つ・資料の欄が3つ・条件が2欄）のデータを、今の形に寄せる
+function fixTask(t) {
+  if (!TASK_TYPES[t.type]) t.type = 'other';
+  t.sources = (t.sources || []).map((s) => (s.memo !== undefined ? s
+    : { id: s.id, ref: s.ref || null, cite: s.cite || '', memo: [s.quote, s.use].filter((v) => (v || '').trim()).join('\n'), checked: !!s.checked }));
+  if (t.cond === undefined) t.cond = [t.format, t.submit].filter((v) => (v || '').trim()).join('・');
+  for (const k of ['steps', 'checks', 'self', 'format', 'submit', 'aiRule']) delete t[k];
+  t.outline = (t.outline || []).map(({ src, ...o }) => o);
+  t.aiLog = (t.aiLog || []).map(({ how, ...x }) => x);
+  return t;
+}
+let tasksFixedFor = null; // 読み込み直したデータにも一度だけ fixTask をかける
+const tasks = () => {
+  if (!state.tasks) state.tasks = [];
+  if (tasksFixedFor !== state) { state.tasks.forEach(fixTask); tasksFixedFor = state; }
+  return state.tasks;
+};
+const findTask = (id) => tasks().find((t) => t.id === id);
+
 function newTask(d) {
   const type = TASK_TYPES[d.type] ? d.type : 'other';
-  const tt = TASK_TYPES[type];
   return {
-    id: uid(), type, name: clip(d.name, 80) || tt.name, course: clip(d.course, 60), due: d.due || '', created: today(),
-    prompt: String(d.prompt || ''), ask: '', len: '', format: '', submit: '', ai: '?', aiRule: '', aiTool: '',
-    q: '', claim: '', sources: [], steps: {}, checks: {}, aiLog: [], self: '', result: '', next: '', doneAt: null,
-    outline: (OUTLINES[tt.outline] || []).map(([name, hint, pct]) => ({ id: uid(), name, hint, pct, note: '', src: [] })),
+    id: uid(), type, name: clip(d.name, 80) || TASK_TYPES[type].name, course: clip(d.course, 60), due: d.due || '', created: today(),
+    prompt: String(d.prompt || ''), ask: '', len: '', cond: '', ai: '?', aiTool: '',
+    q: '', claim: '', sources: [], aiLog: [], result: '', next: '', doneAt: null,
+    outline: (OUTLINES[TASK_TYPES[type].outline] || []).map(([name, hint, pct]) => ({ id: uid(), name, hint, pct, note: '' })),
   };
 }
 
-// 締切から逆算して、手順ごとの目安日を決める（作った日から締切までを重みで割り振る）
-function taskPlan(t) {
+// 書いた欄から、手順が済んだかを決める（「書く」はアプリの外なので、提出するまで残る）
+const stepDone = (t, k) => ({
+  ask: !!t.ask, claim: !!t.claim.trim(), src: t.sources.length > 0, outline: t.outline.some((o) => o.note.trim()),
+}[k] || false);
+// 締切から逆算して、次にやることの目安日を出す（作った日から締切までを重みで割り振る）
+function taskNext(t) {
+  if (t.doneAt) return null;
   const steps = ttype(t).steps;
+  if (!steps.length) return { label: '提出する', date: t.due || null };
   const total = steps.reduce((a, s) => a + s[2], 0);
   const start = new Date((t.created || today()) + 'T00:00:00');
-  const end = t.due ? new Date(t.due + 'T00:00:00') : null;
-  const span = end ? Math.max(0, Math.round((end - start) / 864e5)) : 0;
+  const span = t.due ? Math.max(0, Math.round((new Date(t.due + 'T00:00:00') - start) / 864e5)) : 0;
   let cum = 0;
-  return steps.map(([k, label, w]) => {
+  for (const [k, label, w] of steps) {
     cum += w;
+    if (stepDone(t, k)) continue;
     let date = null;
-    if (end) { const d = new Date(start); d.setDate(d.getDate() + Math.round((span * cum) / total)); date = ymd(d); }
-    return { k, label, date, done: !!(t.steps || {})[k] };
-  });
+    if (t.due) { const d = new Date(start); d.setDate(d.getDate() + Math.round((span * cum) / total)); date = ymd(d); }
+    return { label, date };
+  }
+  return { label: '提出する', date: t.due || null };
 }
-const taskNow = (t) => taskPlan(t).find((s) => !s.done) || null;
 function dueLeft(t) {
   if (!t.due) return '締切未設定';
   const d = -daysAgo(t.due);
@@ -2119,10 +2123,15 @@ function dueLeft(t) {
 }
 const mdText = (s) => (s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}` : '');
 const openTasks = () => tasks().filter((t) => !t.doneAt).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+const nextLine = (t) => {
+  const n = taskNext(t);
+  if (!n) return '';
+  const late = n.date && n.date < today();
+  return `${late ? '遅れ気味：' : '次：'}${esc(n.label)}${n.date && n.label !== '提出する' ? `（目安 ${mdText(n.date)}）` : ''}`;
+};
 // 分量の欄から「2000字」「10分」などを読み取り、構成の各節の目安を出す
 function parseLen(s) {
-  const v = String(s || '').normalize('NFKC');
-  const m = v.match(/(\d[\d,]*)\s*(字|文字|分|words?|語)?/i);
+  const m = String(s || '').normalize('NFKC').match(/(\d[\d,]*)\s*(字|文字|分|words?|語)?/i);
   if (!m) return null;
   const n = parseInt(m[1].replace(/,/g, ''), 10);
   const u = m[2] ? (/分/.test(m[2]) ? '分' : /word|語/i.test(m[2]) ? '語' : '字') : '字';
@@ -2135,18 +2144,12 @@ const secTarget = (t, o) => {
   return `目安 ${L.u === '分' ? Math.max(0.5, Math.round(v * 2) / 2) : Math.round(v / 10) * 10}${L.u}`;
 };
 
-/* ホームのカード: 進行中の課題を締切の近い順に、今日やる手順と一緒に出す */
+/* ホームのカード: 進行中の課題を締切の近い順に、次にやることと一緒に出す */
 function taskHomeCard() {
   const list = openTasks();
   if (!list.length) return '';
-  const rows = list.slice(0, 3).map((t) => {
-    const now = taskNow(t);
-    const late = now && now.date && now.date < today();
-    return `<a class="qrow ${late ? '' : 'alt'}" href="#/t/${t.id}">
-      <span class="qmain"><b>${esc(t.name)}</b><small>${t.course ? `${esc(t.course)} ・ ` : ''}${dueLeft(t)}</small>
-        <small>${now ? `${late ? '遅れ気味：' : '次の作業：'}${esc(now.label)}${now.date ? `（目安 ${mdText(now.date)}）` : ''}` : 'あとは提出するだけ'}</small></span>
-      ${late ? '<span class="pill">遅れ</span>' : ''}</a>`;
-  }).join('');
+  const rows = list.slice(0, 3).map((t) => `<a class="qrow alt" href="#/t/${t.id}">
+      <span class="qmain"><b>${esc(t.name)}</b><small>${t.course ? `${esc(t.course)} ・ ` : ''}${dueLeft(t)}</small><small>${nextLine(t)}</small></span></a>`).join('');
   return `<section class="card dash-queue task-home">
     <div class="dash-h"><b>課題</b><a class="link-sm" href="#/tasks">${list.length > 3 ? `ほか${list.length - 3}件・` : ''}一覧</a></div>${rows}</section>`;
 }
@@ -2154,26 +2157,23 @@ function taskHomeCard() {
 function tasksView() {
   const f = ui.taskF || 'open';
   const all = tasks();
-  const list = f === 'done' ? all.filter((t) => t.doneAt).sort((a, b) => b.doneAt.localeCompare(a.doneAt)) : openTasks();
-  const card = (t) => {
-    const plan = taskPlan(t), done = plan.filter((s) => s.done).length, now = taskNow(t);
-    return `<a class="card mat" href="#/t/${t.id}">
+  const done = all.filter((t) => t.doneAt);
+  const list = f === 'done' ? done.sort((a, b) => b.doneAt.localeCompare(a.doneAt)) : openTasks();
+  const card = (t) => `<a class="card mat" href="#/t/${t.id}">
       <div class="mat-head"><div><div class="mat-name">${esc(t.name)}</div>
         <div class="mute small">${esc(ttype(t).name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div></div>
         ${t.doneAt ? `<span class="badge s-new">提出 ${mdText(t.doneAt)}</span>` : t.due ? `<span class="pill">${mdText(t.due)}</span>` : ''}</div>
-      <div class="progress"><i style="width:${(done / plan.length) * 100}%"></i></div>
-      <div class="mute small" style="margin-top:6px">${t.doneAt ? (t.self ? `自己評価：${SELF_RATES[t.self]}` : '提出済み') : `${dueLeft(t)} ・ ${now ? `次：${esc(now.label)}` : 'あとは提出するだけ'}`}</div></a>`;
-  };
+      <div class="mute small">${t.doneAt ? (t.result ? esc(t.result) : '提出済み') : `${dueLeft(t)} ・ ${nextLine(t)}`}</div></a>`;
   const body = `<nav class="tabs"><a href="#/tasks" data-act="task-f" data-v="open" class="${f === 'open' ? 'on' : ''}">進行中 ${openTasks().length}</a>
-      <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${all.filter((t) => t.doneAt).length}</a></nav>
+      <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${done.length}</a></nav>
     ${list.map(card).join('') || `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
-      <p>レポート・小論文・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは「書く前の準備」と「提出前の点検」をします。</p></section>`}
+      <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p></section>`}
     <a class="btn block primary" href="#/tasks/new">＋ 課題を追加</a>`;
   render({ title: '課題', tab: 'tasks', body });
 }
 
 function taskForm() {
-  const pick = ui.taskType || 'report';
+  const pick = TASK_TYPES[ui.taskType] ? ui.taskType : 'report';
   const body = `<section class="card"><form data-form="task-new">
     <label>種類</label>
     <div class="type-list">${Object.entries(TASK_TYPES).map(([k, v]) => `<label class="type-opt"><input type="radio" name="type" value="${k}" ${k === pick ? 'checked' : ''}>
@@ -2183,7 +2183,6 @@ function taskForm() {
       <div><label>締切</label><input class="inp" type="date" name="due" min="${today()}"></div></div>
     <label>課題文（任意・あとで貼ってもOK）</label>
     <textarea name="prompt" style="min-height:110px" placeholder="シラバスや課題の指示をそのまま貼り付け"></textarea>
-    <p class="mute small">締切を入れると、作業の目安日を逆算してホームに出します。</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加する</button></div>
   </form></section>`;
   render({ title: '課題を追加', back: '/tasks', body });
@@ -2196,117 +2195,104 @@ const fold = (key, title, open, inner, sub = '') => `<details class="card fold" 
 
 function taskView(t) {
   const tt = ttype(t);
-  const plan = taskPlan(t);
-  const now = taskNow(t);
+  const light = !tt.steps.length;
   const prev = tasks().filter((x) => x.id !== t.id && x.doneAt && x.next && x.type === t.type).sort((a, b) => b.doneAt.localeCompare(a.doneAt))[0];
-  const stepRows = plan.map((s) => {
-    const late = !s.done && s.date && s.date < today();
-    return `<button class="step ${s.done ? 'done' : ''} ${now && now.k === s.k ? 'cur' : ''}" data-act="task-step" data-t="${t.id}" data-k="${s.k}">
-      <span class="box">${s.done ? '✓' : ''}</span><span class="nm">${esc(s.label)}</span>
-      <span class="mute small ${late ? 'late' : ''}">${s.date ? `${late ? '遅れ ' : ''}${mdText(s.date)}` : ''}</span></button>`;
-  }).join('');
   const head = `<section class="card">
     <div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>
-    <div class="panel-title">${dueLeft(t)}</div>
-    ${now ? `<div class="mute small">次の作業：<b class="cur-step">${esc(now.label)}</b></div>` : '<div class="mute small">全部の手順が終わりました。いちばん下で提出を記録できます。</div>'}
-    <div class="steps">${stepRows}</div>
+    <div class="panel-title">${t.doneAt ? `${mdText(t.doneAt)} に提出しました` : dueLeft(t)}</div>
+    ${t.doneAt ? '' : `<div class="next-line">${nextLine(t)}</div>`}
     ${prev ? `<div class="warn">前回の「${esc(prev.name)}」で次に活かすと書いたこと：${esc(prev.next)}</div>` : ''}
   </section>`;
 
-  const filled = !!(t.prompt.trim() && t.ask);
-  const secRead = fold('read', '課題文と条件', !filled, `
+  // そのほかの課題: 課題文・締切・提出だけ
+  if (light) {
+    const body = `${head}<section class="card">
+      <label style="margin-top:0">課題の内容・メモ</label><textarea ${tf(t, 'prompt')} style="min-height:110px" placeholder="範囲・指示・提出方法など">${esc(t.prompt)}</textarea>
+      <label>締切</label><input class="inp" type="date" ${tf(t, 'due', 'data-rr="1"')} value="${esc(t.due)}">
+      </section>${doneSection(t)}${footer(t)}`;
+    return render({ title: t.name, back: '/tasks', body });
+  }
+
+  const secRead = fold('read', '課題文と条件', !(t.prompt.trim() && t.ask), `
     <label>課題文</label><textarea ${tf(t, 'prompt')} style="min-height:110px" placeholder="シラバスや課題の指示をそのまま貼り付け">${esc(t.prompt)}</textarea>
     <label>何を求められているか</label>
-    <select ${tf(t, 'ask')}>${TASK_ASKS.map((a) => `<option value="${esc(a)}" ${t.ask === a ? 'selected' : ''}>${a || '選ぶ'}</option>`).join('')}</select>
+    <select ${tf(t, 'ask', 'data-rr="1"')}>${TASK_ASKS.map((a) => `<option value="${esc(a)}" ${t.ask === a ? 'selected' : ''}>${a || '選ぶ'}</option>`).join('')}</select>
     <p class="mute small" style="margin:4px 0 0">問いの言葉（説明せよ・論ぜよ・比較せよ）で書くことが変わります。ここを外すと、詳しく書いても点になりません。</p>
-    <div class="field-row"><div><label>字数・分量</label><input class="inp" ${tf(t, 'len')} value="${esc(t.len)}" placeholder="例: 2000字 / 10分"></div>
+    <div class="field-row"><div><label>字数・分量</label><input class="inp" ${tf(t, 'len', 'data-rr="1"')} value="${esc(t.len)}" placeholder="例: 2000字 / 10分"></div>
       <div><label>締切</label><input class="inp" type="date" ${tf(t, 'due', 'data-rr="1"')} value="${esc(t.due)}"></div></div>
-    <label>書式・形式</label><input class="inp" ${tf(t, 'format')} value="${esc(t.format)}" placeholder="例: Word・A4・表紙あり・参考文献はAPA">
-    <label>提出方法</label><input class="inp" ${tf(t, 'submit')} value="${esc(t.submit)}" placeholder="例: Moodleに提出・紙で授業時に">
+    <label>書式・提出方法</label><input class="inp" ${tf(t, 'cond')} value="${esc(t.cond)}" placeholder="例: Word・A4・Moodleに提出">
     <label>生成AIの扱い（シラバスや先生の指示）</label>
-    <select ${tf(t, 'ai', 'data-rr="1"')}>${Object.entries(TASK_AI).map(([k, v]) => `<option value="${k}" ${t.ai === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-    <input class="inp" style="margin-top:6px" ${tf(t, 'aiRule')} value="${esc(t.aiRule)}" placeholder="指示の文をそのまま写しておく（任意）">`,
-    filled ? esc(t.ask) : '');
+    <select ${tf(t, 'ai', 'data-rr="1"')}>${Object.entries(TASK_AI).map(([k, v]) => `<option value="${k}" ${t.ai === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`,
+    t.ask ? esc(t.ask) : '');
 
   const secThesis = tt.thesis ? fold('thesis', '問いと主張', !t.claim.trim(), `
-    <p class="mute small" style="margin:0">どちらも1行で書きます。1行で言えないなら、まだ決まっていない合図です。</p>
+    <p class="mute small" style="margin:0">どちらも1行で。1行で言えないなら、まだ決まっていない合図です。</p>
     <label>問い</label><input class="inp" ${tf(t, 'q')} value="${esc(t.q)}" placeholder="例: SNSは若者の政治参加を増やしたのか？">
     <label>${t.type === 'present' ? '結論（いちばん言いたいこと）' : '主張'}</label>
-    <input class="inp" ${tf(t, 'claim')} value="${esc(t.claim)}" placeholder="例: 関心は広げたが、投票には結びついていない">
-    ${t.claim.length > 80 ? '<div class="warn">主張が長めです。1つに絞れているか見直してみてください。</div>' : ''}`,
+    <input class="inp" ${tf(t, 'claim', 'data-rr="1"')} value="${esc(t.claim)}" placeholder="例: 関心は広げたが、投票には結びついていない">`,
     t.claim.trim() ? esc(t.claim) : '') : '';
 
+  const secSrc = tt.src ? fold('src', '資料', !t.sources.length, srcInner(t), srcSub(t)) : '';
+
+  const secs = t.outline.map((o) => `<div class="sec">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+        <input class="inp sec-name" ${tf(t, 'name', `data-o="${o.id}"`)} value="${esc(o.name)}">
+        <span class="mute small" style="white-space:nowrap">${secTarget(t, o)}</span>
+        <button class="icon-btn sm" data-act="task-sec-del" data-t="${t.id}" data-o="${o.id}" aria-label="削除">×</button></div>
+      <textarea ${tf(t, 'note', `data-o="${o.id}"`)} placeholder="${esc(o.hint || 'ここに書くこと')}">${esc(o.note)}</textarea></div>`).join('');
+  const secOutline = fold('outline', '構成', false, `
+    ${parseLen(t.len) ? '' : '<p class="mute small" style="margin:0 0 6px">「字数・分量」に 2000字 や 10分 と入れると、節ごとの目安が出ます。</p>'}
+    ${secs}
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="task-sec-add" data-t="${t.id}">＋ 節を追加</button>
+      <button class="btn sm primary" data-act="task-copy-outline" data-t="${t.id}">Word用にコピー</button></div>
+    <p class="mute small" style="margin:6px 0 0">問い・主張・構成・参考文献をまとめてコピーします。Wordに貼ればそのまま下書きになります。</p>`);
+
+  const review = [...tt.review, ...COMMON_REVIEW];
+  const secReview = `<details class="card fold" data-fold="review"><summary class="panel-title" style="font-size:15px">提出前に見直すこと</summary>
+    <ul class="review">${review.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
+
+  const secAi = t.ai === 'no' ? '' : fold('ai', 'AIに相談する', false, taskAiInner(t), t.aiLog.length ? `${t.aiLog.length}回` : '');
+
+  const body = `${head}${secRead}${secThesis}${secSrc}${secOutline}${secReview}${secAi}${doneSection(t)}${footer(t)}`;
+  render({ title: t.name, back: '/tasks', body });
+}
+const srcSub = (t) => {
+  const n = t.sources.filter((s) => !s.checked).length;
+  return t.sources.length ? `${t.sources.length}件${n ? `・原典未確認${n}` : ''}` : '';
+};
+function srcInner(t) {
   const books = state.materials.map((b) => {
     const opts = (b.chapters || []).flatMap((c) => c.items.map((o) => `<option value="${b.id}:${o.id}">${esc(c.name)} › ${esc(o.name)}</option>`));
     return opts.length ? `<optgroup label="${esc(b.name)}">${opts.join('')}</optgroup>` : '';
   }).join('');
-  const unchecked = t.sources.filter((s) => !s.checked).length;
-  const srcCards = t.sources.map((s, i) => {
+  const cards = t.sources.map((s, i) => {
     const f = s.ref && findItem(s.ref.mid, s.ref.iid);
-    return `<div class="src ${s.checked ? '' : 'unchecked'}">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b class="small">資料${i + 1}</b>
-        <button class="btn sm danger" data-act="task-src-del" data-t="${t.id}" data-s="${s.id}">削除</button></div>
-      ${f ? `<button class="chip" data-act="open-item" data-m="${f.book.id}" data-id="${f.it.id}">📖 ${esc(f.book.name)} › ${esc(f.it.name)}</button>` : ''}
-      <label>出典（著者・書名・年・ページ／第何回の授業）</label><input class="inp" ${tf(t, 'cite', `data-s="${s.id}"`)} value="${esc(s.cite)}" placeholder="例: 山田太郎『〇〇入門』△△社, 2020, p.45">
-      <label>内容・引用したい部分</label><textarea ${tf(t, 'quote', `data-s="${s.id}"`)}>${esc(s.quote)}</textarea>
-      <label>これで何が言えるか</label><input class="inp" ${tf(t, 'use', `data-s="${s.id}"`)} value="${esc(s.use)}" placeholder="例: 根拠1（関心は広がった）に使う">
-      <label class="check"><input type="checkbox" data-act="task-src-check" data-t="${t.id}" data-s="${s.id}" ${s.checked ? 'checked' : ''}> 原典を自分で開いて確認した</label>
-      ${s.checked ? '' : '<div class="mute small">未確認。存在しない文献や、確かめていない孫引きはいちばん危ないところです。</div>'}
+    return `<div class="src">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b class="small">資料${i + 1}${f ? `　📖 ${esc(f.book.name)} › ${esc(f.it.name)}` : ''}</b>
+        <button class="icon-btn sm" data-act="task-src-del" data-t="${t.id}" data-s="${s.id}" aria-label="削除">×</button></div>
+      <input class="inp" ${tf(t, 'cite', `data-s="${s.id}"`)} value="${esc(s.cite)}" placeholder="出典（例: 山田太郎『〇〇入門』△△社, 2020, p.45）">
+      <textarea ${tf(t, 'memo', `data-s="${s.id}"`)} placeholder="メモ（引用したい部分・これで何が言えるか）">${esc(s.memo)}</textarea>
+      ${f ? '' : `<button class="chip ${s.checked ? 'on' : ''}" style="margin-top:6px" data-act="task-src-check" data-t="${t.id}" data-s="${s.id}">${s.checked ? '原典を確認済み' : '原典をまだ確認していない'}</button>`}
     </div>`;
   }).join('');
-  const srcInner = `${srcCards || '<p class="mute small" style="margin:0">本・論文・記事・授業ノートなど、主張の根拠にする資料を1枚ずつカードにします。</p>'}
+  return `${cards || '<p class="mute small" style="margin:0">本・論文・記事など、根拠にする資料を1件ずつ入れます。出典は参考文献リストにそのまま使えます。</p>'}
     <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="task-src-add" data-t="${t.id}">＋ 資料を追加</button></div>
-    ${books ? `<label>授業ノート（範囲マップの項目）から追加</label><select id="task-src-item">${books}</select>
-      <div class="row" style="margin-top:8px"><button class="btn sm" data-act="task-src-item" data-t="${t.id}">この項目を資料にする</button></div>` : ''}`;
-  const secSrc = fold('src', '資料カード', tt.src && !t.sources.length, srcInner,
-    t.sources.length ? `${t.sources.length}枚${unchecked ? `・未確認${unchecked}` : ''}` : '');
-
-  const L = parseLen(t.len);
-  const secs = t.outline.map((o, i) => {
-    const body = i > 0 && i < t.outline.length - 1;
-    const needSrc = tt.src && body && !o.src.length && o.name !== '質疑の準備';
-    return `<div class="sec ${needSrc ? 'nosrc' : ''}">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-        <input class="inp sec-name" ${tf(t, 'name', `data-o="${o.id}"`)} value="${esc(o.name)}">
-        <span class="mute small" style="white-space:nowrap">${secTarget(t, o)}</span>
-        <button class="icon-btn sm" data-act="task-sec-up" data-t="${t.id}" data-o="${o.id}" aria-label="上へ" ${i ? '' : 'disabled'}>↑</button>
-        <button class="icon-btn sm" data-act="task-sec-del" data-t="${t.id}" data-o="${o.id}" aria-label="削除">×</button></div>
-      <textarea ${tf(t, 'note', `data-o="${o.id}"`)} placeholder="${esc(o.hint || 'ここに書くこと')}">${esc(o.note)}</textarea>
-      ${t.sources.length ? `<div class="chips" style="margin-top:6px">${t.sources.map((s, j) => `<button class="chip ${o.src.includes(s.id) ? 'on' : ''}" data-act="task-sec-src" data-t="${t.id}" data-o="${o.id}" data-s="${s.id}">資料${j + 1}</button>`).join('')}</div>` : ''}
-      ${needSrc ? '<div class="mute small" style="margin-top:4px">根拠になる資料がまだありません（感想になりやすいところ）</div>' : ''}
-    </div>`;
-  }).join('');
-  const secOutline = tt.outline ? fold('outline', '構成（アウトライン）', false, `
-    ${tt.thesis ? `<div class="rv-note" style="margin-top:0">問い：${esc(t.q) || '<span class="mute">（未記入）</span>'}\n${t.type === 'present' ? '結論' : '主張'}：${esc(t.claim) || '<span class="mute">（未記入）</span>'}</div>` : ''}
-    ${L ? '' : '<p class="mute small">「字数・分量」に 2000字 や 10分 と入れると、節ごとの目安が出ます。</p>'}
-    ${secs}
-    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="task-sec-add" data-t="${t.id}">＋ 節を追加</button>
-      <button class="btn sm primary" data-act="task-copy-outline" data-t="${t.id}">Word用にコピー</button></div>
-    <p class="mute small" style="margin:6px 0 0">コピーした構成をWordに貼って、そのまま本文の下書きにできます。</p>`, `${t.outline.length}節`) : '';
-
-  const checks = [...tt.checks, ...COMMON_CHECKS];
-  const nDone = checks.filter((c) => t.checks[c]).length;
-  const secCheck = fold('check', '提出前チェック', !!(now && now.k === 'check'), `
-    ${checks.map((c) => `<label class="check"><input type="checkbox" data-act="task-check" data-t="${t.id}" data-c="${esc(c)}" ${t.checks[c] ? 'checked' : ''}> ${esc(c)}</label>`).join('')}`,
-    `${nDone}/${checks.length}`);
-
-  const secAi = fold('ai', 'AIに相談する（壁打ち）', false, taskAiInner(t), t.aiLog.length ? `記録${t.aiLog.length}件` : '');
-
-  const secDone = fold('done', '提出と振り返り', !!t.doneAt || !now, `
-    ${t.doneAt ? `<div class="mute small">${mdText(t.doneAt)} に提出しました</div>
-      <div class="row" style="margin-top:6px"><button class="btn sm" data-act="task-undone" data-t="${t.id}">提出を取り消す</button></div>`
-      : `<button class="btn primary block" data-act="task-done" data-t="${t.id}">提出した</button>`}
-    <label>自己評価</label>
-    <div class="chips">${Object.entries(SELF_RATES).map(([k, v]) => `<button class="chip ${t.self === k ? 'on' : ''}" data-act="task-self" data-t="${t.id}" data-v="${k}">${v}</button>`).join('')}</div>
-    <label>返ってきた評価・コメント</label><textarea ${tf(t, 'result')} placeholder="例: B。根拠が授業の資料だけで弱いと言われた">${esc(t.result)}</textarea>
-    <label>次の課題で活かすこと</label><input class="inp" ${tf(t, 'next')} value="${esc(t.next)}" placeholder="例: 資料は授業外から2つ以上集める">
-    <p class="mute small" style="margin:4px 0 0">次に同じ種類の課題を作ると、いちばん上に出ます。</p>`);
-
-  const body = `${head}${secRead}${secThesis}${tt.src || tt.thesis ? secSrc : ''}${secOutline}${secCheck}${secAi}${!tt.src && !tt.thesis ? secSrc : ''}${secDone}
-    <div class="row grow"><button class="btn" data-act="task-type" data-t="${t.id}">種類を変える</button>
-      <button class="btn danger" data-act="task-del" data-t="${t.id}">この課題を削除</button></div>`;
-  render({ title: t.name, back: '/tasks', body });
+    ${books ? `<details style="margin-top:10px"><summary class="mute small" style="cursor:pointer">範囲マップの授業ノートから追加</summary>
+      <select id="task-src-item" style="margin-top:8px">${books}</select>
+      <div class="row" style="margin-top:8px"><button class="btn sm" data-act="task-src-item" data-t="${t.id}">この項目を資料にする</button></div></details>` : ''}`;
 }
+function doneSection(t) {
+  return `<section class="card">
+    ${t.doneAt ? `<div class="row" style="justify-content:space-between"><span class="mute small">${mdText(t.doneAt)} に提出</span>
+      <button class="btn sm" data-act="task-undone" data-t="${t.id}">提出を取り消す</button></div>`
+      : `<button class="btn primary block" data-act="task-done" data-t="${t.id}">提出した</button>`}
+    ${t.doneAt ? `<label>返ってきた評価・コメント</label><input class="inp" ${tf(t, 'result')} value="${esc(t.result)}" placeholder="例: B。根拠が授業の資料だけで弱い">
+      <label>次の課題で活かすこと</label><input class="inp" ${tf(t, 'next')} value="${esc(t.next)}" placeholder="例: 資料は授業外から2つ以上集める">
+      <p class="mute small" style="margin:4px 0 0">次に同じ種類の課題を作ると、いちばん上に出ます。</p>` : ''}
+  </section>`;
+}
+const footer = (t) => `<div class="row grow"><button class="btn" data-act="task-type" data-t="${t.id}">種類を変える</button>
+  <button class="btn danger" data-act="task-del" data-t="${t.id}">削除</button></div>`;
 
 /* AIは「本文を書かせる」のではなく、考えるのを手伝ってもらう使い方に絞る。
    プロンプトをコピーした時点で記録を残し、提出時に明記する文を作れるようにする。 */
@@ -2315,36 +2301,27 @@ function taskPrompts(t) {
   const no = '\n\n※本文の文章は書かないでください。私が自分で書きます。';
   const p = [{ k: 'read', label: '課題文の読み解き', text: `次の大学の課題文を読んで、何を求められているか（答えるべき問い・書き方の指示・評価されそうな点）を箇条書きで整理してください。${no}\n\n【課題文】\n${t.prompt || '（ここに課題文）'}` }];
   if (tt.thesis) p.push({ k: 'counter', label: '主張への反論', text: `次の問いと主張に対して、考えられる反論を強い順に3つ挙げてください。それぞれ、どんな資料があれば答えられるかも教えてください。${no}\n\n【問い】${t.q || '（未記入）'}\n【主張】${t.claim || '（未記入）'}` });
-  if (tt.outline) p.push({ k: 'gap', label: '構成の飛躍チェック', text: `次のレポートの構成で、論理が飛んでいるところ・根拠が足りないところ・課題文の問いからずれているところを指摘してください。直した文章は書かないでください。${no}\n\n【課題文】\n${t.prompt || '（未記入）'}\n\n${outlineText(t)}` });
+  p.push({ k: 'gap', label: '構成の飛躍チェック', text: `次の構成で、論理が飛んでいるところ・根拠が足りないところ・課題文の問いからずれているところを指摘してください。直した文章は書かないでください。${no}\n\n【課題文】\n${t.prompt || '（未記入）'}\n\n${outlineText(t)}` });
   if (t.type === 'present') p.push({ k: 'qa', label: '想定質問', text: `次の発表に対して、聞き手から出そうな質問を5つ挙げてください。答えは書かないでください。\n\n${outlineText(t)}` });
   return p;
 }
 function taskAiInner(t) {
-  if (t.ai === 'no') return '<p class="mute small" style="margin:0">この課題は、課題文と条件で「AIを使ってはいけない」にしています。</p>';
-  const log = t.aiLog.map((x) => `<div class="ai-log"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="small"><b>${mdText(x.d)}</b> ${esc(x.what)}</span>
-      <button class="btn sm danger" data-act="task-ai-del" data-t="${t.id}" data-l="${x.id}">削除</button></div>
-      <input class="inp" ${tf(t, 'how', `data-l="${x.id}"`)} value="${esc(x.how)}" placeholder="どう使ったか（例: 反論2を本論3に取り入れた）"></div>`).join('');
-  return `${t.ai === '?' ? '<div class="warn">まだAIの扱いを確認していません。先にシラバスや先生の指示を確かめてください。</div>' : ''}
-    <p class="mute small" style="margin:0 0 8px">プロンプトをコピーして、自分でAIアプリに送ります。本文は書かせず、考えるのを手伝ってもらう使い方だけを用意しています。コピーすると下に記録が残ります。</p>
+  return `${t.ai === '?' ? '<div class="warn" style="margin-top:0">AIを使ってよいか、先にシラバスや先生の指示を確かめてください。</div>' : ''}
+    <p class="mute small" style="margin:0 0 8px">コピーして、自分でAIアプリに貼り付けます。本文は書かせず、考えるのを手伝ってもらう相談だけです。</p>
     <div class="row">${taskPrompts(t).map((p) => `<button class="btn sm" data-act="task-ai-copy" data-t="${t.id}" data-k="${p.k}">${p.label}</button>`).join('')}</div>
-    ${log ? `<label>AIに相談した記録</label>${log}
-      <label>使ったAI</label><input class="inp" ${tf(t, 'aiTool')} value="${esc(t.aiTool)}" placeholder="例: ChatGPT・Claude">
-      <div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="task-ai-note" data-t="${t.id}">明記する文をコピー</button></div>
-      <p class="mute small" style="margin:4px 0 0">中身を確かめて、違うところは直してから使ってください。</p>` : ''}`;
+    ${t.aiLog.length ? `<label>相談した記録</label><div class="mute small">${t.aiLog.map((x) => `${mdText(x.d)} ${esc(x.what)}`).join('<br>')}</div>
+      <div class="field-row" style="margin-top:8px;align-items:center"><input class="inp" ${tf(t, 'aiTool')} value="${esc(t.aiTool)}" placeholder="使ったAI（例: ChatGPT）">
+        <button class="btn sm primary" style="flex:none" data-act="task-ai-note" data-t="${t.id}">明記する文をコピー</button></div>` : ''}`;
 }
 function aiNoteText(t) {
-  return `本課題の作成にあたり、生成AI（${t.aiTool || '使用したAI'}）を次の用途で使用した。\n`
-    + t.aiLog.map((x) => `・${x.what}${x.how ? `：${x.how}` : ''}`).join('\n')
-    + `\n本文の文章は自分で執筆した${t.sources.length && t.sources.every((s) => s.checked) ? '。引用した文献は、すべて原典を確認した' : ''}。`;
+  const uses = [...new Set(t.aiLog.map((x) => x.what))];
+  return `本課題の作成にあたり、生成AI（${t.aiTool || '使用したAI'}）を次の用途で使用した。\n${uses.map((w) => `・${w}`).join('\n')}`
+    + `\n本文の文章は自分で執筆した${t.sources.length && t.sources.every((s) => s.checked || s.ref) ? '。引用した文献は、すべて原典を確認した' : ''}。`;
 }
 function outlineText(t) {
-  const srcName = (id) => { const i = t.sources.findIndex((s) => s.id === id); return i < 0 ? '' : `資料${i + 1}`; };
   const head = ttype(t).thesis ? `【問い】${t.q}\n【${t.type === 'present' ? '結論' : '主張'}】${t.claim}\n\n` : '';
-  const secs = t.outline.map((o) => {
-    const tg = secTarget(t, o);
-    return `■ ${o.name}${tg ? `（${tg}）` : ''}\n${o.note || o.hint || ''}${o.src.length ? `\n（${o.src.map(srcName).filter(Boolean).join('・')}）` : ''}`;
-  }).join('\n\n');
-  const refs = t.sources.filter((s) => s.cite.trim()).map((s) => `${srcName(s.id)}: ${s.cite}`).join('\n');
+  const secs = t.outline.map((o) => { const tg = secTarget(t, o); return `■ ${o.name}${tg ? `（${tg}）` : ''}\n${o.note || o.hint || ''}`; }).join('\n\n');
+  const refs = t.sources.filter((s) => s.cite.trim()).map((s) => `・${s.cite}`).join('\n');
   return `${head}${secs}${refs ? `\n\n参考文献\n${refs}` : ''}`;
 }
 async function copyText(text, msg) {
@@ -2365,83 +2342,55 @@ function saveTaskField(el) {
   const k = el.dataset.tf;
   if (el.dataset.s) { const s = t.sources.find((x) => x.id === el.dataset.s); if (s) s[k] = el.value; }
   else if (el.dataset.o) { const o = t.outline.find((x) => x.id === el.dataset.o); if (o) o[k] = el.value; }
-  else if (el.dataset.l) { const x = t.aiLog.find((y) => y.id === el.dataset.l); if (x) x[k] = el.value; }
   else t[k] = el.value;
   save();
 }
 
 const taskActs = {
   'task-f'(el) { ui.taskF = el.dataset.v; route(); },
-  'task-step'(el) {
-    const t = findTask(el.dataset.t); const k = el.dataset.k;
-    t.steps = { ...t.steps, [k]: !t.steps[k] }; if (!t.steps[k]) delete t.steps[k];
-    save(); rerender();
-  },
-  'task-check'(el) {
-    const t = findTask(el.dataset.t); const c = el.dataset.c;
-    if (el.checked) t.checks[c] = true; else delete t.checks[c];
-    save(); rerender();
-  },
   'task-src-add'(el) {
     const t = findTask(el.dataset.t);
-    t.sources.push({ id: uid(), ref: null, cite: '', quote: '', use: '', checked: false }); save(); rerender();
+    t.sources.push({ id: uid(), ref: null, cite: '', memo: '', checked: false }); save(); rerender();
   },
   'task-src-item'(el) {
     const t = findTask(el.dataset.t);
     const [mid, iid] = (document.getElementById('task-src-item')?.value || '').split(':');
     const f = findItem(mid, iid); if (!f) return toast('項目を選んでください');
-    // 授業ノートは自分で書いたものなので、原典確認は済みとして扱う
-    t.sources.push({ id: uid(), ref: { mid, iid }, cite: `${f.book.name}「${f.it.name}」`, quote: f.it.note || '', use: '', checked: true });
+    t.sources.push({ id: uid(), ref: { mid, iid }, cite: `${f.book.name}「${f.it.name}」`, memo: f.it.note || '', checked: true });
     save(); toast('資料に追加しました'); rerender();
   },
   'task-src-check'(el) {
     const t = findTask(el.dataset.t); const s = t.sources.find((x) => x.id === el.dataset.s);
-    s.checked = el.checked; save(); rerender();
+    s.checked = !s.checked; save(); rerender();
   },
   async 'task-src-del'(el) {
-    if (!(await ask('この資料カードを削除しますか？'))) return;
+    if (!(await ask('この資料を削除しますか？'))) return;
     const t = findTask(el.dataset.t);
-    t.sources = t.sources.filter((x) => x.id !== el.dataset.s);
-    t.outline.forEach((o) => { o.src = o.src.filter((id) => id !== el.dataset.s); });
-    save(); rerender();
+    t.sources = t.sources.filter((x) => x.id !== el.dataset.s); save(); rerender();
   },
   'task-sec-add'(el) {
     const t = findTask(el.dataset.t);
     const at = Math.max(0, t.outline.length - 1); // 結論の前に入れる
-    t.outline.splice(at, 0, { id: uid(), name: `本論${at}`, hint: '', pct: 0, note: '', src: [] }); save(); rerender();
-  },
-  'task-sec-up'(el) {
-    const t = findTask(el.dataset.t); const i = t.outline.findIndex((o) => o.id === el.dataset.o);
-    if (i > 0) { [t.outline[i - 1], t.outline[i]] = [t.outline[i], t.outline[i - 1]]; save(); rerender(); }
+    t.outline.splice(at, 0, { id: uid(), name: '本論', hint: '', pct: 0, note: '' }); save(); rerender();
   },
   async 'task-sec-del'(el) {
     if (!(await ask('この節を削除しますか？'))) return;
     const t = findTask(el.dataset.t); t.outline = t.outline.filter((o) => o.id !== el.dataset.o); save(); rerender();
   },
-  'task-sec-src'(el) {
-    const t = findTask(el.dataset.t); const o = t.outline.find((x) => x.id === el.dataset.o); const s = el.dataset.s;
-    o.src = o.src.includes(s) ? o.src.filter((x) => x !== s) : [...o.src, s]; save(); rerender();
-  },
   'task-copy-outline'(el) { copyText(outlineText(findTask(el.dataset.t)), '構成をコピーしました'); },
   'task-ai-copy'(el) {
     const t = findTask(el.dataset.t); const p = taskPrompts(t).find((x) => x.k === el.dataset.k); if (!p) return;
     copyText(p.text, 'コピーしました。AIアプリに貼り付けてください');
-    t.aiLog.push({ id: uid(), d: today(), what: `${p.label}を相談`, how: '' }); save(); rerender();
+    t.aiLog.push({ id: uid(), d: today(), what: `${p.label}を相談` }); save(); rerender();
   },
-  'task-ai-del'(el) { const t = findTask(el.dataset.t); t.aiLog = t.aiLog.filter((x) => x.id !== el.dataset.l); save(); rerender(); },
   'task-ai-note'(el) { copyText(aiNoteText(findTask(el.dataset.t)), '明記する文をコピーしました'); },
-  'task-done'(el) {
-    const t = findTask(el.dataset.t); t.doneAt = today();
-    for (const s of ttype(t).steps) t.steps[s[0]] = true;
-    save(); toast('おつかれさま！提出を記録しました'); rerender();
-  },
+  'task-done'(el) { const t = findTask(el.dataset.t); t.doneAt = today(); save(); toast('おつかれさま！提出を記録しました'); rerender(); },
   'task-undone'(el) { const t = findTask(el.dataset.t); t.doneAt = null; save(); rerender(); },
-  'task-self'(el) { const t = findTask(el.dataset.t); t.self = t.self === el.dataset.v ? '' : el.dataset.v; save(); rerender(); },
-  async 'task-type'(el) {
+  'task-type'(el) {
     const t = findTask(el.dataset.t);
     const o = document.createElement('div');
     o.className = 'modal';
-    o.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true"><p>種類を選んでください。書いた内容は残ります（構成が空のときだけ、新しい種類のひな形を入れます）。</p>
+    o.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true"><p>種類を選んでください。書いた内容は残ります。</p>
       <div class="type-list">${Object.entries(TASK_TYPES).map(([k, v]) => `<button class="btn block ${k === t.type ? 'primary' : ''}" data-v="${k}" style="margin-top:6px">${esc(v.name)}</button>`).join('')}</div>
       <div class="row" style="margin-top:10px"><button class="btn block" data-v="">キャンセル</button></div></div>`;
     o.addEventListener('click', (e) => {
@@ -2451,14 +2400,15 @@ const taskActs = {
       const k = b && b.dataset.v;
       if (!k || !TASK_TYPES[k]) return;
       t.type = k;
-      if (!t.outline.some((x) => x.note.trim() || x.src.length)) t.outline = newTask({ type: k }).outline;
+      // 構成がまだ空なら、新しい種類のひな形に入れ替える
+      if (!t.outline.some((x) => x.note.trim())) t.outline = newTask({ type: k }).outline;
       save(); rerender();
     });
     document.body.appendChild(o);
   },
   async 'task-del'(el) {
     const t = findTask(el.dataset.t);
-    if (!(await ask(`「${t.name}」を削除しますか？資料カードや構成も消えます。`))) return;
+    if (!(await ask(`「${t.name}」を削除しますか？`))) return;
     state.tasks = tasks().filter((x) => x.id !== t.id); save(); go('/tasks');
   },
 };
@@ -2941,7 +2891,6 @@ function saveField(el) {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.act === 'nsel') return acts.nsel(el);
-  if (el.tagName === 'INPUT' && /^task-/.test(el.dataset.act || '')) return acts[el.dataset.act](el);
   if (el.dataset.tf) { clearTimeout(typingTimer); saveTaskField(el); if (el.dataset.rr) rerender(); return; }
   if (el.id === 'import') {
     const file = el.files[0]; if (!file) return;
