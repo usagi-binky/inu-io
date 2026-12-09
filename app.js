@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-48';
+const APP_VERSION = '2026.12.09-49';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1089,13 +1089,14 @@ function materialCard(m) {
 function mui(m) { return (ui.mats[m.id] = ui.mats[m.id] || { filter: null, sel: null, item: null }); }
 
 function detail(m, tab) {
+  if (m.deck) tab = 'q'; // 一問一答は、番号のグリッドも範囲マップも持たない
   const u = mui(m);
   const nums = allNums(m);
   const c = counts(m, nums);
   const dueN = dueList([m.id]).length;
   const body = `
     ${m.count ? `<section class="card">${bar(c, m.count)}${legend(c)}</section>` : ''}
-    <nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>
+    ${m.deck ? '' : `<nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>`}
     ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
       <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
       <a class="btn block" href="#/m/${m.id}/cards">カードを追加（貼り付け）</a>`
@@ -1105,8 +1106,8 @@ function detail(m, tab) {
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
-    ${tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
-    ${m.deck && tab === 'q' ? deckEditor(m) : ''}`;
+    ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
+    ${m.deck ? deckEditor(m) : ''}`;
   render({
     title: m.name, back: '/mats', body,
     actions: `<a class="icon-btn" href="#/m/${m.id}/edit" aria-label="教材の設定">⚙</a>`,
