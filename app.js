@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-45';
+const APP_VERSION = '2026.12.09-47';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1430,7 +1430,7 @@ const WIPES = [
   { k: 'map', label: '範囲マップ（章と項目まるごと）', has: (m) => (m.chapters || []).length },
   { k: 'memo', label: 'つまずきメモ（問題のメモ）', has: (m) => Object.values(m.questions).some((q) => (q.memo || '').trim()) },
   { k: 'judge', label: '判定と演習の記録（未着手に戻す）', has: (m) => Object.values(m.questions).some((q) => q.status !== 'new' || q.n) || itemsOf(m).some((i) => i.rv) },
-  { k: 'title', label: '問題の一言タイトル', has: (m) => Object.values(m.questions).some((q) => (q.title || '').trim()) },
+  { k: 'title', label: '問題の一言タイトル', has: (m) => !m.deck && Object.values(m.questions).some((q) => (q.title || '').trim()) },
   { k: 'page', label: '問題・解答PDFのページ登録', has: (m) => Object.values(m.questions).some((q) => q.page || q.apage) },
   { k: 'at', label: '音声の頭の位置の登録', has: (m) => Object.values(m.questions).some((q) => q.at != null) },
   { k: 'pdf', label: '添付したPDF', has: (m) => !!(m.pdf && (m.pdf.q || m.pdf.a)) },
@@ -1460,7 +1460,7 @@ async function wipe(m, keys) {
     if (has('title')) q.title = '';
     if (has('page')) { q.page = null; q.apage = null; }
     if (has('at')) q.at = null;
-    if (has('judge')) Object.assign(q, { status: 'new', streak: 0, due: null, last: null, n: 0 });
+    if (has('judge')) { Object.assign(q, { status: 'new', streak: 0, due: null, last: null, n: 0 }); delete q.c1; delete q.c2; delete q.over; }
     // 何も残っていない問題は記録ごと外す
     if (q.status === 'new' && !q.n && !q.memo && !q.title && !q.loc && !q.page && !q.apage && q.at == null && !(q.recs || []).length) delete m.questions[n];
   }
@@ -1597,6 +1597,7 @@ function parseAi(text) {
     if (clip(x.kind, 20) === DECK_KIND || (Array.isArray(x.cards) && !Array.isArray(x.chapters))) {
       const dm = createDeck(clip(x.name, 80) || `一問一答${i + 1}`);
       const rows = (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).map((c) => ({ q: clip(c && c.q, 300), a: clip(c && c.a, 300) })).filter((c) => c.q);
+      if (!rows.length) return null; // カードが1枚もない一問一答は作らない
       pushCards(dm, rows);
       return { key: clip(x.key, 40) || dm.name, m: dm };
     }
@@ -1635,7 +1636,8 @@ function parseAi(text) {
     const mat = { id: uid(), name, kind, count, questions, chapters };
     if (examMin >= 1 && examMin <= 600) mat.examMin = examMin;
     return { key: clip(x.key, 40) || name, m: mat };
-  });
+  }).filter(Boolean);
+  if (!mats.length) return { error: 'カードを読み取れませんでした。AIの返答に、問い（q）と答え（a）の組が入っているか確認してください。' };
   // links: key か教材名で問題側を探し、範囲が有効なものだけ残す
   let linkN = 0;
   for (const { m } of mats) for (const it of itemsOf(m)) {
@@ -1760,7 +1762,7 @@ photosynthesis｜光合成
 function parseCards(text) {
   const rows = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
-    let line = raw.replace(/^[\s　]*(?:[-*・●○]|\d+[.)．）])[\s　]*/, '').trim();
+    let line = raw.replace(/^[\s　]*(?:[・●○]|[-*](?=[\s　])|\d+[.)．）])[\s　]*/, '').trim();
     if (!line) continue;
     if (/^```/.test(line)) continue;
     const mm = line.match(/^(.*?)[｜|\t]\s*(.*)$/);
@@ -3359,6 +3361,7 @@ async function applyImport(text) {
     }
   }
   dropAudio();
+  s.materials.forEach((m) => { if (m.deck) m.kind = DECK_KIND; });
   state = markAiNotes(s); save();
   toast(failed ? `読み込みました（PDF ${failed}件は復元できませんでした）` : nPdf ? `PDF ${nPdf}件も含めて読み込みました` : '読み込みました');
   route();
