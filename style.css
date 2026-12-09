@@ -594,5 +594,5 @@ label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); ba
 button, [data-act], a, .dk-row { touch-action: manipulation; }
 
 /* ---------- 読み上げ ---------- */
-.spk { flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: var(--bg); box-shadow: var(--raise-xs); font-size: 16px; cursor: pointer; }
+.spk { flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: var(--bg); box-shadow: var(--raise-xs); font-size: 14px; color: var(--btn); padding: 0 0 0 2px; cursor: pointer; }
 .spk:active { box-shadow: var(--inset); }

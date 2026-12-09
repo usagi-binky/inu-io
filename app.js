@@ -1771,13 +1771,13 @@ function speakText(m, text, queue) {
 }
 // 読み上げボタン（行を押すと色が変わるので、ボタンは別のタップ先にする）
 const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] || '').trim()
-  ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">🔊</button>` : '');
+  ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">▶︎</button>` : '');
 
 function speechCard(m) {
   if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは英語の読み上げに対応していません。</div></section>`;
   const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>🔊 英語の読み上げ${m.tts ? '（オン）' : ''}</summary>
-    <p class="mute small" style="margin:0 0 8px">端末の音声で英語を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に🔊が出て、「英語を全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。</p>
+  return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>▶︎ 英語の読み上げ${m.tts ? '（オン）' : ''}</summary>
+    <p class="mute small" style="margin:0 0 8px">端末の音声で英語を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に▶︎が出て、「英語を全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。</p>
     <label>英語が書いてあるのは</label>${sel('tts', [['', '読み上げない'], ['q', '問い（英単語 → 日本語）'], ['a', '答え（日本語 → 英単語）']])}
     <label>速さ</label>${sel('ttsRate', [['0.7', 'ゆっくり'], ['0.85', 'やや遅め'], ['1', 'ふつう']])}
     <div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-act="speak-try" data-m="${m.id}">試し聞き</button></div></details>`;
@@ -1946,7 +1946,7 @@ function deckRun(m) {
           <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${spkBtn(m, n, 'a')}${spkBtn(m, n, 'q')}${dkBtn(cs[n])}</div>`;
   }).join('');
   const speakAll = speechOn(m, 'q') || (speechOn(m, 'a') && !asking)
-    ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">🔊 英語を全部読み上げる</button></div>` : '';
+    ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">▶︎ 英語を全部読み上げる</button></div>` : '';
   const body = `
     <div class="progress"><i style="width:${(dk.bi / total) * 100}%"></i></div>
     <div class="mute small" style="text-align:center">${asking ? '答える前に、自信で色を付ける' : '答えを見て、合っていたかで色を付け直す'}（${dk.bi + 1}/${total}）</div>
