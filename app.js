@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-4';
+const APP_VERSION = '2026.12.09-5';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2115,15 +2115,20 @@ const acts = {
     open.forEach((k) => { const d = document.querySelector(`details[data-fold="${k}"]`); if (d) d.open = true; });
   },
   sample() {
-    // 参考書(範囲マップ) + 演習プリント(50問)。演習の問題を参考書の項目に紐づけた状態で作る。
-    const drill = { id: uid(), name: '宅建 確認プリント（サンプル）', kind: '演習プリント', count: 50, questions: {}, chapters: [] };
+    // 英語の例: 参考書(範囲マップ) + リスニング模試(本番モード) + スピーキング練習(録音)。
+    // 問題・音声は入れない（自分の教材のPDF・音声を添付して使う）。演習の問題を参考書の項目に紐づけた状態で作る。
+    const listen = { id: uid(), name: '英語 リスニング模試（サンプル）', kind: '過去問', count: 40, examMin: 25, timer: true, questions: {}, chapters: [] };
+    const speak = { id: uid(), name: '英語 スピーキング練習（サンプル）', kind: '問題集', count: 10, timer: true, rec: true, questions: {}, chapters: [] };
     const book = {
-      id: uid(), name: '宅建 テキスト（サンプル）', kind: '参考書', count: 0, questions: {},
-      chapters: parseToc('権利関係\n  意思表示\n  抵当権\n  相続\n宅建業法\n  重要事項説明\n  8種制限\n法令上の制限\n  都市計画法'),
+      id: uid(), name: '英語 テキスト（サンプル）', kind: '参考書', count: 0, questions: {},
+      chapters: parseToc('リスニング\n  写真の描写\n  質問への応答\n  会話の聞き取り\n  説明文の聞き取り\nスピーキング\n  音読\n  写真を説明する\n  意見を述べる'),
     };
-    const ranges = ['1-5', '6-12', '13-14', '15-30', '31-40', '41-50'];
-    itemsOf(book).forEach((it, i) => { it.links = [{ mid: drill.id, range: ranges[i] }]; });
-    state.materials.push(book, drill); save(); route();
+    const links = [
+      [listen, '1-6'], [listen, '7-20'], [listen, '21-32'], [listen, '33-40'],
+      [speak, '1-2'], [speak, '3-4'], [speak, '5-10'],
+    ];
+    itemsOf(book).forEach((it, i) => { it.links = [{ mid: links[i][0].id, range: links[i][1] }]; });
+    state.materials.push(book, listen, speak); save(); route();
   },
   'practice-due'() { startPractice(dueList().map(({ mid, n }) => ({ mid, n })), '/'); },
   'practice-mat-due'(el) { startPractice(dueList([el.dataset.m]).map(({ mid, n }) => ({ mid, n })), `/m/${el.dataset.m}`); },
