@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-15';
+const APP_VERSION = '2026.12.09-16';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1061,16 +1061,14 @@ const welcomeCard = () => `<section class="card empty">
       <p>参考書で学んで、PDFやプリントで確認する使い方を想定しています。参考書は範囲マップ（章・項目・ノート）で管理し、演習用のPDFを添付した教材で解いて判定します。</p>
       <div class="row center"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
-const taskEntry = () => `<a class="card ai-entry" href="#/tasks"><div><div class="mat-name">課題モード</div>
-      <div class="mute small">レポート・発表・プリントなどの課題を、締切から逆算して進める</div></div><span class="ai-arrow">›</span></a>`;
 
 /* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
 function home() {
   const bk = needBackup();
   const body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
-    ${state.materials.length ? `${dashToday(dueList(), taskHomeCard() || (tasks().length ? '' : taskEntry()))}${itemReviewCard()}`
-      : `${welcomeCard()}${taskHomeCard() || (tasks().length ? '' : taskEntry())}`}`;
+    ${state.materials.length ? `${dashToday(dueList(), taskHomeCard())}${itemReviewCard()}`
+      : `${welcomeCard()}${taskHomeCard()}`}`;
   render({ title: 'Orbit', tab: 'home', body });
 }
 
