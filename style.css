@@ -500,3 +500,4 @@ label.type-opt input { margin-top: 3px; width: 18px; height: 18px; accent-color:
 label.type-opt small { display: block; color: var(--mute); font-size: 12px; }
 label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); background: var(--panel2); }
 .modal-box .type-list { max-height: 60vh; overflow: auto; }
+.inp.need { border-style: dashed; }

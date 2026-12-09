@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-7';
+const APP_VERSION = '2026.12.09-8';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1038,7 +1038,7 @@ function guideCard() {
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
     </ul>
     <div class="guide-sub">課題モード</div>
-    <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。</p>
+    <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。「AIでまとめて追加」では、シラバスや課題一覧から締切・条件ごと課題をまとめて作れます（問い・主張・構成は作りません）。</p>
     <div class="guide-sub">タイマー</div>
     <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問・問題集・演習プリント（と、音声を付けた参考書）は「本番モード」で試験全体の時間を計れます。</p>
     <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
@@ -2168,13 +2168,15 @@ function tasksView() {
       <a href="#/tasks" data-act="task-f" data-v="done" class="${f === 'done' ? 'on' : ''}">提出済み ${done.length}</a></nav>
     ${list.map(card).join('') || `<section class="card empty"><h2>${f === 'done' ? '提出済みの課題はまだありません' : '進行中の課題はありません'}</h2>
       <p>レポート・発表・プリントなど、大学の課題を締切から逆算して進めます。本文はWordなどで書き、ここでは書く前の準備をします。</p></section>`}
-    <a class="btn block primary" href="#/tasks/new">＋ 課題を追加</a>`;
+    <div class="row grow"><a class="btn primary" href="#/tasks/new">＋ 課題を追加</a><a class="btn" href="#/tasks/ai">AIでまとめて追加</a></div>`;
   render({ title: '課題', tab: 'tasks', body });
 }
 
 function taskForm() {
   const pick = TASK_TYPES[ui.taskType] ? ui.taskType : 'report';
-  const body = `<section class="card"><form data-form="task-new">
+  const body = `<a class="card ai-entry" href="#/tasks/ai"><div><div class="mat-name">AIでまとめて追加</div>
+      <div class="mute small">シラバスや課題一覧をAIに読ませて、締切・条件ごと一度に追加</div></div><span class="ai-arrow">›</span></a>
+  <section class="card"><form data-form="task-new">
     <label>種類</label>
     <div class="type-list">${Object.entries(TASK_TYPES).map(([k, v]) => `<label class="type-opt"><input type="radio" name="type" value="${k}" ${k === pick ? 'checked' : ''}>
       <span><b>${esc(v.name)}</b><small>${esc(v.note)}</small></span></label>`).join('')}</div>
@@ -2413,6 +2415,161 @@ const taskActs = {
   },
 };
 
+/* ---------- 課題をAIでまとめて追加 ----------
+   シラバスや課題一覧をAIアプリに自分で送り、返ってきたJSONを貼り付けて課題を一括で作る。
+   AIに埋めてもらうのは「条件」だけ。問い・主張・構成・資料は自分で考えるところなので作らせない。 */
+const TASK_AI_PROMPT = `あなたは学習アプリの「課題」データ作成を手伝います。
+添付・貼り付けたシラバスや課題の案内を読み、出てくる課題（レポート・小論文・発表・リアクションペーパー・小テスト・提出物など）を、下の形式のJSONだけで出力してください。説明文は不要です。
+
+## 形式
+\`\`\`json
+{
+  "tasks": [
+    {
+      "type": "report",
+      "name": "課題名（例: 期末レポート）",
+      "course": "授業名",
+      "due": "2027-01-20",
+      "when": "日付以外で書かれた締切（例: 第15回の授業まで）",
+      "prompt": "課題の指示文。書かれているとおりに写す",
+      "ask": "論じる",
+      "len": "2000字",
+      "cond": "書式・提出方法（例: Word・Moodleに提出）",
+      "ai": "?"
+    }
+  ]
+}
+\`\`\`
+
+## ルール
+- type は次のどれか。report（レポート）、essay（小論文・論述）、summary（実験・調査・文献の報告や要約）、present（発表・プレゼン・レジュメ）、other（リアクションペーパー・小テスト・プリント・語学の予習など、それ以外）。
+- due は、日付がはっきり書かれているときだけ書く。年も書かれていれば「YYYY-MM-DD」、月と日だけなら「MM-DD」。日付が書かれていなければ空文字にして、「第15回まで」「授業内」などは when に書く。日付を推測しない。
+- ask は、課題文が求めていることを次から1つ選ぶ。説明する、論じる、比較する、分析・考察する、要約する、報告する、その他。はっきりしなければ空文字にする。
+- ai は生成AIの扱い。シラバスや案内に「使ってはいけない」とあれば "no"、「使ったら明記する」なら "note"、「使ってよい」なら "ok"。何も書かれていなければ必ず "?" にする。書かれていないことから判断しない。
+- prompt・len・cond は書かれていることだけを写す。なければ空文字にする。
+- 課題の答え・主張・構成・参考文献は書かない。
+- 同じ課題を2回書かない。毎回の授業で出る同じ種類の提出物（毎回のリアクションペーパーなど）は1件にまとめ、when に「毎回」と書く。
+- 出力はJSONのコードブロック1つだけにする。`;
+
+const TASK_ASK_KEYS = [['説明', 1], ['論', 2], ['比較', 3], ['分析', 4], ['考察', 4], ['要約', 5], ['報告', 6], ['その他', 7]];
+// 「MM-DD」は、今日から見て次に来る日付にする（過ぎて30日以内なら今年のまま）
+function aiDue(v) {
+  const s = String(v || '').normalize('NFKC').trim().replace(/[/.年月]/g, '-').replace(/日$/, '');
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  let y, guessed = false;
+  if (m) y = +m[1];
+  else {
+    m = s.match(/^(\d{1,2})-(\d{1,2})$/);
+    if (!m) return { due: '', guessed: false };
+    m = [null, null, m[1], m[2]];
+    const now = new Date();
+    y = now.getFullYear();
+    const d = new Date(y, +m[2] - 1, +m[3]);
+    if ((now - d) / 864e5 > 30) y++;
+    guessed = true;
+  }
+  const d = new Date(y, +m[2] - 1, +m[3]);
+  if (d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return { due: '', guessed: false };
+  return { due: ymd(d), guessed };
+}
+function parseTaskAi(text) {
+  const j = extractJson(text);
+  const list = j && (Array.isArray(j.tasks) ? j.tasks : null);
+  if (!list || !list.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
+  const rows = list.slice(0, 60).map((x, i) => {
+    const type = TASK_TYPES[x.type] ? x.type
+      : /発表|プレゼン|レジュメ/.test(x.type || '') ? 'present' : /論述|小論/.test(x.type || '') ? 'essay'
+      : /報告|要約/.test(x.type || '') ? 'summary' : /レポート|report/i.test(x.type || '') ? 'report' : 'other';
+    const askRaw = clip(x.ask, 40);
+    const hit = TASK_ASK_KEYS.find(([k]) => askRaw.includes(k));
+    const { due, guessed } = aiDue(x.due);
+    const when = clip(x.when, 80);
+    const t = newTask({ type, name: clip(x.name, 80) || `課題${i + 1}`, course: x.course, due, prompt: clip(x.prompt, 4000) });
+    t.ask = hit ? TASK_ASKS[hit[1]] : '';
+    t.len = clip(x.len, 40);
+    t.cond = [when && `締切: ${when}`, clip(x.cond, 200)].filter(Boolean).join('・');
+    t.ai = TASK_AI[x.ai] ? x.ai : '?';
+    const dup = tasks().some((o) => o.name === t.name && o.course === t.course);
+    return { t, guessed, when, dup };
+  });
+  return { rows };
+}
+
+function taskAiView() {
+  const a = ui.taskAi || (ui.taskAi = { text: '', result: null });
+  const r = a.result;
+  const preview = r && r.rows ? `<section class="card"><form data-form="task-ai-create">
+      <div class="panel-title" style="font-size:15px">④ 確かめて追加</div>
+      <p class="mute small" style="margin:4px 0 6px">締切と種類はここで直せます。いらない課題は×で外してください。</p>
+      ${r.rows.length ? r.rows.map(({ t, guessed, when, dup }, i) => `<div class="ai-mat">
+        <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="min-width:0"><div class="mat-name">${esc(t.name)}</div>
+          <div class="mute small">${t.course ? esc(t.course) : '授業名なし'}${t.len ? ` ・ ${esc(t.len)}` : ''} ・ AI：${TASK_AI[t.ai]}</div></div>
+          <button class="icon-btn sm" type="button" data-act="task-ai-drop" data-i="${i}" aria-label="外す">×</button></div>
+        ${dup ? '<div class="mute small" style="color:var(--deep)">同じ名前の課題がもうあります</div>' : ''}
+        <div class="field-row"><div><label>種類</label><select name="type_${i}">${Object.entries(TASK_TYPES).map(([k, v]) => `<option value="${k}" ${k === t.type ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
+          <div><label>締切${guessed ? '（年はアプリが補いました）' : ''}</label><input class="inp ${t.due ? '' : 'need'}" type="date" name="due_${i}" value="${esc(t.due)}"></div></div>
+        ${!t.due ? `<div class="mute small" style="margin-top:4px">${when ? `日付なし（${esc(when)}）。分かれば入れてください` : '締切の日付が書かれていませんでした'}</div>` : ''}
+      </div>`).join('') : '<p class="mute small">追加する課題がありません。</p>'}
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" ${r.rows.length ? '' : 'disabled'}>${r.rows.length}件の課題を追加</button></div>
+    </form></section>` : r && r.error ? `<div class="warn">${esc(r.error)}</div>` : '';
+  const body = `
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="task-ai-prompt">プロンプトをコピー</button></div>
+      <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
+        <textarea id="task-ai-prompt" class="ai-prompt" readonly>${esc(TASK_AI_PROMPT)}</textarea></details>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">② AIに送る</div>
+      <p class="mute small" style="margin:4px 0 0">ChatGPT・Claude・GeminiなどのAIアプリに、シラバスのPDFやスクショ、Moodleなどの課題一覧を添付（または貼り付け）して、コピーしたプロンプトと一緒に送ります。何科目分でもまとめて送れます。</p>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
+      <textarea id="task-ai-input" style="margin-top:8px;min-height:140px" placeholder="AIの返答をそのまま全部貼り付け">${esc(a.text)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="task-ai-parse">読み取る</button></div>
+      <p class="mute small" style="margin:8px 0 0">AIが作るのは締切や条件だけです。問い・主張・構成は、課題を開いて自分で考えます。AIの扱いはシラバスに書いてなければ「まだ確認していない」になります。</p>
+    </section>
+    ${preview}`;
+  render({ title: 'AIでまとめて追加', back: '/tasks', body });
+}
+
+Object.assign(taskActs, {
+  async 'task-ai-prompt'() {
+    try { await navigator.clipboard.writeText(TASK_AI_PROMPT); toast('プロンプトをコピーしました'); }
+    catch (e) {
+      const d = document.getElementById('task-ai-prompt')?.closest('details'); if (d) d.open = true;
+      const t = document.getElementById('task-ai-prompt'); if (t) { t.focus(); t.select(); }
+      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
+    }
+  },
+  'task-ai-parse'() {
+    const a = ui.taskAi;
+    a.text = document.getElementById('task-ai-input').value;
+    a.result = parseTaskAi(a.text);
+    route();
+    if (a.result.rows) setTimeout(() => document.querySelector('form[data-form=task-ai-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  },
+  'task-ai-drop'(el) {
+    // 直した締切・種類を残したまま1件外す
+    const r = ui.taskAi.result;
+    keepTaskAiEdits();
+    r.rows.splice(+el.dataset.i, 1); rerender();
+  },
+});
+function keepTaskAiEdits() {
+  const f = document.querySelector('form[data-form=task-ai-create]');
+  const r = ui.taskAi && ui.taskAi.result;
+  if (!f || !r || !r.rows) return;
+  r.rows.forEach((row, i) => {
+    const ty = f.elements[`type_${i}`], du = f.elements[`due_${i}`];
+    if (ty && TASK_TYPES[ty.value] && ty.value !== row.t.type) {
+      const keep = row.t; const fresh = newTask({ type: ty.value });
+      keep.type = ty.value; keep.outline = fresh.outline;
+    }
+    if (du) row.t.due = du.value;
+  });
+}
+
 /* ---------- router ---------- */
 function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
@@ -2434,7 +2591,7 @@ function route() {
   if (p[0] === 'notes') return notesView();
   if (p[0] === 'recs') return recsView();
   if (p[0] === 'settings') return settingsView();
-  if (p[0] === 'tasks') return p[1] === 'new' ? taskForm() : tasksView();
+  if (p[0] === 'tasks') return p[1] === 'new' ? taskForm() : p[1] === 'ai' ? taskAiView() : tasksView();
   if (p[0] === 't' && p[1]) { const t = findTask(p[1]); return t ? taskView(t) : go('/tasks'); }
   go('/');
 }
@@ -2915,6 +3072,15 @@ document.addEventListener('submit', async (e) => {
     const t = newTask(d);
     tasks().push(t); save(); ui.taskType = t.type;
     return go(`/t/${t.id}`);
+  }
+  if (kind === 'task-ai-create') {
+    keepTaskAiEdits();
+    const rows = (ui.taskAi.result && ui.taskAi.result.rows) || [];
+    if (!rows.length) return;
+    rows.forEach(({ t }) => tasks().push(t)); save();
+    ui.taskAi = null; ui.taskF = 'open';
+    toast(`${rows.length}件の課題を追加しました`);
+    return go('/tasks');
   }
   if (kind === 'material') {
     const parsed = parseInt(d.count, 10);
