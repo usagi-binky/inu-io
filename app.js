@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-52';
+const APP_VERSION = '2026.12.09-53';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1104,7 +1104,9 @@ function detail(m, tab) {
     ${m.deck ? '' : `<nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>`}
     ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
       <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
-      <a class="btn block" href="#/m/${m.id}/cards">カードを追加（貼り付け）</a>`
+      <a class="btn block" href="#/m/${m.id}/cards">カードを追加（貼り付け）</a>
+      <a class="btn block" href="#/m/${m.id}/cloze">PDFから穴埋めカードを作る${m.cards.some(isCloze) ? `（${m.cards.filter(isCloze).length}枚）` : ''}</a>
+      ${speechCard(m)}`
     : m.count ? `<div class="row grow">
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
@@ -1752,6 +1754,71 @@ function deckBar(m) {
     <div class="legend small">${['g', 'y', 'r'].map((k) => `<span><i class="dk-dot c-${k}"></i>${DK[k].name} ${c[k]}</span>`).join('')}<span><i class="dot new"></i>未テスト ${c.none}</span></div>`;
 }
 const dkCard = (m, n) => (m.cards || [])[n - 1] || { q: '', a: '' };
+
+/* ---- 読み上げ（英単語など）: ブラウザ内蔵の音声合成を使う。APIもネット接続も要らない ----
+   m.tts = 'q'（問いが英語）| 'a'（答えが英語）| ''（読み上げない）、m.ttsRate = 速さ */
+const SPEECH = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+const speechOn = (m, side) => SPEECH && m.tts === side;
+function speakStop() { if (SPEECH) { try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } } }
+function speakText(m, text, queue) {
+  if (!SPEECH || !String(text || '').trim()) return;
+  const u = new SpeechSynthesisUtterance(String(text));
+  u.lang = 'en-US';
+  u.rate = Number(m.ttsRate) || 1;
+  const v = speechSynthesis.getVoices().find((x) => /^en[-_]US$/i.test(x.lang));
+  if (v) u.voice = v;
+  if (!queue) speakStop();
+  speechSynthesis.speak(u);
+}
+// 読み上げボタン（行を押すと色が変わるので、ボタンは別のタップ先にする）
+const spkBtn = (m, n, side) => (speechOn(m, side) && !isCloze(dkCard(m, n)) && String(dkCard(m, n)[side] || '').trim()
+  ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">🔊</button>` : '');
+
+/* ---- PDF穴埋め: カードに { pg, box:[x,y,w,h] }（ページ内の位置を0〜1で）を持たせる ----
+   テストでは、枠の周りだけをPDFから切り出して表示する。答える前は枠を塗りつぶし、答えを見たら枠を空ける。 */
+const isCloze = (c) => !!(c && c.box && c.pg);
+const clozeCv = (n, mode) => `<canvas class="cz-cv" data-cz="${n}" data-mode="${mode}"></canvas>`;
+let czTok = 0;
+async function paintCloze(m) {
+  const cvs = [...$app.querySelectorAll('canvas[data-cz]')];
+  if (!cvs.length) return;
+  const tok = ++czTok;
+  let doc;
+  try { doc = await loadDoc(m.id, 'q'); }
+  catch (e) { cvs.forEach((cv) => { const w = document.createElement('div'); w.className = 'warn'; w.textContent = 'PDFを読み込めませんでした。教材のPDFを入れ直してください。'; cv.replaceWith(w); }); return; }
+  const css = getComputedStyle(document.documentElement);
+  const accent = css.getPropertyValue('--btn').trim() || '#e8628f';
+  const muted = css.getPropertyValue('--lo').trim() || '#e5e7ee';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  for (const cv of cvs) {
+    if (tok !== czTok) return;
+    if (!cv.isConnected) continue;
+    const c = dkCard(m, +cv.dataset.cz);
+    if (!isCloze(c)) continue;
+    try {
+      const page = await doc.getPage(c.pg);
+      const base = page.getViewport({ scale: 1 });
+      const [x, y, w, h] = c.box;
+      const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+      const cw = Math.min(1, Math.max(w + 0.3, 0.55)), ch = Math.min(1, Math.max(h * 3, 0.14));
+      const cx = clamp(x + w / 2 - cw / 2, 0, 1 - cw), cy = clamp(y + h / 2 - ch / 2, 0, 1 - ch);
+      const cssW = Math.max(200, (cv.parentElement && cv.parentElement.clientWidth) || 300);
+      const vp = page.getViewport({ scale: (Math.min(cssW * dpr, 1100)) / (cw * base.width) });
+      cv.width = Math.max(1, Math.round(cw * vp.width));
+      cv.height = Math.max(1, Math.round(ch * vp.height));
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, -cx * vp.width, -cy * vp.height] }).promise;
+      for (const o of m.cards) {
+        if (!isCloze(o) || o.pg !== c.pg) continue;
+        const [bx, by, bw, bh] = o.box;
+        const rx = (bx - cx) * vp.width, ry = (by - cy) * vp.height, rw = bw * vp.width, rh = bh * vp.height;
+        if (o === c && cv.dataset.mode === 'ans') { ctx.lineWidth = Math.max(3, cv.width / 200); ctx.strokeStyle = accent; ctx.strokeRect(rx, ry, rw, rh); }
+        else { ctx.fillStyle = o === c ? accent : muted; ctx.fillRect(rx, ry, rw, rh); } // ほかのカードの枠も隠す（答えが見えてしまうため）
+      }
+    } catch (e) { /* 1枚だけ描けなくても続ける */ }
+  }
+}
 let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order, c1, c2, res, judged, rounds }
 ui.dk = { scope: 'next', size: 15 };
 
@@ -1839,9 +1906,167 @@ function deckEditor(m) {
   if (!m.cards.length) return '';
   return `<details class="card fold" data-fold="cards-edit"><summary>カードを編集（${m.cards.length}枚）</summary>
     <p class="mute small" style="margin:0 0 8px">直すとその場で保存されます。判定の記録が番号でひもづいているため、カードは削除せず、問いと答えの書き換えだけできます。</p>
-    <div class="dk-prev">${m.cards.map((c, i) => `<div class="dk-prow"><span class="mute small">問${i + 1}</span>
+    <div class="dk-prev">${m.cards.map((c, i) => isCloze(c) ? `<div class="dk-prow"><span class="mute small">問${i + 1} ・ PDF穴埋め（p.${c.pg}）</span>
+      <input class="inp" data-ck="a" data-ci="${i}" data-m="${m.id}" value="${esc(c.a)}" placeholder="答え（空でもOK。枠の中身はPDFにあります）" aria-label="問${i + 1}の答え"></div>` : `<div class="dk-prow"><span class="mute small">問${i + 1}</span>
       <input class="inp" data-ck="q" data-ci="${i}" data-m="${m.id}" value="${esc(c.q)}" aria-label="問${i + 1}の問い">
       <input class="inp" data-ck="a" data-ci="${i}" data-m="${m.id}" value="${esc(c.a)}" placeholder="答え" aria-label="問${i + 1}の答え"></div>`).join('')}</div></details>`;
+}
+
+/* ---- 読み上げの設定（教材のページの折りたたみ） ---- */
+function speechCard(m) {
+  if (!SPEECH) return `<section class="card"><div class="mute small">この端末のブラウザは英語の読み上げに対応していません。</div></section>`;
+  const sel = (k, opts) => `<select data-dset="${k}" data-m="${m.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(m[k] ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<details class="card fold" data-fold="speech" ${m.tts ? 'open' : ''}><summary>🔊 英語の読み上げ${m.tts ? '（オン）' : ''}</summary>
+    <p class="mute small" style="margin:0 0 8px">端末の音声で英語を読み上げます（ネット接続や外部サービスは使いません）。テスト画面と今日の復習に🔊が出て、「英語を全部読み上げる」も使えます。答えを見る前に答えが読まれることはありません。</p>
+    <label>英語が書いてあるのは</label>${sel('tts', [['', '読み上げない'], ['q', '問い（英単語 → 日本語）'], ['a', '答え（日本語 → 英単語）']])}
+    <label>速さ</label>${sel('ttsRate', [['0.7', 'ゆっくり'], ['0.85', 'やや遅め'], ['1', 'ふつう']])}
+    <div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-act="speak-try" data-m="${m.id}">試し聞き</button></div></details>`;
+}
+
+/* ---- PDF穴埋めの枠づくり ----
+   PDFのページの上を指でなぞって枠を作ると、1つの枠が1枚のカードになる。
+   枠は消さずに「描き直す」。判定の記録が番号に紐づくので、真ん中のカードを消すと番号がずれてしまう（いちばん最後の、まだ使っていない枠だけ取り消せる）。 */
+ui.cz = null; // { mid, page, draw, sel, redo }
+function addCloze(m, pg, box) {
+  const k = m.cards.filter((c) => isCloze(c) && c.pg === pg).length + 1;
+  m.cards.push({ q: `p.${pg} 穴${k}`, a: '', pg, box });
+  const n = m.cards.length;
+  m.questions[n] = { ...getQ(m, n), title: clip(m.cards[n - 1].q, 120) };
+  m.count = n; save();
+  return n;
+}
+function clozeView(m) {
+  if (!ui.cz || ui.cz.mid !== m.id) ui.cz = { mid: m.id, page: 1, draw: true, sel: null, redo: false };
+  const u = ui.cz;
+  const info = m.pdf && m.pdf.q;
+  const cards = m.cards.filter(isCloze).length;
+  let body;
+  if (!info) {
+    body = `<section class="card"><div class="panel-title" style="font-size:15px">① 一問一答のPDFを選ぶ</div>
+      <p class="mute small" style="margin:4px 0 10px">問題集・用語集・自分で作ったまとめなど、穴を空けたいPDFを選びます。PDFはこの端末のブラウザ内にだけ保存され、外部には送られません。</p>
+      <input class="inp" type="file" accept="application/pdf" data-czpdf="${m.id}"></section>`;
+  } else {
+    u.page = Math.min(Math.max(1, u.page), info.pages);
+    body = `<section class="card pdfv">
+        <div class="pdfv-bar"><span class="mute small">${esc(info.name)}</span>
+          <div class="row"><button class="icon-btn sm" data-act="cz-prev" aria-label="前のページ">‹</button>
+          <span class="small"><input class="cz-pg" type="number" min="1" max="${info.pages}" value="${u.page}" data-czpage="1" aria-label="ページ"> / ${info.pages}</span>
+          <button class="icon-btn sm" data-act="cz-next" aria-label="次のページ">›</button></div></div>
+        <div class="pdfv-wrap cz-stage" id="cz-stage"><canvas id="cz-canvas"></canvas><div class="cz-over ${u.draw ? 'draw' : ''}" id="cz-over"></div></div>
+      </section>
+      <div class="row"><button class="chip ${u.draw ? 'on' : ''}" data-act="cz-mode" data-v="1">✏️ 枠を作る</button>
+        <button class="chip ${u.draw ? '' : 'on'}" data-act="cz-mode" data-v="0">☝️ スクロール・枠を選ぶ</button></div>
+      <p class="mute small" style="margin:0">${u.redo ? '描き直し中: 新しい枠をなぞってください。' : u.draw ? '隠したい言葉の上を、指でなぞって四角で囲みます。1つ囲むごとに1枚のカードになります。ページを動かしたいときは「スクロール」に切り替えます。' : '枠をタップすると、答えのメモ・描き直しができます。'}</p>
+      <section class="card" id="cz-panel">${clozePanel(m)}</section>`;
+  }
+  body += `<section class="card"><div class="small">穴埋めカード <b id="cz-count">${cards}</b>枚</div>
+    <div class="row grow" style="margin-top:8px"><a class="btn ${cards ? 'primary' : ''}" href="#/deck/${m.id}">テストを始める</a>
+    ${info ? `<label class="btn sm" style="margin:0">PDFを入れ替える<input type="file" accept="application/pdf" data-czpdf="${m.id}" hidden></label>` : ''}</div>
+    ${info ? '<p class="mute small" style="margin:8px 0 0">入れ替えるときは、同じページ構成のPDFにしてください（枠の位置はそのまま残ります）。</p>' : ''}</section>`;
+  render({ title: '穴埋めカードを作る', back: `/m/${m.id}`, body });
+  if (info) mountCloze(m);
+}
+function clozePanel(m) {
+  const u = ui.cz;
+  const c = u.sel ? m.cards[u.sel - 1] : null;
+  if (!isCloze(c)) { u.sel = null; return '<div class="mute small">枠を選ぶと、ここに答えのメモや「描き直す」が出ます。</div>'; }
+  const q = getQ(m, u.sel);
+  const last = u.sel === m.cards.length;
+  const fresh = q.status === 'new' && !q.n;
+  return `<div class="panel-title" style="font-size:15px">問${u.sel}（p.${c.pg}）</div>
+    <label>答えのメモ（任意）</label>
+    <input class="inp" data-ck="a" data-ci="${u.sel - 1}" data-m="${m.id}" value="${esc(c.a)}" placeholder="例: 登記の前後（空でもOK）">
+    <div class="row grow" style="margin-top:10px">
+      <button class="btn ${u.redo ? 'primary' : ''}" data-act="cz-redo">${u.redo ? '描き直しをやめる' : 'この枠を描き直す'}</button>
+      <button class="btn danger" data-act="cz-undo" ${last && fresh ? '' : 'disabled'}>この枠を取り消す</button></div>
+    ${last && fresh ? '' : '<p class="mute small" style="margin:8px 0 0">取り消せるのは、いちばん最後に作った、まだテストしていない枠だけです。ほかの枠は「描き直す」で直せます。</p>'}`;
+}
+async function mountCloze(m) {
+  const u = ui.cz;
+  const stage = document.getElementById('cz-stage');
+  const cv = document.getElementById('cz-canvas');
+  const over = document.getElementById('cz-over');
+  if (!stage) return;
+  try {
+    const doc = await loadDoc(m.id, 'q');
+    const page = await doc.getPage(u.page);
+    if (!cv.isConnected) return;
+    const base = page.getViewport({ scale: 1 });
+    const cssW = Math.max(200, stage.clientWidth || 340);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const vp = page.getViewport({ scale: (cssW / base.width) * dpr });
+    cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+  } catch (e) {
+    stage.innerHTML = `<div class="warn" style="margin:12px">${location.protocol === 'file:' ? 'PDFの表示にはサーバー経由（http/https）で開く必要があります。' : 'PDFを読み込めませんでした。入れ替えてください。'}</div>`;
+    return;
+  }
+  clozeBoxes(m);
+  bindCloze(m, over);
+}
+function clozeBoxes(m) {
+  const over = document.getElementById('cz-over'); if (!over) return;
+  const u = ui.cz;
+  over.querySelectorAll('.cz-box').forEach((b) => b.remove());
+  m.cards.forEach((c, i) => {
+    if (!isCloze(c) || c.pg !== u.page) return;
+    const [x, y, w, h] = c.box;
+    const b = document.createElement('div');
+    b.className = 'cz-box' + (u.sel === i + 1 ? ' sel' : '');
+    b.dataset.n = i + 1;
+    b.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+    b.innerHTML = `<span>${i + 1}</span>`;
+    over.appendChild(b);
+  });
+}
+function czSelect(m, n) {
+  ui.cz.sel = n;
+  ui.cz.redo = false;
+  clozeBoxes(m);
+  const p = document.getElementById('cz-panel'); if (p) p.innerHTML = clozePanel(m);
+}
+function bindCloze(m, over) {
+  const u = ui.cz;
+  let st = null;
+  const pos = (e) => { const r = over.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+  over.addEventListener('pointerdown', (e) => {
+    const hit = e.target.closest('.cz-box');
+    if (hit && !u.redo) { czSelect(m, +hit.dataset.n); return; } // 既存の枠をタップしたら選ぶ（描き始めない）
+    if (!u.draw && !u.redo) return;
+    const [x, y] = pos(e);
+    const el = document.createElement('div'); el.className = 'cz-new'; over.appendChild(el);
+    st = { x, y, el };
+    try { over.setPointerCapture(e.pointerId); } catch (err) { /* 非対応は無視 */ }
+    e.preventDefault();
+  });
+  over.addEventListener('pointermove', (e) => {
+    if (!st) return;
+    const [x, y] = pos(e);
+    const l = Math.min(st.x, x), t = Math.min(st.y, y);
+    st.el.style.cssText = `left:${l * 100}%;top:${t * 100}%;width:${Math.abs(x - st.x) * 100}%;height:${Math.abs(y - st.y) * 100}%`;
+    e.preventDefault();
+  });
+  const end = (e) => {
+    if (!st) return;
+    const [x, y] = pos(e);
+    st.el.remove();
+    const w = Math.abs(x - st.x), h = Math.abs(y - st.y);
+    const box = [Math.min(st.x, x), Math.min(st.y, y), w, h].map((v) => Math.round(v * 10000) / 10000);
+    st = null;
+    if (e.type === 'pointercancel' || w < 0.015 || h < 0.008) return; // タップや小さすぎる枠は作らない
+    if (u.redo && u.sel) {
+      const c = m.cards[u.sel - 1];
+      if (c) { c.box = box; c.pg = u.page; save(); }
+      u.redo = false;
+      czSelect(m, u.sel);
+      return;
+    }
+    if (m.cards.length >= 3000) return toast('1つの教材に入れられるのは3000枚までです');
+    czSelect(m, addCloze(m, u.page, box));
+    const cnt = document.getElementById('cz-count'); if (cnt) cnt.textContent = m.cards.filter(isCloze).length;
+  };
+  over.addEventListener('pointerup', end);
+  over.addEventListener('pointercancel', end);
 }
 
 /* ---- テストの準備 ---- */
@@ -1910,18 +2135,24 @@ function deckRun(m) {
   const total = Math.ceil(dk.ids.length / dk.size);
   const rows = dk.order.map((n) => {
     const c = dkCard(m, n);
+    const cz = isCloze(c);
     return asking
-      ? `<div ${dkRowAttr(n, cs[n])}><div class="dk-q">${esc(c.q)}</div>${dkBtn(cs[n])}</div>`
+      ? `<div ${dkRowAttr(n, cs[n])}><div class="dk-q">${cz ? `${clozeCv(n, 'ask')}<div class="dk-sub">p.${c.pg}</div>` : esc(c.q)}</div>${spkBtn(m, n, 'q')}${dkBtn(cs[n])}</div>`
       : `<div ${dkRowAttr(n, cs[n])}><i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
-          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(cs[n])}</div>`;
+          <div class="dk-q">${cz ? `${clozeCv(n, 'ans')}${c.a ? `<div class="dk-a">${esc(c.a)}</div>` : ''}<div class="dk-sub">p.${c.pg}</div>`
+            : `<div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div>`}</div>${spkBtn(m, n, 'a')}${cz ? '' : spkBtn(m, n, 'q')}${dkBtn(cs[n])}</div>`;
   }).join('');
+  const speakAll = speechOn(m, 'q') || (speechOn(m, 'a') && !asking)
+    ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">🔊 英語を全部読み上げる</button></div>` : '';
   const body = `
     <div class="progress"><i style="width:${(dk.bi / total) * 100}%"></i></div>
     <div class="mute small" style="text-align:center">${asking ? '答える前に、自信で色を付ける' : '答えを見て、合っていたかで色を付け直す'}（${dk.bi + 1}/${total}）</div>
     ${dkLegend()}
+    ${speakAll}
     <section class="card dk-list">${rows}</section>
     <div class="dk-foot"><button class="btn primary block" data-act="dk-next" ${info.left ? 'disabled' : ''}>${info.label}</button></div>`;
   render({ title: asking ? '答える前に' : '答え合わせ', body, actions: '<button class="icon-btn" data-act="dk-exit" aria-label="終了">×</button>' });
+  paintCloze(m);
 }
 
 // 1画面ぶんの判定を、ふつうの判定（未理解／理解）として記録する
@@ -1942,7 +2173,9 @@ function dkSum(m) {
   const ns = dk.ids;
   const by = (c) => ns.filter((n) => dk.res[n] && dk.res[n].c2 === c);
   const over = ns.filter((n) => dk.res[n] && dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g');
-  const row = (n, tag) => { const c = dkCard(m, n); return `<div class="dk-srow" data-act="dk-peek">
+  const row = (n, tag) => { const c = dkCard(m, n); return isCloze(c)
+    ? `<div class="dk-srow" data-act="dk-peek"><div class="dk-q">${clozeCv(n, 'ask')}</div><div class="dk-hide">${clozeCv(n, 'ans')}${c.a ? `<div class="dk-a">${esc(c.a)}</div>` : ''}</div>${tag || ''}</div>`
+    : `<div class="dk-srow" data-act="dk-peek">
       <div class="dk-q">${esc(c.q)}</div><div class="dk-a dk-hide">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div>${tag || ''}</div>`; };
   const sec = (c) => { const l = by(c); return l.length ? `<section class="card"><div class="dk-sh"><span><i class="dk-dot c-${c}"></i><b>${DK[c].name}</b> ${l.length}問</span>
       ${c === 'g' ? '' : `<button class="btn sm" data-act="dk-retest" data-c="${c}">この色だけテスト</button>`}</div>${l.map((n) => row(n)).join('')}</section>` : ''; };
@@ -1960,6 +2193,7 @@ function dkSum(m) {
     <div class="dk-sum ${hide ? 'hide-a' : ''}">${sec('r')}${sec('y')}${sec('g')}</div>
     <div class="row grow"><button class="btn" data-act="dk-again">全部もう一度</button><a class="btn primary" href="#/m/${m.id}" data-act="dk-exit">おわる</a></div>`;
   render({ title: 'テストの結果', body, actions: '<button class="icon-btn" data-act="dk-exit" aria-label="終了">×</button>' });
+  paintCloze(m);
 }
 
 function deckView(mid) {
@@ -2108,8 +2342,9 @@ function practice() {
   const m = find(mid);
   if (!m) { session = null; return go('/'); }
   const q = getQ(m, n);
-  const hasQ = !!(m.pdf && m.pdf.q);
-  const hasA = !!(m.pdf && m.pdf.a);
+  const hasQ = !m.deck && !!(m.pdf && m.pdf.q); // 一問一答のPDFは穴埋め用。ページを開かず、枠だけ切り出して出す
+  const hasA = !m.deck && !!(m.pdf && m.pdf.a);
+  const dc = m.deck ? dkCard(m, n) : null;
   session.sel = null;
   if (!session.timer || session.timer.i !== session.i) {
     session.timer = { i: session.i, start: Date.now(), acc: 0, pausedAt: null, goal: goalOf(q) };
@@ -2129,10 +2364,10 @@ function practice() {
     : `<section class="card q-card">
         <div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
         <div class="q-num">問${n}</div>
-        <div>${m.deck ? esc(dkCard(m, n).q) : q.title ? esc(q.title) : '&nbsp;'}</div>
+        <div>${m.deck ? (isCloze(dc) ? `${clozeCv(n, 'ask')}<div class="dk-sub">p.${dc.pg}</div>` : `${esc(dc.q)} ${spkBtn(m, n, 'q')}`) : q.title ? esc(q.title) : '&nbsp;'}</div>
         <div class="row center" style="margin-top:8px">${prev}</div></section>
       ${m.deck ? `<button class="btn block" data-act="deck-reveal">答えを見る</button>
-        <section class="card q-card" id="deck-ans" hidden><div class="dk-a">${esc(dkCard(m, n).a) || '<span class="mute">（答えが空です）</span>'}</div></section>`
+        <section class="card q-card" id="deck-ans" hidden>${isCloze(dc) ? clozeCv(n, 'ans') : ''}${isCloze(dc) && !dc.a ? '' : `<div class="dk-a">${esc(dc.a) || '<span class="mute">（答えが空です）</span>'} ${spkBtn(m, n, 'a')}</div>`}</section>`
       : '<div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>'}`;
   const body = `
     <div class="progress"><i style="width:${pct}%"></i></div>
@@ -2150,6 +2385,7 @@ function practice() {
     title: `演習 ${session.i + 1}/${session.queue.length}`, body,
     actions: '<button class="icon-btn" data-act="exit-practice" aria-label="終了">×</button>',
   });
+  if (m.deck) paintCloze(m);
   if (hasQ) mountViewer('q', $app.querySelector('[data-v="q"]'), m, q.page || session.lastPage[`${mid}:q`]);
   if (hasA && session.showAns) showAnswer(m, q);
   drawTimer();
@@ -2819,6 +3055,7 @@ function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
   if (p[0] !== 'deck') dk = null; // 一問一答のテストは、画面を離れたら終わり（判定は1画面ごとに記録済み）
+  speakStop(); // 画面が変わったら、読み上げは止める
   // 参考書を見ているあいだ止めていた演習のタイマーを、参考書から離れたら再開する
   if (p[0] !== 'look' && ui.look && ui.look.paused) {
     const t = session && session.timer;
@@ -2836,6 +3073,7 @@ function route() {
     if (!m) return go('/');
     if (p[2] === 'edit') return materialForm(m);
     if (p[2] === 'cards') return m.deck ? deckAddView(m) : go(`/m/${m.id}`);
+    if (p[2] === 'cloze') return m.deck ? clozeView(m) : go(`/m/${m.id}`);
     // 参考書(問題数0)は範囲マップから開く
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count || m.deck ? 'q' : 'map'));
   }
@@ -2980,6 +3218,33 @@ const acts = {
     c.rows = parseCards(c.text);
     route();
     if (c.rows.length) setTimeout(() => document.querySelector('form[data-form=cards-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  },
+  'speak'(el) {
+    const m = find((dk && dk.mid) || (session && session.queue[session.i].mid) || ''); if (!m) return;
+    speakText(m, dkCard(m, +el.dataset.n)[el.dataset.side]);
+  },
+  'speak-try'(el) { const m = find(el.dataset.m); if (m) speakText(m, 'Orbit is ready. Let us study English.'); },
+  'dk-speak-all'() {
+    const m = dk && find(dk.mid); if (!m || !SPEECH) return;
+    if (speechSynthesis.speaking) return speakStop();
+    const asking = dk.phase === 'ask';
+    for (const n of dk.order) {
+      const c = dkCard(m, n);
+      if (isCloze(c)) continue;
+      if (m.tts === 'q') speakText(m, c.q, true);
+      else if (m.tts === 'a' && !asking) speakText(m, c.a, true);
+    }
+  },
+  'cz-mode'(el) { if (!ui.cz) return; ui.cz.draw = el.dataset.v === '1'; ui.cz.redo = false; route(); },
+  'cz-prev'() { if (ui.cz && ui.cz.page > 1) { ui.cz.page--; route(); } },
+  'cz-next'() { const m = ui.cz && find(ui.cz.mid); if (m && m.pdf && m.pdf.q && ui.cz.page < m.pdf.q.pages) { ui.cz.page++; route(); } },
+  'cz-redo'() { if (!ui.cz || !ui.cz.sel) return; ui.cz.redo = !ui.cz.redo; route(); },
+  'cz-undo'() {
+    const u = ui.cz; const m = u && find(u.mid); if (!m || !u.sel) return;
+    const n = u.sel, q = getQ(m, n);
+    if (n !== m.cards.length || q.status !== 'new' || q.n) return;
+    m.cards.pop(); delete m.questions[n]; m.count = m.cards.length; save();
+    u.sel = null; u.redo = false; route();
   },
   'deck-due'(el) {
     const m = find(el.dataset.m); if (!m) return;
@@ -3436,6 +3701,13 @@ document.addEventListener('change', (e) => {
     const deck = el.value === DECK_KIND;
     el.closest('form').querySelectorAll('[data-nodeck]').forEach((x) => { x.hidden = deck; });
     el.closest('form').querySelectorAll('[data-deckonly]').forEach((x) => { x.hidden = !deck; });
+    return;
+  }
+  if (el.dataset.dset) { const m = find(el.dataset.m); if (m) { m[el.dataset.dset] = el.value; save(); if (el.dataset.dset === 'tts') route(); } return; }
+  if (el.dataset.czpage) { const u = ui.cz; const m = u && find(u.mid); if (m && m.pdf && m.pdf.q) { u.page = Math.min(m.pdf.q.pages, Math.max(1, parseInt(el.value, 10) || 1)); route(); } return; }
+  if (el.dataset.czpdf) {
+    const m = find(el.dataset.czpdf); const file = el.files && el.files[0]; if (!m || !file) return;
+    attachPdf(m, 'q', file).then(() => route()).catch(() => toast('PDFを読み込めませんでした'));
     return;
   }
   if (el.dataset.act === 'nsel') return acts.nsel(el);
