@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-16';
+const APP_VERSION = '2026.12.09-17';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1062,13 +1062,28 @@ const welcomeCard = () => `<section class="card empty">
       <div class="row center"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a><button class="btn" data-act="sample">サンプルを入れる</button></div>
     </section>`;
 
+/* はじめて開いたとき: 教材と課題のどちらからでも始められるように、2つの入口を並べる */
+const startCard = () => `<section class="card start">
+    <h2>Orbitへようこそ</h2>
+    <p class="mute small">使いたいほうから始めてください。片方だけでも使えます。</p>
+    <div class="start-grid">
+      <div class="start-opt"><b>課題</b><span class="mute small">レポート・発表・提出物を、締切から逆算して進める。シラバスや課題一覧をAIに読ませると、締切つきで一気に並びます。</span>
+        <a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div>
+      <div class="start-opt"><b>教材</b><span class="mute small">参考書や問題集・過去問の問題を解いて判定し、間隔をあけて復習する。テスト勉強向けです。</span>
+        <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a></div>
+    </div>
+    <div class="row center" style="margin-top:12px"><button class="btn sm" data-act="sample">教材のサンプルを入れる</button></div>
+  </section>`;
+
 /* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
 function home() {
   const bk = needBackup();
   const body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
     ${state.materials.length ? `${dashToday(dueList(), taskHomeCard())}${itemReviewCard()}`
-      : `${welcomeCard()}${taskHomeCard()}`}`;
+      : !tasks().length ? startCard()
+      : taskHomeCard() || `<section class="card empty"><h2>進行中の課題はありません</h2>
+          <div class="row center"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div></section>`}`;
   render({ title: 'Orbit', tab: 'home', body });
 }
 
