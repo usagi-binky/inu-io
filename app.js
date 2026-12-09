@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-19';
+const APP_VERSION = '2026.12.09-20';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1232,7 +1232,8 @@ function timeInfo(q, m, n) {
     : hide ? `<span>時間 ${tr || '記録あり'}</span>`
     : `<span>時間 ${q.tp ? `${fmtSec(q.tp)} → ` : ''}${fmtSec(q.tl)}${tr ? `（${tr}）` : ''}</span><span>自己ベスト ${fmtSec(q.tb)}</span>`;
   return `<div class="meta">${line}${g && !hide ? `<span>目安 ${fmtSec(g)}${q.goal ? '（手動）' : ''}</span>` : ''}</div>
-    <label>目安時間（任意・空欄で自動）</label><input class="inp" data-q="goal" data-m="${m.id}" data-n="${n}" inputmode="decimal" value="${q.goal ? fmtSec(q.goal) : ''}" placeholder="${g ? `自動: ${fmtSec(g)}` : '例: 2:30 / 3（分）'}">`;
+    <label>目安時間（任意・空欄で自動）</label><input class="inp" data-q="goal" data-m="${m.id}" data-n="${n}" inputmode="decimal" value="${q.goal ? fmtSec(q.goal) : ''}" placeholder="${g ? `自動: ${fmtSec(g)}` : '例: 2:30 / 3（分）'}">
+    ${q.tl ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="time-reset" data-m="${m.id}" data-n="${n}">時間の記録を消す</button></div>` : ''}`;
 }
 
 /* 関連する参考書の項目へのリンク（見直し用） */
@@ -2861,6 +2862,13 @@ const acts = {
   },
   'practice-all'(el) { const m = find(el.dataset.m); startPractice(allNums(m).map((n) => ({ mid: m.id, n })), `/m/${m.id}`); },
   // 問題一覧から: 選んだ問題から、同じ教材の番号順に最後まで
+  // 間違えて開いた時などに、1回目・前回・自己ベストをまとめて消す（手で決めた目安と理解度は残す）
+  async 'time-reset'(el) {
+    const m = find(el.dataset.m), n = +el.dataset.n;
+    if (!(await ask(`問${n}の時間の記録（1回目・前回・自己ベスト）を消しますか？\n理解度と手で決めた目安時間は残ります。`, '消す'))) return;
+    setQ(m, n, { t1: null, tl: null, tp: null, tb: null });
+    rerender(); toast('時間の記録を消しました');
+  },
   'practice-one'(el) {
     const m = find(el.dataset.m), n = +el.dataset.n;
     startPractice(allNums(m).filter((x) => x >= n).map((x) => ({ mid: m.id, n: x })), `/m/${m.id}`);
