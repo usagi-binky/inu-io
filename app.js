@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-26';
+const APP_VERSION = '2026.12.09-27';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -913,7 +913,8 @@ function render({ title, back, tab, body, actions = '' }) {
   mountRecs($app);
 }
 function tabbar(cur) {
-  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ['tasks', '/tasks', '課題'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  // 課題は、1件でも入れるまでタブに出さない（課題の画面を開いているあいだは出す）。使い始めるのは設定から
+  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
   return `<nav class="tabbar">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
@@ -2004,6 +2005,9 @@ function settingsView() {
       <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
+    ${tasks().length ? '' : `<section class="card"><div class="panel-title" style="font-size:15px">課題</div>
+      <p class="mute small" style="margin:4px 0 10px">大学の課題などの締切を、教材と一緒に管理できます。課題を1件入れると、下のタブに「課題」が出ます。</p>
+      <a class="btn" href="#/tasks">課題を使う</a></section>`}
     ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>
     <p class="mute small" style="text-align:center;margin:4px 0 0"><b>Orbit</b> ─ 勉強も課題も、次が回ってくる<br>バージョン ${APP_VERSION}</p>`;
