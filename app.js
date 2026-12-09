@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-64';
+const APP_VERSION = '2026.12.09-65';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1112,7 +1112,7 @@ function detail(m, tab) {
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
     ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
-    ${matLang(m) ? `<a class="btn block" href="#/words">単語ストック${words().length ? `（${words().length}語）` : ''}</a>` : ''}
+    ${matLang(m) ? `<a class="btn block" href="#/words/${langOf(m).code}">単語ストック（${langOf(m).name}）${wordCount(m) ? `${wordCount(m)}語` : ''}</a>` : ''}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
   render({
@@ -2032,6 +2032,11 @@ function deckView(mid) {
    勉強中に出会った単語を1つずつ入れておき、まとめてAIに送って「単語｜意味」にし、一問一答に入れる。
    単語は state.words（[{ id, w }]）に持つ。バックアップにもそのまま入る。 */
 const words = () => (state.words = Array.isArray(state.words) ? state.words : []);
+// 単語ストックは言語ごとに分ける（lang のない昔の単語は英語として扱う）
+const wordsIn = (code) => words().filter((x) => (x.lang || 'en-US') === code);
+const wordCount = (m) => wordsIn(langOf(m).code).length;
+// 追加先の初期値: 同じ言語の、いちばん最後に作った一問一答（なければ新規）
+const defaultDest = () => { const ds = state.materials.filter((m) => m.deck && langOf(m).code === wordLang().code); return ds.length ? ds[ds.length - 1].id : ''; };
 ui.wd = { text: '', rows: null };
 const wordLang = () => LANGS.find((l) => l.code === state.wordLang) || LANGS.find((l) => l.code === (state.materials.find(matLang) || {}).langCode) || LANGS[0];
 // プロンプトの出力例（JSON）。LANGS の out（単語｜意味の行）から作る
@@ -2055,7 +2060,7 @@ ${L.extra ? L.extra.replace('意味の前に', 'a の先頭に') + '\n' : ''}- �
 ${wordExample(L)}
 
 ## 単語
-${words().map((x) => x.w).join('\n')}`;
+${wordsIn(L.code).map((x) => x.w).join('\n')}`;
 };
 // AIの返事を、カードの行（{ q, a }）にする。JSON（{"cards":[...]}）を優先し、「単語｜意味」の行でも読める
 function parseWordReply(text) {
@@ -2073,18 +2078,18 @@ function parseWordReply(text) {
 }
 
 function wordListHtml() {
-  const w = words();
+  const w = wordsIn(wordLang().code);
   return w.length ? w.map((x) => `<span class="chip">${esc(x.w)}<button class="x" type="button" data-act="word-del" data-id="${x.id}" aria-label="${esc(x.w)}を外す">×</button></span>`).join('')
     : '<span class="mute small">まだ入っていません</span>';
 }
 // 演習・参考書・過去問の画面に置く、単語ストックへの入口（その場で1つずつ入れる）
-const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック <span class="wq-n">${words().length ? `${words().length}語 ・ ` : ''}</span><a href="#/words">開く</a></div>
-  <form data-form="word-add" class="row" style="flex-wrap:nowrap;margin-top:6px">
+const wordQuick = (m) => !matLang(m) ? '' : `<section class="card wq-card"><div class="mute small">単語ストック（${langOf(m).name}） <span class="wq-n" data-code="${langOf(m).code}">${wordCount(m) ? `${wordCount(m)}語 ・ ` : ''}</span><a href="#/words/${langOf(m).code}">開く</a></div>
+  <form data-form="word-add" data-code="${langOf(m).code}" class="row" style="flex-wrap:nowrap;margin-top:6px">
     <input class="inp" name="w" placeholder="分からない単語を入れて追加" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
     <button class="btn sm primary" type="submit">追加</button></form></section>`;
 function wordsView() {
   const u = ui.wd, rows = u.rows;
-  const decks = state.materials.filter((m) => m.deck);
+  const decks = state.materials.filter((m) => m.deck && langOf(m).code === wordLang().code); // 追加先は、同じ言語の教材だけ（言語が混ざらないように）
   const preview = rows ? (rows.length ? `<section class="card"><form data-form="words-create">
       <div class="panel-title" style="font-size:15px">④ 追加先を選んで追加</div>
       <p class="mute small" style="margin:4px 0 8px">${rows.length}枚。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。追加先にすでにある単語は、最初から「外す」になっています。</p>
@@ -2107,12 +2112,12 @@ function wordsView() {
         <input class="inp" id="word-in" name="w" placeholder="例: ${esc(wordLang().ex)}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0">
         <button class="btn primary" type="submit">追加</button></form>
       <div class="chips" id="word-list" style="margin-top:10px">${wordListHtml()}</div>
-      <p class="mute small" style="margin:8px 0 0" id="word-count">${words().length ? `${words().length}語` : ''}</p>
+      <p class="mute small" style="margin:8px 0 0" id="word-count">${wordsIn(wordLang().code).length ? `${wordsIn(wordLang().code).length}語` : ''}</p>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② プロンプトをコピーしてAIに送る</div>
       <p class="mute small" style="margin:4px 0 10px">入れた単語がプロンプトの中に入ります。ChatGPT・Claude・Geminiなどに貼り付けて送ってください。返事はJSONで返ってきます。</p>
-      <div class="row"><button class="btn primary" data-act="word-copy" ${words().length ? '' : 'disabled'}>プロンプトをコピー</button></div>
+      <div class="row"><button class="btn primary" data-act="word-copy" ${wordsIn(wordLang().code).length ? '' : 'disabled'}>プロンプトをコピー</button></div>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">③ AIの返答（JSON）を貼り付け</div>
@@ -2130,13 +2135,13 @@ function markWordDups() {
   const have = new Set(m && m.deck ? m.cards.map((c) => normName(c.q)) : []);
   (ui.wd.rows || []).forEach((r) => { r.dup = have.has(normName(r.q)); });
 }
-function addWords(text) {
-  const have = new Set(words().map((x) => normName(x.w)));
+function addWords(text, code) {
+  const have = new Set(wordsIn(code).map((x) => normName(x.w)));
   let n = 0;
   for (const raw of String(text || '').split(/[\r\n、,;；]+/)) {
     const w = clip(raw, 80);
     if (!w || have.has(normName(w))) continue;
-    have.add(normName(w)); words().push({ id: uid(), w }); n++;
+    have.add(normName(w)); words().push({ id: uid(), w, lang: code }); n++;
   }
   if (n) save();
   return n;
@@ -3001,7 +3006,7 @@ function route() {
   }
   if (!p.length) return home();
   if (p[0] === 'mats') return matsView();
-  if (p[0] === 'words') return wordsView();
+  if (p[0] === 'words') { if (LANGS.some((l) => l.code === p[1])) state.wordLang = p[1]; return wordsView(); } // 教材のページから開いたときは、その教材の言語で
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
   if (p[0] === 'deck' && p[1]) return deckView(p[1]);
@@ -3178,14 +3183,14 @@ const acts = {
   'word-del'(el) {
     state.words = words().filter((x) => x.id !== el.dataset.id); save();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
-    const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !words().length;
+    const k = wordsIn(wordLang().code).length;
+    const c = document.getElementById('word-count'); if (c) c.textContent = k ? `${k}語` : '';
+    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !k;
   },
   'word-parse'() {
     ui.wd.text = document.getElementById('word-input').value;
     ui.wd.rows = parseWordReply(ui.wd.text);
-    const decks = state.materials.filter((m) => m.deck);
-    ui.wd.dest = decks.length ? decks[decks.length - 1].id : '';
+    ui.wd.dest = defaultDest();
     markWordDups();
     route();
     if (ui.wd.rows.length) setTimeout(() => document.querySelector('form[data-form=words-create]')?.scrollIntoView({ behavior: 'smooth' }), 50);
@@ -3650,6 +3655,8 @@ document.addEventListener('change', (e) => {
   if (el.dataset.wlang !== undefined) {
     state.wordLang = el.value; save();
     const t = document.getElementById('word-input'); if (t) ui.wd.text = t.value;
+    ui.wd.dest = defaultDest(); ui.wd.newname = '';
+    if (ui.wd.rows) markWordDups();
     route(); return;
   }
   if (el.dataset.wdest !== undefined && el.name === 'dest') {
@@ -3698,14 +3705,16 @@ document.addEventListener('submit', async (e) => {
   }
   if (kind === 'word-add') {
     const inp = f.querySelector('input[name=w]');
-    const n = addWords(d.w);
+    const code = f.dataset.code || wordLang().code; // 勉強中の画面からは、その教材の言語に入る
+    const n = addWords(d.w, code);
+    const k = wordsIn(code).length;
     if (!n && String(d.w || '').trim()) toast('その単語はもう入っています');
-    else if (n && !document.getElementById('word-list')) toast(`ストックに追加しました（${words().length}語）`);
-    document.querySelectorAll('.wq-n').forEach((x) => { x.textContent = words().length ? `${words().length}語 ・ ` : ''; });
+    else if (n && !document.getElementById('word-list')) toast(`ストックに追加しました（${k}語）`);
+    document.querySelectorAll('.wq-n').forEach((x) => { if (x.dataset.code === code) x.textContent = k ? `${k}語 ・ ` : ''; });
     inp.value = ''; inp.focus();
     const l = document.getElementById('word-list'); if (l) l.innerHTML = wordListHtml();
-    const c = document.getElementById('word-count'); if (c) c.textContent = words().length ? `${words().length}語` : '';
-    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !words().length;
+    const c = document.getElementById('word-count'); if (c) c.textContent = k ? `${k}語` : '';
+    const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !k;
     return;
   }
   if (kind === 'words-create') {
@@ -3722,7 +3731,7 @@ document.addEventListener('submit', async (e) => {
     if (!m) { m = createDeck(clip(d.newname, 80) || `${wordLang().name}の単語`); m.tts = 'q'; m.ttsRate = '1'; m.lang = true; m.langCode = wordLang().code; state.materials.push(m); } // 新しい単語帳は、英語を読み上げる設定で作る
     addCards(m, rows);
     const done = new Set(rows.map((r) => normName(r.q)));
-    state.words = words().filter((x) => !done.has(normName(x.w))); save(); // 追加できた単語は、ストックから外す
+    state.words = words().filter((x) => (x.lang || 'en-US') !== wordLang().code || !done.has(normName(x.w))); save(); // 追加できた単語は、ストックから外す
     ui.wd = { text: '', rows: null };
     toast(`${rows.length}枚を「${m.name}」に追加しました`);
     return go(`/m/${m.id}`);
