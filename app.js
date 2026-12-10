@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-85';
+const APP_VERSION = '2026.12.10-86';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -653,6 +653,7 @@ function renderMasks(k) {
   const v = viewers[k];
   if (!v || !v.el || !v.el.isConnected) return;
   const layer = v.el.querySelector('.mk-layer');
+  if (!redOn(find(v.mid))) { layer.innerHTML = ''; return; } // オフの教材では、つくってある枠も出さない（枠は消さずに残す）
   const list = mkList(v, false);
   v.el.classList.toggle('mk-edit', !!v.edit);
   v.el.classList.toggle('mk-red', !!v.red);
@@ -718,13 +719,15 @@ function bindMaskLayer(k) {
   layer.addEventListener('pointercancel', end);
 }
 
-function viewerHtml(k, label, noReg) {
+const redOn = (m) => !(m && m.redSheet === false); // 赤シートモード（隠す枠・赤シート）は、教材の設定でオフにできる。未設定はオン
+function viewerHtml(k, label, noReg, m) {
+  const red = redOn(m);
   return `<section class="card pdfv" data-v="${k}">
     <div class="pdfv-bar"><span class="mute small">${label}</span>
       <div class="row"><button class="icon-btn sm" data-act="pv-prev" data-k="${k}" aria-label="前のページ">‹</button>
       <span class="pg small">–</span>
       <button class="icon-btn sm" data-act="pv-next" data-k="${k}" aria-label="次のページ">›</button></div></div>
-    <div class="row mk-bar"><button class="chip" data-act="pv-edit" data-k="${k}">隠す</button><button class="chip" data-act="pv-red" data-k="${k}">赤シート</button></div>
+    ${red ? `<div class="row mk-bar"><button class="chip" data-act="pv-edit" data-k="${k}">隠す</button><button class="chip" data-act="pv-red" data-k="${k}">赤シート</button></div>` : ''}
     <div class="mk-tools small mute" hidden>斜めにドラッグして枠をつくる ／ 枠をドラッグで移動 ／ 角をドラッグで大きさを変える
       <div class="row" style="margin-top:6px"><button class="chip" data-act="mk-del" data-k="${k}">選んだ枠を消す</button><button class="chip" data-act="mk-clear" data-k="${k}">このページの枠を全部消す</button></div></div>
     <div class="pdfv-wrap"><canvas></canvas><div class="mk-layer"></div></div>
@@ -1324,7 +1327,7 @@ function lookView(bid, iid) {
       <div class="panel-title" style="margin:2px 0 6px">${esc(it.name)}${pg ? ` <span class="mute small">${esc(pg)}</span>` : ''}</div>
       ${lk.paused ? '<div class="mute small" style="margin-top:8px">演習のタイマーは止めています。戻ると再開します。</div>' : ''}</section>
     ${wordQuick(book)}
-    ${hasPdf ? `${viewerHtml('q', '参考書PDF', true)}
+    ${hasPdf ? `${viewerHtml('q', '参考書PDF', true, book)}
       <div class="row"><button class="btn sm" data-act="look-reg" data-m="${book.id}" data-id="${it.id}">${it.pdfPage ? '✓ ' : ''}今のページをこの項目のページにする</button></div>
       <div class="mute small" style="margin-top:6px">ページがずれていたら、正しいページを開いて押してください。同じ参考書のほかの項目も、そのずれに合わせて開きます。</div>`
       : '<div class="mute small" style="text-align:center">この参考書にはPDFが付いていません。ページ番号を見て、紙の参考書で確認してください。</div>'}`,
@@ -1510,6 +1513,8 @@ function materialForm(m) {
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
     <p class="mute small" style="margin-top:2px">演習画面に録音ボタンが出ます。録音はこの端末にだけ保存され、つまずきノートの「録音を聞き返す」でまとめて振り返れます。</p>
+    <label class="check"><input type="checkbox" name="redsheet" value="on" ${redOn(m) ? 'checked' : ''}> PDFで赤シートモードを使う（隠す枠をつくって、赤シートで消す）</label>
+    <p class="mute small" style="margin-top:2px">オフにすると、PDFの画面から「隠す」「赤シート」のボタンと枠が出なくなります。つくった枠は消えずに残り、オンに戻すとまた使えます。</p>
     ${pdfField(m, 'q')}${pdfField(m, 'a')}${audioField(m)}
     <p class="mute small">PDF・音声はこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
     </div>
@@ -2368,7 +2373,7 @@ function examRun(m) {
       <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
         <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>
         <span class="mute small" id="exam-q"></span></div></section>
-      ${hasQ ? viewerHtml('q', '問題PDF', true) : '<section class="card q-card"><div class="q-num">問' + n + '</div><div class="mute small">紙やKindleで解いてください</div></section>'}
+      ${hasQ ? viewerHtml('q', '問題PDF', true, m) : '<section class="card q-card"><div class="q-num">問' + n + '</div><div class="mute small">紙やKindleで解いてください</div></section>'}
       ${m.rec ? `<section class="card" id="rec-card">${recCardInner(m, n)}</section>` : ''}
       <div class="row grow"><button class="btn" data-act="exam-go" data-n="${n - 1}" ${n > 1 ? '' : 'disabled'}>‹ 前の問題</button><button class="btn" data-act="exam-go" data-n="${n + 1}" ${n < m.count ? '' : 'disabled'}>次の問題 ›</button></div>
       <details class="card fold"><summary class="mute small">問題を選ぶ（色付き＝開いた問題）</summary><div class="grid" style="margin-top:8px">${nav}</div></details>
@@ -2458,7 +2463,7 @@ function practice() {
     ? `<section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between">
         <div><div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
         <div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>${prev}</div></section>
-      ${viewerHtml('q', '問題PDF')}`
+      ${viewerHtml('q', '問題PDF', false, m)}`
     : `<section class="card q-card">
         <div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
         <div class="q-num">問${n}</div>
@@ -2491,7 +2496,7 @@ function practice() {
 
 function showAnswer(m, q) {
   const slot = document.getElementById('ans-slot');
-  slot.innerHTML = viewerHtml('a', '解答PDF');
+  slot.innerHTML = viewerHtml('a', '解答PDF', false, m);
   mountViewer('a', slot.firstElementChild, m, q.apage || session.lastPage[`${m.id}:a`]);
 }
 
@@ -2641,9 +2646,9 @@ function settingsView() {
       <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
-    ${tasks().length ? '' : `<section class="card"><div class="panel-title" style="font-size:15px">課題</div>
+    ${tasks().length ? '' : `<details class="card fold" data-fold="tasks-intro" ${theme.tasksIntroClosed ? '' : 'open'}><summary class="panel-title" style="font-size:15px">課題</summary>
       <p class="mute small" style="margin:4px 0 10px">大学の課題などの締切を、教材と一緒に管理できます。課題を1件入れると、下のタブに「課題」が出ます。</p>
-      <a class="btn" href="#/tasks">課題を使う</a></section>`}
+      <a class="btn" href="#/tasks">課題を使う</a></details>`}
     ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>
     <p class="mute small" style="text-align:center;margin:4px 0 0"><b>Orbit</b> ─ 勉強も課題も、次が回ってくる<br>バージョン ${APP_VERSION}</p>`;
@@ -3804,6 +3809,12 @@ async function applyImport(text) {
   route();
 }
 
+// 設定の「課題」の案内は、閉じたら閉じたまま覚える（toggle は泡立たないので、取り込み側で受ける）
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!d || !d.dataset || d.dataset.fold !== 'tasks-intro') return;
+  theme.tasksIntroClosed = d.open ? undefined : true; saveTheme();
+}, true);
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || el.tagName === 'INPUT') return;
@@ -3962,8 +3973,8 @@ document.addEventListener('submit', async (e) => {
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on' }) });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
