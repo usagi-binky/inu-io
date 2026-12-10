@@ -596,3 +596,23 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 /* ---------- 読み上げ ---------- */
 .spk { flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: var(--bg); box-shadow: var(--raise-xs); font-size: 14px; color: var(--btn); padding: 0 0 0 2px; cursor: pointer; }
 .spk:active { box-shadow: var(--inset); }
+
+/* 読解（教科書のページと対応する文章問題） */
+.rd-opts { display: grid; gap: 8px; }
+.rd-opt {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left;
+  padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.55; cursor: pointer;
+}
+.rd-opt .mk { flex: none; min-width: 1.4em; color: var(--mute); font-weight: 700; }
+.rd-opt.sel { border-color: var(--btn); }
+.rd-opt.right { border-width: 2px; border-color: var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--panel)); color: var(--text); }
+.rd-opt.miss { border-style: dashed; border-color: var(--weak); background: color-mix(in srgb, var(--weak) 24%, var(--panel)); color: var(--text); }
+.rd-opt:disabled { opacity: 1; cursor: default; }
+.rd-ref { font-weight: 600; font-size: 15px; }
+.rd-verdict { font-weight: 700; font-size: 18px; }
+.rd-verdict.ok { color: var(--ok); }
+.rd-verdict.ng { color: var(--weak); }
+.rd-mine { padding: 8px 0; white-space: pre-wrap; }
+.rd-miss { padding: 8px 0; border-top: 1px solid var(--line); }
+.rd-miss:first-of-type { border-top: none; }

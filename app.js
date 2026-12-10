@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-76';
+const APP_VERSION = '2026.12.10-77';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1060,11 +1060,13 @@ function home() {
 
 /* 教材タブ: 勉強の全体（数字・直近7日・教材の一覧） */
 function matsView() {
-  if (!state.materials.length) return render({ title: '教材', tab: 'mats', body: welcomeCard() });
+  if (!state.materials.length && !rdReads().length) return render({ title: '教材', tab: 'mats', body: welcomeCard() });
+  if (!state.materials.length) return render({ title: '教材', tab: 'mats', body: `${readsSection()}<div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>` });
   const hiddenN = state.materials.length - shown().length;
   const body = `${dashStats()}
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
+    ${readsSection()}
     <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>`;
   render({ title: '教材', tab: 'mats', body });
 }
@@ -1612,7 +1614,8 @@ const aiNote = (it) => [it.pages ? `📖 ${clip(it.pages, 60)}` : '', clip(it.no
 function parseAi(text) {
   const j = extractJson(text);
   if (!j || !Array.isArray(j.materials) || !j.materials.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
-  const mats = j.materials.slice(0, 20).map((x, i) => {
+  const reads = readsFromJson(j.materials); // kind が「読解」のものは、教科書のページと対応する文章問題として別に作る
+  const mats = j.materials.filter((x) => !(x && clip(x.kind, 20) === '読解')).slice(0, 20).map((x, i) => {
     if (clip(x.kind, 20) === DECK_KIND || (Array.isArray(x.cards) && !Array.isArray(x.chapters))) {
       const dm = createDeck(clip(x.name, 80) || `一問一答${i + 1}`);
       const rows = (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).map((c) => ({ q: clip(c && c.q, 300), a: clip(c && c.a, 300) })).filter((c) => c.q);
@@ -1656,7 +1659,7 @@ function parseAi(text) {
     if (examMin >= 1 && examMin <= 600) mat.examMin = examMin;
     return { key: clip(x.key, 40) || name, m: mat };
   }).filter(Boolean);
-  if (!mats.length) return { error: 'カードを読み取れませんでした。AIの返答に、問い（q）と答え（a）の組が入っているか確認してください。' };
+  if (!mats.length && !reads.length) return { error: 'カードを読み取れませんでした。AIの返答に、問い（q）と答え（a）の組が入っているか確認してください。' };
   // links: key か教材名で問題側を探し、範囲が有効なものだけ残す
   let linkN = 0;
   for (const { m } of mats) for (const it of itemsOf(m)) {
@@ -1667,7 +1670,7 @@ function parseAi(text) {
     }
     delete it._links;
   }
-  return { mats: mats.map((x) => x.m), linkN };
+  return { mats: mats.map((x) => x.m), linkN, reads };
 }
 
 
@@ -1700,6 +1703,7 @@ function aiView() {
       <div class="panel-title" style="font-size:15px">④ この内容で作成</div>
       <p class="mute small" style="margin:4px 0 6px">紐づけ ${r.linkN}件。PDFもここで選んでおくと、作成と同時に添付されます（あとから教材の設定でも添付できます）。</p>
       ${state.materials.some((x) => !x.deck) ? '<p class="mute small" style="margin:0 0 6px">同じ名前の教材があると「上書き」が選ばれます。上書きすると教材名・問題数・範囲マップが新しくなり、判定の記録・自分で書いた要点メモ・添付済みのPDFは残ります。</p>' : ''}
+      ${readsPreview(r.reads || [])}
       ${r.mats.map((m, i) => {
         const items = itemsOf(m).length;
         const same = state.materials.find((x) => !x.deck && x.name.trim() === m.name.trim());
@@ -1716,7 +1720,7 @@ function aiView() {
           : `<label>参考書のPDF（任意・表示用）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">`}
         </div>`;
       }).join('')}
-      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${r.mats.length}件の教材を作成</button></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${r.mats.length + (r.reads || []).length}件の教材を作成</button></div>
     </form></section>` : r && r.error ? `<div class="warn">${esc(r.error)}</div>` : '';
   const body = `
     <section class="card">
@@ -2965,6 +2969,7 @@ function keepTaskAiEdits() {
 function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
+  if (p[0] !== 'read' || !p[2]) rdRun = null; // 読解を解いている途中の状態は、画面を離れたら終わり（記録は1問ごとに保存済み）
   if (p[0] !== 'deck') dk = null; // 一問一答のテストは、画面を離れたら終わり（判定は1画面ごとに記録済み）
   speakStop(); // 画面が変わったら、読み上げは止める
   // 参考書を見ているあいだ止めていた演習のタイマーを、参考書から離れたら再開する
@@ -2989,6 +2994,7 @@ function route() {
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
   if (p[0] === 'deck' && p[1]) return deckView(p[1]);
+  if (p[0] === 'read' && p[1]) return readView(p);
   if (p[0] === 'manage') return manageView();
   if (p[0] === 'm' && p[1]) {
     const m = find(p[1]);
@@ -3539,6 +3545,7 @@ const acts = {
 };
 
 Object.assign(acts, taskActs);
+Object.assign(acts, readActs);
 
 /* バックアップのIDは画面の属性（href や data-*）にそのまま入るため、英数字・_・- 以外は受け付けない。
    他人から受け取ったバックアップに細工があっても、画面が壊れたりスクリプトが動いたりしないようにする。 */
@@ -3759,11 +3766,13 @@ document.addEventListener('submit', async (e) => {
       }
     }
     const first = finals[0];
+    const rr = readsAdd(r.reads || []); // 読解教材
     ui.ai = { text: '', result: null };
-    const added = finals.length - updated;
+    const added = finals.length - updated + rr.added;
+    updated += rr.updated;
     toast(failed.length ? `${failed.join('・')}を読み込めませんでした`
       : [added ? `${added}件を追加` : '', updated ? `${updated}件を上書き` : ''].filter(Boolean).join('・') + 'しました');
-    go(finals.length === 1 ? `/m/${first.id}` : '/mats');
+    go(finals.length === 1 && !(r.reads || []).length ? `/m/${first.id}` : '/mats');
   } else if (kind === 'autopage') {
     const m = find(f.dataset.m);
     const start = Math.max(1, parseInt(d.start, 10) || 1);

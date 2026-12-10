@@ -1,0 +1,341 @@
+'use strict';
+
+/* ============================================================
+   読解（教科書のページと対応する文章問題）
+   本文はアプリに入れず、教科書を開いたまま「問題だけ」を1問ずつ解く。
+   - 作品（ページ）ごとのセットに分かれ、ページ・行の順に出る
+   - 選択・複数選択・〇×は自動で採点、抜き出しは自分で答えを書いて確かめる
+   - 一問一答の教材・今日の復習・つまずきノートには混ざらない（記録は state.reads の中だけ）
+   読み込みは「AIでまとめて作る」に、kind が「読解」の JSON を貼り付ける。
+   app.js より先に読み込む（関数と readActs を定義するだけ。state などは呼ばれたときに参照する）。
+   ============================================================ */
+
+const RD_TYPES = ['choice', 'multi', 'short', 'tf'];
+const rdReads = () => (state.reads = Array.isArray(state.reads) ? state.reads : []);
+const rdFind = (id) => rdReads().find((r) => r.id === id);
+const rdHash = (s) => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
+const rdNorm = (s) => String(s ?? '').normalize('NFKC').replace(/[\s、。，．,.「」『』（）()・〜~！？!?]/g, '').toLowerCase();
+const rdTf = (s) => (/^[〇○◯oO]$/.test(String(s).trim()) ? '〇' : '×');
+const rdClip = (v, n) => String(v ?? '').trim().slice(0, n);
+function rdPos(ref) {
+  const s = String(ref || '');
+  const p = /P\s*(\d+)/i.exec(s);
+  const l = /(\d+)\s*行目/.exec(s.replace(/P\s*\d+/i, ''));
+  return [p ? +p[1] : 0, l ? +l[1] : 0];
+}
+const rdShuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+
+/* AIや自作JSONの materials のうち、kind が「読解」のものを読解教材にする */
+function readsFromJson(mats) {
+  return (Array.isArray(mats) ? mats : []).filter((x) => x && rdClip(x.kind, 20) === '読解').slice(0, 10).map((x, i) => {
+    const used = new Set();
+    const works = new Map();
+    (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).forEach((c, idx) => {
+      const q = rdClip(c && c.q, 300), a = rdClip(c && c.a, 300);
+      if (!q || !a) return;
+      let type = RD_TYPES.includes(c.type) ? c.type : 'short';
+      const wrong = (Array.isArray(c.wrong) ? c.wrong : []).map((w) => rdClip(w, 300)).filter(Boolean).slice(0, 8);
+      let correct = [];
+      if (type === 'multi') correct = (Array.isArray(c.correct) && c.correct.length ? c.correct : a.split('、')).map((w) => rdClip(w, 300)).filter(Boolean).slice(0, 8);
+      if (type === 'choice' && !wrong.length) type = 'short';
+      if (type === 'multi' && (!wrong.length || !correct.length)) type = 'short';
+      let id = rdHash(`${q}|${a}`), k = 1;
+      while (used.has(id)) id = rdHash(`${q}|${a}|${k++}`);
+      used.add(id);
+      const work = rdClip(c.work, 40) || 'その他';
+      if (!works.has(work)) works.set(work, []);
+      works.get(work).push({ id, type, q, a, wrong, correct, ref: rdClip(c.ref, 80), exp: rdClip(c.exp, 400), idx });
+    });
+    const sets = [...works.entries()].map(([title, qs], wi) => {
+      qs.sort((p, q) => { const a = rdPos(p.ref), b = rdPos(q.ref); return (a[0] - b[0]) || (a[1] - b[1]) || (p.idx - q.idx); });
+      const pages = qs.map((q) => rdPos(q.ref)[0]).filter(Boolean);
+      const lo = Math.min(...pages), hi = Math.max(...pages);
+      return {
+        id: `s${rdHash(title)}`, title, wi,
+        pages: pages.length ? (lo === hi ? `P${lo}` : `P${lo}〜${hi}`) : '',
+        lo: pages.length ? lo : 99999,
+        qs: qs.map(({ idx, ...rest }) => rest),
+      };
+    });
+    sets.sort((a, b) => (a.lo - b.lo) || (a.wi - b.wi));
+    sets.forEach((s) => { delete s.lo; delete s.wi; });
+    if (!sets.length) return null;
+    return { id: uid(), name: rdClip(x.name, 80) || `読解${i + 1}`, sets, res: {} };
+  }).filter(Boolean);
+}
+const readTotal = (r) => r.sets.reduce((n, s) => n + s.qs.length, 0);
+
+/* 同じ名前の読解教材があれば、問題を入れ替えて、解いた記録は問題が残っているものだけ引き継ぐ */
+function readsAdd(list) {
+  let added = 0, updated = 0;
+  for (const r of list) {
+    const ex = rdReads().find((x) => x.name.trim() === r.name.trim());
+    if (ex) {
+      const ids = new Set(r.sets.flatMap((s) => s.qs.map((q) => q.id)));
+      ex.sets = r.sets;
+      ex.res = Object.fromEntries(Object.entries(ex.res || {}).filter(([k]) => ids.has(k)));
+      updated++;
+    } else { rdReads().push(r); added++; }
+  }
+  save();
+  return { added, updated };
+}
+
+function readCounts(r, sets = r.sets) {
+  const res = r.res || {};
+  const c = { total: 0, ok: 0, ng: 0, none: 0 };
+  for (const s of sets) for (const q of s.qs) {
+    c.total++;
+    const e = res[q.id];
+    if (!e) c.none++; else if (e.ok) c.ok++; else c.ng++;
+  }
+  return c;
+}
+
+/* 教材タブに出す、読解教材の一覧 */
+function readsSection() {
+  const list = rdReads();
+  if (!list.length) return '';
+  return `<div class="section-head"><span class="section-title">読解（教科書を開いて解く）</span></div>
+    <div class="mats">${list.map((r) => {
+      const c = readCounts(r);
+      return `<a class="card mat" href="#/read/${r.id}">
+        <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">読解 ・ ${c.total}問 ・ ${r.sets.length}作品</div></div>
+        ${c.ng ? `<span class="pill">間違い ${c.ng}</span>` : ''}</div>
+        ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
+        <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div></a>`;
+    }).join('')}</div>`;
+}
+
+/* 読み込み前の確認用 */
+function readsPreview(list) {
+  return list.map((r) => `<div class="ai-mat"><div class="mat-name">${esc(r.name)}</div>
+    <div class="mute small">読解 ・ ${readTotal(r)}問 ・ ${r.sets.length}作品${rdReads().some((x) => x.name.trim() === r.name.trim()) ? ' ・ 同じ名前の読解教材を上書き（解いた記録は残る）' : ''}</div>
+    <details><summary class="mute small">作品とページを見る</summary><div class="ai-toc">${r.sets.map((s) => `<div>・${esc(s.title)} ${esc(s.pages)} （${s.qs.length}問）</div>`).join('')}</div></details></div>`).join('');
+}
+
+/* ---------- 読解教材のトップ ---------- */
+function readHome(r) {
+  const c = readCounts(r);
+  const setCard = (s) => {
+    const k = readCounts(r, [s]);
+    return `<section class="card">
+      <div class="mat-head"><div><div class="mat-name">${esc(s.title)}</div><div class="mute small">${s.pages ? `教科書 ${esc(s.pages)} ・ ` : ''}${k.total}問</div></div>
+        <span class="mute small">${k.ok}/${k.total}</span></div>
+      ${bar({ auto: k.ok, ok: 0, weak: k.ng }, k.total)}
+      <div class="row grow" style="margin-top:10px">
+        <a class="btn primary" href="#/read/${r.id}/${s.id}">解く</a>
+        ${k.ng ? `<a class="btn" href="#/read/${r.id}/${s.id}/ng">間違い ${k.ng}問</a>` : ''}
+      </div></section>`;
+  };
+  const body = `
+    <section class="card">
+      <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">読解 ・ ${c.total}問 ・ ${r.sets.length}作品</div></div></div>
+      ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
+      <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
+      <p class="mute small" style="margin:10px 0 0">本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。</p>
+      <div class="row grow" style="margin-top:10px">
+        <a class="btn primary" href="#/read/${r.id}/all">全部を通しで解く</a>
+        ${c.ng ? `<a class="btn" href="#/read/${r.id}/all/ng">間違いだけ ${c.ng}問</a>` : ''}
+      </div></section>
+    ${r.sets.map(setCard).join('')}
+    <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">この読解教材を削除</button></div>`;
+  render({ title: r.name, back: '/mats', body });
+}
+
+/* ---------- 解く画面 ---------- */
+let rdRun = null;
+function readView(p) {
+  const r = rdFind(p[1]);
+  if (!r) return go('/mats');
+  if (!p[2]) return readHome(r);
+  const key = p.slice(1).join('/');
+  if (!rdRun || rdRun.key !== key) {
+    const ngOnly = p[3] === 'ng';
+    const sets = p[2] === 'all' ? r.sets : r.sets.filter((s) => s.id === p[2]);
+    let qs = sets.flatMap((s) => s.qs.map((q) => ({ ...q, work: s.title })));
+    if (ngOnly) qs = qs.filter((q) => { const e = (r.res || {})[q.id]; return e && !e.ok; });
+    if (!qs.length) { toast(ngOnly ? '間違いはありません' : '問題がありません'); return go(`/read/${r.id}`); }
+    rdRun = { key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, ngOnly };
+  }
+  return readRun(r);
+}
+
+function rdOpts(q) {
+  if (q.type === 'choice') return rdShuffle([q.a, ...q.wrong]);
+  if (q.type === 'multi') return rdShuffle([...q.correct, ...q.wrong]);
+  return [];
+}
+
+function readRun(r) {
+  const run = rdRun;
+  const back = `/read/${r.id}`;
+  if (run.i >= run.qs.length) return readDone(r);
+  const q = run.qs[run.i];
+  if (!run.opts) run.opts = rdOpts(q);
+  const done = run.stage === 'done';
+  const pct = (run.i / run.qs.length) * 100;
+  const ref = q.ref ? `教科書 ${esc(q.ref)}` : '教科書の該当ページ';
+  const typeLabel = { choice: '選択', multi: '複数選択（すべて選ぶ）', tf: '〇か×', short: '書いて答える' }[q.type];
+
+  const optBtn = (text, i) => {
+    const isRight = q.type === 'multi' ? q.correct.includes(text) : text === q.a;
+    const picked = run.sel.includes(i);
+    let cls = picked ? ' sel' : '';
+    let mk = q.type === 'multi' ? (picked ? '☑' : '☐') : '';
+    if (done) {
+      cls = isRight ? ' right' : picked ? ' miss' : '';
+      mk = isRight ? (picked || q.type === 'choice' ? '〇' : '選び漏れ') : picked ? '×' : '';
+      if (q.type === 'choice' && !isRight && !picked) mk = '';
+    }
+    const act = done ? '' : q.type === 'multi' ? `data-act="rd-toggle" data-i="${i}"` : `data-act="rd-pick" data-i="${i}"`;
+    return `<button type="button" class="rd-opt${cls}" ${act} ${done ? 'disabled' : ''}><span class="mk">${mk}</span><span>${esc(text)}</span></button>`;
+  };
+
+  let ans = '';
+  if (q.type === 'choice') ans = `<div class="rd-opts">${run.opts.map(optBtn).join('')}</div>`;
+  else if (q.type === 'multi') {
+    ans = `<div class="rd-opts">${run.opts.map(optBtn).join('')}</div>
+      ${done ? '' : `<button class="btn primary block" style="margin-top:10px" data-act="rd-check" ${run.sel.length ? '' : 'disabled'}>答え合わせ</button>`}`;
+  } else if (q.type === 'tf') {
+    const mk = (v) => {
+      const right = rdTf(q.a) === v;
+      const picked = run.picked === v;
+      const cls = done ? (right ? ' right' : picked ? ' miss' : '') : '';
+      return `<button type="button" class="rd-opt${cls}" ${done ? 'disabled' : `data-act="rd-tf" data-v="${v}"`} style="justify-content:center;font-size:22px">${v}</button>`;
+    };
+    ans = `<div class="rd-opts" style="grid-template-columns:1fr 1fr">${mk('〇')}${mk('×')}</div>`;
+  } else {
+    // 抜き出し・読み・書き下し: 書いてから答えを見て、合っていたかを自分で決める
+    ans = run.stage === 'ask'
+      ? `<textarea id="rd-in" rows="2" placeholder="答えを書く（書かずに見るだけでもOK）">${esc(run.typed)}</textarea>
+         <button class="btn primary block" style="margin-top:10px" data-act="rd-show">答えを見る</button>`
+      : `<div class="mute small">あなたの答え</div><div class="rd-mine">${esc(run.typed) || '（未入力）'}</div>`;
+  }
+
+  let fb = '';
+  if (run.stage === 'self') {
+    fb = `<section class="card q-card"><div class="mute small">正解</div><div class="dk-a">${esc(q.a)}</div>
+      <p class="mute small" style="margin:8px 0 10px">表記が少し違うだけなら、合っていたことにしてOK。</p>
+      <div class="row grow"><button class="btn" data-act="rd-self" data-v="0">違っていた</button><button class="btn primary" data-act="rd-self" data-v="1">合っていた</button></div></section>`;
+  } else if (done) {
+    const correctText = q.type === 'multi' ? q.correct.join('\n') : q.a;
+    fb = `<section class="card q-card">
+      <div class="rd-verdict ${run.lastOk ? 'ok' : 'ng'}">${run.lastOk ? '正解' : '不正解'}</div>
+      ${q.type === 'short' || q.type === 'tf' || !run.lastOk ? `<div class="mute small" style="margin-top:8px">正解</div><div class="dk-a" style="white-space:pre-line">${esc(correctText)}</div>` : ''}
+      ${q.ref ? `<div class="mute small" style="margin-top:8px">根拠：教科書 ${esc(q.ref)}</div>` : ''}
+      ${q.exp ? `<div class="small" style="margin-top:6px">${esc(q.exp)}</div>` : ''}
+      </section>
+      <button class="btn primary block" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
+  }
+
+  const body = `
+    <div class="progress"><i style="width:${pct}%"></i></div>
+    <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div><div class="mute small">${esc(q.work)}</div><div class="rd-ref">📖 ${ref}</div></div>
+      <span class="badge s-new">${typeLabel}</span></div></section>
+    <section class="card q-card"><div style="text-align:left;line-height:1.7">${esc(q.q)}</div></section>
+    ${ans}
+    ${fb}`;
+  render({
+    title: `読解 ${run.i + 1}/${run.qs.length}`, back, body,
+    actions: '',
+  });
+  if (!done && q.type === 'short') {
+    const el = document.getElementById('rd-in');
+    if (el) el.addEventListener('input', () => { run.typed = el.value; });
+  }
+}
+
+function readDone(r) {
+  const run = rdRun;
+  const ng = run.log.filter((x) => !x.ok);
+  const qOf = (id) => run.qs.find((q) => q.id === id);
+  const body = `
+    <section class="card empty"><h2>${run.okN} / ${run.qs.length} 問 正解</h2>
+      <p>${ng.length ? `間違い ${ng.length}問は、下から続けてやり直せます。` : 'ぜんぶ正解でした。'}</p>
+      <div class="row center">${ng.length ? '<button class="btn primary" data-act="rd-retry">間違いをやり直す</button>' : ''}<a class="btn" href="#/read/${r.id}">教材に戻る</a></div></section>
+    ${ng.length ? `<section class="card"><div class="panel-title" style="font-size:15px">間違えた問題</div>
+      ${ng.map((x) => { const q = qOf(x.id); return `<div class="rd-miss"><div class="mute small">${esc(q.work)} ・ ${esc(q.ref)}</div><div>${esc(q.q)}</div><div class="small" style="margin-top:4px">正解：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div></div>`; }).join('')}</section>` : ''}`;
+  render({ title: '読解の結果', back: `/read/${r.id}`, body });
+}
+
+function rdRecord(ok, picked) {
+  const run = rdRun, r = rdFind(run.rid), q = run.qs[run.i];
+  if (!r || run.stage === 'done') return;
+  r.res = r.res || {};
+  const e = r.res[q.id] || { n: 0, ng: 0 };
+  e.n++; if (!ok) e.ng++;
+  e.ok = ok; e.last = today();
+  r.res[q.id] = e;
+  save();
+  run.okN += ok ? 1 : 0;
+  run.log.push({ id: q.id, ok });
+  run.stage = 'done'; run.lastOk = ok;
+  if (picked !== undefined) run.picked = picked;
+  readRun(r);
+}
+
+const readActs = {
+  'rd-pick'(el) {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    const q = run.qs[run.i], i = +el.dataset.i;
+    run.sel = [i];
+    rdRecord(run.opts[i] === q.a);
+  },
+  'rd-toggle'(el) {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    const i = +el.dataset.i;
+    run.sel = run.sel.includes(i) ? run.sel.filter((x) => x !== i) : [...run.sel, i];
+    readRun(rdFind(run.rid));
+  },
+  'rd-check'() {
+    const run = rdRun; if (!run || run.stage !== 'ask' || !run.sel.length) return;
+    const q = run.qs[run.i];
+    const chosen = run.sel.map((i) => run.opts[i]);
+    const ok = chosen.length === q.correct.length && chosen.every((t) => q.correct.includes(t));
+    rdRecord(ok);
+  },
+  'rd-tf'(el) {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    const q = run.qs[run.i], v = el.dataset.v;
+    rdRecord(rdTf(q.a) === v, v);
+  },
+  'rd-show'() {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    const el = document.getElementById('rd-in');
+    run.typed = el ? el.value : run.typed;
+    const q = run.qs[run.i];
+    // 書いた答えが正解と同じ（表記の違いは無視）なら、そのまま正解にする
+    if (rdNorm(run.typed) && rdNorm(run.typed) === rdNorm(q.a)) return rdRecord(true);
+    run.stage = 'self';
+    readRun(rdFind(run.rid));
+  },
+  'rd-self'(el) {
+    const run = rdRun; if (!run || run.stage !== 'self') return;
+    rdRecord(el.dataset.v === '1');
+  },
+  'rd-next'() {
+    const run = rdRun; if (!run) return;
+    run.i++; run.stage = 'ask'; run.opts = null; run.sel = []; run.typed = ''; run.picked = undefined; run.lastOk = null;
+    window.scrollTo(0, 0);
+    readRun(rdFind(run.rid));
+  },
+  'rd-retry'() {
+    const run = rdRun; if (!run) return;
+    const ids = new Set(run.log.filter((x) => !x.ok).map((x) => x.id));
+    const qs = run.qs.filter((q) => ids.has(q.id));
+    if (!qs.length) return;
+    rdRun = { ...run, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
+    window.scrollTo(0, 0);
+    readRun(rdFind(run.rid));
+  },
+  async 'rd-del'(el) {
+    const r = rdFind(el.dataset.r); if (!r) return;
+    if (!(await ask(`「${r.name}」を削除します。解いた記録も消えます。よろしいですか？`, '削除する'))) return;
+    state.reads = rdReads().filter((x) => x.id !== r.id);
+    save();
+    toast('削除しました');
+    go('/mats');
+  },
+};
