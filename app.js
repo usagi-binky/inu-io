@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-94';
+const APP_VERSION = '2026.12.11-95';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -73,19 +73,20 @@ const HUES = [
   { id: 'mint', name: 'リーフ', h: 88, k: 0.42 },
   { id: 'sky', name: 'ブルー', h: 212 },
   { id: 'lavender', name: 'ラベンダー', h: 268 },
-  /* 2色パレット：sw＝丸の表示色（右上／左下）、btn＝ボタンや強調、text＝文字や濃い部分、soft＝背景のやさしい色 */
-  { id: 'rose-olive', name: 'ローズ×オリーブ', sw: ['#BA7D7D', '#595528'], btn: '#BA7D7D', text: '#595528', soft: '#F5EDD9' },
-  { id: 'blueberry-choco', name: 'ブルーベリー×チョコ', sw: ['#A0BEDA', '#34211B'], btn: '#6288B5', text: '#34211B', soft: '#DCE8F3' },
+  /* 2色パレット：sw＝丸の表示色（右上／左下）、btn＝ボタンや強調、text＝文字や濃い部分、soft＝背景のやさしい色、weak＝「分からない」の色（省略可）。
+     2行目＝パキッとした6色、3行目＝やわらかい6色 */
+  { id: 'hotpink-black', name: 'ホットピンク×ブラック', sw: ['#FF2E93', '#111111'], btn: '#F0208A', text: '#111111', soft: '#FBE4EE', weak: '#FF9CC6' },
   { id: 'purple-pink', name: 'パープル×ピンク', sw: ['#F25C9A', '#6A2FD6'], btn: '#6A2FD6', text: '#2B1263', soft: '#F3E8FA', weak: '#F7A3C4' },
+  { id: 'ultramarine-pink', name: 'ウルトラマリン×ホットピンク', sw: ['#FF4FA3', '#2B3BFF'], btn: '#2B3BFF', text: '#141C80', soft: '#E8EAFF', weak: '#FF8CC4' },
+  { id: 'cyan-navy', name: 'シアン×ネイビー', sw: ['#00A6D6', '#0B1F4B'], btn: '#0096C7', text: '#0B1F4B', soft: '#DDF2FA', weak: '#7FD0EA' },
+  { id: 'orange-black', name: 'オレンジ×ブラック', sw: ['#F26A1B', '#111111'], btn: '#E0601A', text: '#111111', soft: '#FBE6D8', weak: '#F7B38A' },
   { id: 'black-red', name: 'ブラック×レッド', sw: ['#E02D2D', '#111111'], btn: '#E02D2D', text: '#111111', soft: '#F3E3E3', weak: '#F2A0A0' },
   { id: 'pink-navy', name: 'ピンク×ネイビー', sw: ['#EB9CA9', '#1B3D59'], btn: '#E27389', text: '#1B3D59', soft: '#FBE6EA' },
-  { id: 'mono', name: 'モノクロ', sw: ['#B0B0B0', '#3B3B3B'], btn: '#6E6E6E', text: '#2B2B2B', soft: '#E6E6E6' },
-  { id: 'terracotta-teal', name: 'テラコッタ×ティール', sw: ['#D98A6C', '#2F6F6B'], btn: '#C97B5B', text: '#1F4A47', soft: '#F6E3DA' },
-  { id: 'mustard-navy', name: 'マスタード×ネイビー', sw: ['#D9B24C', '#1F2F4F'], btn: '#AB8630', text: '#1F2F4F', soft: '#F4EAD0' },
-  { id: 'lavender-sage', name: 'ラベンダー×セージ', sw: ['#B7A6D6', '#6E8B6A'], btn: '#8E7BBB', text: '#3A4F38', soft: '#E8E1F3' },
-  { id: 'coral-slate', name: 'コーラル×スレート', sw: ['#EE8A7A', '#3E4A5C'], btn: '#D86B5A', text: '#2F3A4A', soft: '#FBE3DE' },
+  { id: 'rose-olive', name: 'ローズ×オリーブ', sw: ['#BA7D7D', '#595528'], btn: '#BA7D7D', text: '#595528', soft: '#F5EDD9' },
+  { id: 'blueberry-choco', name: 'ブルーベリー×チョコ', sw: ['#A0BEDA', '#34211B'], btn: '#6288B5', text: '#34211B', soft: '#DCE8F3' },
   { id: 'champagne-wine', name: 'シャンパン×ワイン', sw: ['#E8D5B5', '#7A2E45'], btn: '#7A2E45', text: '#4A1A2A', soft: '#F3E6CF' },
   { id: 'mint-plum', name: 'ミント×プラム', sw: ['#A8D8C3', '#5B3A5E'], btn: '#5AA384', text: '#4A2B4D', soft: '#E4F3EC' },
+  { id: 'lavender-sage', name: 'ラベンダー×セージ', sw: ['#B7A6D6', '#6E8B6A'], btn: '#8E7BBB', text: '#3A4F38', soft: '#E8E1F3' },
 ];
 const FONTS = [
   { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
