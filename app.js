@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-79';
+const APP_VERSION = '2026.12.10-80';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -3433,7 +3433,10 @@ const acts = {
   'pv-next'(el) { const v = viewers[el.dataset.k]; if (v && v.page < v.doc.numPages) { v.page++; drawViewer(el.dataset.k); } },
   'pv-reg'(el) {
     const k = el.dataset.k; const v = viewers[k];
-    const { mid, n } = session.queue[session.i];
+    const cur = session && session.queue[session.i];
+    // PDFを読み込み中（または読み込めなかった）・前の画面のビューアが残っているときは、登録しない
+    if (!cur || !v || !v.el.isConnected || v.mid !== cur.mid) { toast('PDFを読み込み中です。表示されてから押してください'); return; }
+    const { mid, n } = cur;
     setQ(find(mid), n, { [k === 'q' ? 'page' : 'apage']: v.page });
     updateRegButton(k); toast(`${PDF_KINDS[k]} p.${v.page} を登録しました`);
   },

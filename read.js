@@ -31,7 +31,9 @@ function readsFromJson(mats) {
     const used = new Set();
     const works = new Map();
     (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).forEach((c, idx) => {
-      const q = rdClip(c && c.q, 300), a = rdClip(c && c.a, 300);
+      const q = rdClip(c && c.q, 300);
+      // 複数選択は correct（正解の配列）だけで書かれることがある（README の書き方）。そのときは correct を答えにする
+      const a = rdClip(c && c.a, 300) || (c && c.type === 'multi' && Array.isArray(c.correct) ? rdClip(c.correct.map((w) => rdClip(w, 300)).filter(Boolean).join('、'), 300) : '');
       if (!q || !a) return;
       let type = RD_TYPES.includes(c.type) ? c.type : 'short';
       const wrong = (Array.isArray(c.wrong) ? c.wrong : []).map((w) => rdClip(w, 300)).filter(Boolean).slice(0, 8);
