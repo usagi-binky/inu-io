@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-83';
+const APP_VERSION = '2026.12.10-84';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1233,7 +1233,8 @@ function questionsView(m, u, c) {
   return `
     <div class="chips">${chip('weak', '未理解', c.weak)}${chip('ok', '理解', c.ok)}${chip('auto', '自動化', c.auto)}${chip('new', '未着手', c.new)}</div>
     <section class="card"><div class="grid">${cells}</div>
-      <div class="mute small" style="margin-top:10px">右上の白い点は今日が復習日の問題</div></section>
+      <div class="mute small" style="margin-top:10px">右上の白い点は今日が復習日の問題</div>
+      ${m.deck ? '' : `<div class="row" style="margin-top:10px;justify-content:space-between"><span class="mute small">見出し ${allNums(m).filter((n) => (getQ(m, n).title || '').trim()).length}/${m.count}問</span><a class="btn sm" href="#/m/${m.id}/titles">AIで見出しを入れる</a></div>`}</section>
     ${u.sel ? questionPanel(m, u.sel) : '<div class="mute small" style="text-align:center">番号をタップすると詳細が出ます</div>'}`;
 }
 
@@ -1255,6 +1256,7 @@ function questionPanel(m, n) {
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
     ${timerOn(m) ? timeInfo(q, m, n) : ''}
     ${relatedChips(m.id, n)}
+    ${m.deck ? '' : `<label>見出し</label><input class="inp" data-q="title" data-m="${m.id}" data-n="${n}" value="${esc(q.title || '')}" maxlength="60" placeholder="例: 確率変数の期待値">`}
     ${hasPdf ? `<div class="field-row">
       ${m.pdf.q ? `<div><label>問題PDFのページ</label><input class="inp" type="number" min="1" data-q="page" data-m="${m.id}" data-n="${n}" value="${q.page ?? ''}"></div>` : ''}
       ${m.pdf.a ? `<div><label>解答PDFのページ</label><input class="inp" type="number" min="1" data-q="apage" data-m="${m.id}" data-n="${n}" value="${q.apage ?? ''}"></div>` : ''}</div>` : ''}
@@ -1658,7 +1660,7 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 - 迷ったときは、細かく分けない。
 
 ## 書き方
-- 添付したPDF1つにつき、materials を1つ作る。
+- 添付したPDF1つにつき、materials を1つ作る。ただし、1冊の中で問題番号が1から振り直されている部分（例: 数学IIの例題1〜262と、数学Bの例題1〜94。上巻と下巻）は、それぞれ別の materials に分け、番号は本の番号のまま使う。教材名には「数学II」「数学B」のように区別できる言葉を入れる。共通テストの大問ごとに「問1」から始まるような、1回の試験の中の振り直しは分けない。
 - kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
 - 番号付きの問題が1問もなく、読んで理解するための本（教科書・参考書・解説書）だけ、count を 0 にして、chapters と items だけを作る。1枚ずつのプリントの束は、ここに当てはめない。
 - 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
@@ -2090,6 +2092,85 @@ function deckView(mid) {
   if (!dk) return deckSetup(m);
   if (dk.phase === 'sum') return dkSum(m);
   deckRun(m);
+}
+
+/* ---------- 見出しだけ追加 ----------
+   例題一覧や目次の写真をAIに送り、問題番号ごとの見出しだけを返してもらって、今の教材に足す。
+   問題数・範囲マップ・判定の記録には触らない。章ごとに何回に分けて足してもよい。 */
+ui.tt = { mid: null, text: '', rows: null, out: 0 };
+const titlesPrompt = (m) => `あなたは学習アプリ「Orbit」の、問題の見出しづくりを手伝います。
+添付した画像・PDF（例題一覧・目次・問題のページなど）を読み、問題番号ごとの見出しを、次の形のJSONだけで出力してください。説明文は不要です。
+
+{"questions":[{"n":1,"title":"二項展開式"},{"n":2,"title":"二項展開式とその係数"}]}
+
+## 教材
+- 名前: ${m.name}
+- 問題数: ${m.count}問（番号は 1〜${m.count}）
+
+## 守ること
+- n は、本に書かれている問題番号をそのまま使う。
+- title は、本に書かれている見出しを写す（20字以内）。見出しが書かれていなければ、問題の内容が分かる短い言葉にする。
+- 見出しの中の「(1)」「(2)」はそのまま残す。「基本」「重要」などのラベルや難易度は入れない。
+- 画像に写っている問題は、1問も省略しない。写っていない問題は書かない（推測で埋めない）。
+- 1〜${m.count} の範囲にない番号は書かない。
+- JSON以外の文字（説明・見出し）は出力しない。コードブロック（\`\`\`）で囲んでもよい。
+- 文字列の中に半角のダブルクォート（"）は使わない。`;
+// AIの返事を [{ n, title }] にする。JSON を優先し、「63｜確率変数の期待値」「例題63 確率変数の期待値」の行でも読める
+function parseTitles(text, count) {
+  const t = String(text || '');
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = (fence ? fence[1] : t).trim();
+  let data = null;
+  if (body.startsWith('[')) { try { data = JSON.parse(body.slice(0, body.lastIndexOf(']') + 1)); } catch (e) { data = null; } }
+  if (!data) data = extractJson(t);
+  let list = Array.isArray(data) ? data : data && (data.questions || data.titles || data.items);
+  if (Array.isArray(list)) {
+    list = list.map((x) => ({ n: parseInt(x && (x.n ?? x.no ?? x.number), 10), title: clip(x && (x.title ?? x.t ?? x.name), 60) }));
+  } else {
+    list = [];
+    for (const line of t.split(/\r?\n/)) {
+      const mm = line.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).match(/^\s*(?:問題|問|例題|No\.?)?\s*(\d{1,4})\s*[｜|:：.．、)）\]\s]\s*(.+?)\s*$/);
+      if (mm) list.push({ n: +mm[1], title: clip(mm[2], 60) });
+    }
+  }
+  const by = new Map(); let out = 0;
+  for (const r of list) {
+    if (!r.title) continue;
+    if (!(r.n >= 1 && r.n <= count)) { out++; continue; }
+    by.set(r.n, r.title);
+  }
+  return { rows: [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, title]) => ({ n, title })), out };
+}
+function titlesView(m) {
+  const u = ui.tt;
+  if (u.mid !== m.id) { ui.tt = { mid: m.id, text: '', rows: null, out: 0 }; return titlesView(m); }
+  const have = allNums(m).filter((n) => (getQ(m, n).title || '').trim()).length;
+  const rows = u.rows;
+  const preview = rows ? (rows.length ? `<section class="card"><form data-form="titles-apply" data-m="${m.id}">
+      <div class="panel-title" style="font-size:15px">③ 確認して入れる</div>
+      <p class="mute small" style="margin:4px 0 8px">${rows.length}問（問${rows[0].n}〜${rows[rows.length - 1].n}）。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。${u.out ? `<br>問題数（${m.count}問）の範囲にない番号が${u.out}件あったので、外しました。` : ''}</p>
+      <div class="dk-prev">${rows.map((r) => { const old = (getQ(m, r.n).title || '').trim(); return `<div class="dk-prow">
+        <div class="small"><b>問${r.n}</b>${old && old !== r.title ? ` <span class="mute">今: ${esc(old)}</span>` : ''}</div>
+        <input class="inp" name="t_${r.n}" value="${esc(r.title)}" maxlength="60" aria-label="問${r.n}の見出し">
+        <label class="check dk-skip"><input type="checkbox" name="x_${r.n}" value="1"> 外す</label></div>`; }).join('')}</div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">見出しを入れる</button></div>
+    </form></section>` : '<div class="warn">読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「63｜確率変数の期待値」の行でも読めます）。</div>') : '';
+  const body = `
+    <p class="mute small" style="margin:0 0 10px">${esc(m.name)}（${m.count}問）の、問題ごとの見出しだけを入れます。問題数・範囲マップ・判定の記録はそのままです。いま見出しがあるのは ${have}/${m.count}問。</p>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">① プロンプトをコピーしてAIに送る</div>
+      <p class="mute small" style="margin:4px 0 10px">例題一覧・目次の写真やPDFと一緒に、ChatGPT・Claude・GeminiなどのAIアプリに送ります。問題が多いときは、章ごとに何回かに分けて送ってください（入れた見出しは、毎回足されていきます）。</p>
+      <div class="row"><button class="btn primary" data-act="tt-copy">プロンプトをコピー</button></div>
+      <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
+        <textarea id="tt-prompt" class="ai-prompt" readonly>${esc(titlesPrompt(m))}</textarea></details>
+    </section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">② AIの返答（JSON）を貼り付け</div>
+      <textarea id="tt-input" style="margin-top:8px;min-height:140px" placeholder='{"questions":[{"n":1,"title":"見出し"}]}'>${esc(u.text)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="tt-parse">読み取る</button></div>
+    </section>
+    ${preview}`;
+  render({ title: '見出しを入れる', back: `/m/${m.id}`, body });
 }
 
 /* ---------- 単語ストック ----------
@@ -3101,6 +3182,7 @@ function route() {
     const m = find(p[1]);
     if (!m) return go('/');
     if (p[2] === 'edit') return materialForm(m);
+    if (p[2] === 'titles') return m.deck || !m.count ? go(`/m/${m.id}`) : titlesView(m);
     if (p[2] === 'cards') return m.deck ? go(`/words/${langOf(m).code}/${m.id}`) : go(`/m/${m.id}`);
     // 参考書(問題数0)は範囲マップから開く
     return detail(m, p[2] === 'map' ? 'map' : p[2] === 'q' ? 'q' : (m.count || m.deck ? 'q' : 'map'));
@@ -3263,6 +3345,23 @@ const acts = {
     const k = wordsIn(wordLang().code).length;
     const c = document.getElementById('word-count'); if (c) c.textContent = k ? `${k}語` : '';
     const b = document.querySelector('[data-act=word-copy]'); if (b) b.disabled = !k;
+  },
+  async 'tt-copy'() {
+    const m = find(ui.tt.mid); if (!m) return;
+    try { await navigator.clipboard.writeText(titlesPrompt(m)); toast('プロンプトをコピーしました'); }
+    catch (e) {
+      const d = document.getElementById('tt-prompt')?.closest('details'); if (d) d.open = true;
+      const t = document.getElementById('tt-prompt'); if (t) { t.focus(); t.select(); }
+      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
+    }
+  },
+  'tt-parse'() {
+    const m = find(ui.tt.mid); if (!m) return;
+    ui.tt.text = document.getElementById('tt-input').value;
+    const r = parseTitles(ui.tt.text, m.count);
+    ui.tt.rows = r.rows; ui.tt.out = r.out;
+    route();
+    if (r.rows.length) setTimeout(() => document.querySelector('form[data-form=titles-apply]')?.scrollIntoView({ behavior: 'smooth' }), 50);
   },
   'word-parse'() {
     ui.wd.text = document.getElementById('word-input').value;
@@ -3725,8 +3824,9 @@ function saveField(el) {
   if (el.dataset.q) {
     const m = find(el.dataset.m); if (!m) return;
     const key = el.dataset.q;
-    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : key === 'goal' ? parseDur(el.value) : el.value;
+    const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : key === 'goal' ? parseDur(el.value) : key === 'title' ? clip(el.value, 60) : el.value;
     setQ(m, +el.dataset.n, { [key]: val });
+    if (key === 'title') { const t = el.closest('[data-qpanel]')?.querySelector('.panel-title'); if (t) t.textContent = `問${el.dataset.n} ${val}`; }
   } else if (el.dataset.ck) {
     const m = find(el.dataset.m); const c = m && (m.cards || [])[+el.dataset.ci]; if (!c) return;
     c[el.dataset.ck] = clip(el.value, 300);
@@ -3776,6 +3876,20 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
   const kind = f.dataset.form;
+  if (kind === 'titles-apply') {
+    const m = find(f.dataset.m); if (!m) return;
+    let n = 0;
+    for (const r of ui.tt.rows || []) {
+      if (d[`x_${r.n}`]) continue;
+      const title = clip(d[`t_${r.n}`], 60);
+      if (!title || r.n > m.count) continue;
+      m.questions[r.n] = { ...getQ(m, r.n), title }; n++;
+    }
+    save();
+    ui.tt = { mid: m.id, text: '', rows: null, out: 0 };
+    toast(n ? `${n}問に見出しを入れました` : '入れる見出しがありません');
+    return route();
+  }
   if (kind === 'exam-start') {
     const min = Math.max(1, Math.min(600, parseInt(d.min, 10) || 0));
     const m = find(f.dataset.m); if (!m || !min) return;
