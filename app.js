@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-89';
+const APP_VERSION = '2026.12.11-90';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -70,7 +70,7 @@ const HUES = [
   { id: 'pink', name: 'ピンク', h: 340 },
   { id: 'peach', name: 'ピーチ', h: 18 },
   { id: 'lemon', name: 'レモン', h: 46 },
-  { id: 'mint', name: 'ミント', h: 160 },
+  { id: 'mint', name: 'リーフ', h: 88, k: 0.42 },
   { id: 'sky', name: 'ブルー', h: 212 },
   { id: 'lavender', name: 'ラベンダー', h: 268 },
 ];
@@ -104,19 +104,20 @@ function capLuma(h, s, l, cap = LUMA_CAP) {
   while (lum(rgb) > cap && l > 20) { l -= 0.5; rgb = hsl(h, s, l); }
   return rgb;
 }
-const hueBtn = (h) => capLuma(h, 75, 62);
-const hueColor = (id) => hex(hueBtn((HUES.find((x) => x.id === id) || HUES[0]).h));
+const hueBtn = (h, k = 1) => capLuma(h, 75 * k, 62);
+const hueColor = (id) => { const a = HUES.find((x) => x.id === id) || HUES[0]; return hex(hueBtn(a.h, a.k || 1)); };
 function applyTheme() {
-  const h = (HUES.find((x) => x.id === theme.hue) || HUES[0]).h;
+  const hue = HUES.find((x) => x.id === theme.hue) || HUES[0];
+  const h = hue.h, k = hue.k || 1; // k：彩度の倍率（1より小さいほどくすんだ色）
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
-  const btn = hueBtn(h);
+  const btn = hueBtn(h, k);
   const v = {
-    '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70, 96)),
-    '--hi': '#ffffff', '--lo': hex(hsl(h, 35, 90)), '--line': `rgba(${hsl(h, 35, 70).join(',')}, .35)`,
-    '--text': hex(hsl(h, 50, 22)), '--mute': hex(hsl(h, 20, 50)),
-    '--weak': hex(capLuma(h, 85, 78, 205)), '--ok': hex(btn), '--auto': hex(hsl(h, 70, 40)), '--deep': hex(hsl(h, 70, 40)),
-    '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50, 22)) : '#fff',
-    '--bar': 'rgba(255,255,255,.9)', '--inp': '#ffffff', '--overlay': `rgba(${hsl(h, 50, 22).join(',')}, .32)`,
+    '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70 * k, 96)),
+    '--hi': '#ffffff', '--lo': hex(hsl(h, 35 * k, 90)), '--line': `rgba(${hsl(h, 35 * k, 70).join(',')}, .35)`,
+    '--text': hex(hsl(h, 50 * k, 22)), '--mute': hex(hsl(h, 20 * k, 50)),
+    '--weak': hex(capLuma(h, 85 * k, 78, 205)), '--ok': hex(btn), '--auto': hex(hsl(h, 70 * k, 40)), '--deep': hex(hsl(h, 70 * k, 40)),
+    '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50 * k, 22)) : '#fff',
+    '--bar': 'rgba(255,255,255,.9)', '--inp': '#ffffff', '--overlay': `rgba(${hsl(h, 50 * k, 22).join(',')}, .32)`,
     '--font': font,
   };
   const r = document.documentElement;
