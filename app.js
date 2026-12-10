@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-74';
+const APP_VERSION = '2026.12.10-75';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -708,7 +708,7 @@ function dueList(mids) {
   const t = today();
   const out = [];
   for (const m of state.materials) {
-    if (mids ? !mids.includes(m.id) : m.hidden) continue;
+    if (mids ? !mids.includes(m.id) : m.hidden || m.deck) continue; // 全体の復習には一問一答を混ぜない（ホームに別枠で出す）
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
       if (q.due && q.due <= t && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due });
@@ -1046,12 +1046,20 @@ const startCard = () => `<section class="card start">
     <div class="row center" style="margin-top:12px;flex-wrap:nowrap;gap:6px"><button class="btn sm" style="padding:6px 8px;white-space:nowrap" data-act="task-sample">課題のサンプルを入れる</button><button class="btn sm" style="padding:6px 8px;white-space:nowrap" data-act="sample">教材のサンプルを入れる</button></div>
   </section>`;
 
+// ホーム: 一問一答の復習は、ふつうの復習とは別の枠に出す
+function deckDueCard() {
+  const rows = shown().filter((m) => m.deck).map((m) => ({ m, n: dueList([m.id]).length })).filter((x) => x.n);
+  if (!rows.length) return '';
+  return `<section class="card"><div class="dash-h"><b>一問一答の復習</b></div>${rows.map(({ m, n }) => `<div class="row" style="align-items:center;justify-content:space-between;margin:6px 0">
+      <span>${esc(m.name)} <span class="mute small">${n}枚</span></span>
+      <button class="btn sm primary" data-act="practice-mat-due" data-m="${m.id}">はじめる</button></div>`).join('')}</section>`;
+}
 /* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
 function home() {
   const bk = needBackup();
   const body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
-    ${state.materials.length ? `${dashToday(dueList(), taskHomeCard())}`
+    ${state.materials.length ? `${dashToday(dueList(), taskHomeCard())}${deckDueCard()}`
       : !tasks().length ? startCard()
       : taskHomeCard() || `<section class="card empty"><h2>進行中の課題はありません</h2>
           <div class="row center"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div></section>`}`;
