@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-78';
+const APP_VERSION = '2026.12.10-79';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -3063,12 +3063,13 @@ function route() {
     if (t && t.pausedAt) { t.start = Date.now(); t.pausedAt = null; }
     ui.look.paused = false;
   }
+  if (p[0] !== 'words') ui.wd.entry = null; // 単語ストックを出たら、次に開いたときは入り直しとして扱う
   if (!p.length) return home();
   if (p[0] === 'mats') return matsView();
   if (p[0] === 'words') {
-    if (LANGS.some((l) => l.code === p[1])) state.wordLang = p[1]; // 教材のページから開いたときは、その教材の言語で
-    if (ui.wd.entry !== location.hash) { // 入り直したときだけ、モードと追加先を決め直す
+    if (ui.wd.entry !== location.hash) { // 入り直したときだけ、言語・モード・追加先を決め直す
       ui.wd.entry = location.hash;
+      if (LANGS.some((l) => l.code === p[1])) state.wordLang = p[1]; // 教材のページから開いたときは、その教材の言語で（画面の中で言語を選び直したら、そちらを優先する）
       const dm = p[2] && find(p[2]);
       ui.wd.to = dm && dm.deck ? dm.id : null;
       ui.wd.mode = ui.wd.to ? undefined : 'words'; // 教材ページ（カードを追加）からは、ストックがあれば単語、なければスクショ。それ以外の入口は単語
