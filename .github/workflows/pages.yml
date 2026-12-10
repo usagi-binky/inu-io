@@ -25,7 +25,7 @@ jobs:
       - name: Collect site files
         run: |
           mkdir _site
-          cp index.html style.css app.js manifest.webmanifest _site/
+          cp index.html style.css app.js read.js manifest.webmanifest _site/
           cp -r vendor icons samples _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
