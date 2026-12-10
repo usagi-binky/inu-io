@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-91';
+const APP_VERSION = '2026.12.11-92';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -4103,3 +4103,24 @@ document.addEventListener('submit', async (e) => {
 });
 
 route();
+
+/* ---------- 自動アップデート確認 ----------
+   ホーム画面に追加したアプリは、古いindex.htmlを持ったままになりやすい。
+   起動したときと、アプリに戻ってきたときに、最新のバージョンがあるかを確かめて、あれば読み込み直す。
+   （データはこの端末の保存領域にあるので、読み込み直しても消えない） */
+async function checkUpdate() {
+  try {
+    const r = await fetch(`index.html?_=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return;
+    const m = (await r.text()).match(/app\.js\?v=([\w.-]+)/);
+    if (!m || m[1] === APP_VERSION) return;
+    let tried = '';
+    try { tried = sessionStorage.getItem('orbit-update-tried') || ''; } catch (e) { /* ignore */ }
+    if (tried === m[1]) return; // 同じ版への読み込み直しは1回だけ（無限ループ防止）
+    try { sessionStorage.setItem('orbit-update-tried', m[1]); } catch (e) { /* ignore */ }
+    toast('新しいバージョンに更新します');
+    setTimeout(() => location.replace(`${location.pathname}?v=${m[1]}${location.hash}`), 1200);
+  } catch (e) { /* オフラインなどのときは何もしない */ }
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
