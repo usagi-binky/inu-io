@@ -7,10 +7,19 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-87';
+const APP_VERSION = '2026.12.10-88';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
-const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
+const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
+// 種類ごとの最初の設定（赤シート・本番モード）。教材の設定で、あとから教材ごとに変えられる
+const KIND_DEFAULTS = {
+  'プリント': { red: true, exam: false }, '過去問': { red: false, exam: true },
+  '問題集': { red: false, exam: false }, '参考書': { red: false, exam: false },
+};
+const kindDef = (k) => KIND_DEFAULTS[k] || { red: false, exam: false };
+// 設定がまだ保存されていない古い教材は、これまでの動きのまま（赤シートはオン、本番モードは参考書以外か音声つきで出す）
+const redOn = (m) => !m || m.redSheet === undefined ? true : !!m.redSheet;
+const examOn = (m) => (m.exam === undefined ? (m.kind !== '参考書' || !!m.audio) : !!m.exam);
 const DECK_KIND = '一問一答';
 const PDF_KINDS = { q: '問題PDF', a: '解答PDF' };
 
@@ -40,10 +49,12 @@ function deckFix(m) {
   m.kind = '一問一答';
   for (const q of Object.values(m.questions || {})) if (q.status === 'auto') q.due = null;
 }
+// 種類の名前が変わったものを、今の名前にそろえる（演習プリント → プリント）
+function kindFix(m) { if (m.kind === '演習プリント') m.kind = 'プリント'; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.materials)) { s.materials.forEach((m) => { if (m.deck) deckFix(m); }); return markAiNotes(s); }
+    if (s && Array.isArray(s.materials)) { s.materials.forEach((m) => { if (m.deck) deckFix(m); else kindFix(m); }); return markAiNotes(s); }
   } catch (e) { /* ignore */ }
   return { materials: [] };
 }
@@ -719,7 +730,6 @@ function bindMaskLayer(k) {
   layer.addEventListener('pointercancel', end);
 }
 
-const redOn = (m) => !(m && m.redSheet === false); // 赤シートモード（隠す枠・赤シート）は、教材の設定でオフにできる。未設定はオン
 function viewerHtml(k, label, noReg, m) {
   const red = redOn(m);
   return `<section class="card pdfv" data-v="${k}">
@@ -1202,7 +1212,7 @@ function detail(m, tab) {
       <button class="btn" data-act="practice-weak" data-m="${m.id}">未理解・理解</button>
       <button class="btn" data-act="practice-all" data-m="${m.id}">全問演習</button>
     </div>
-    ${m.kind !== '参考書' || m.audio ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
+    ${examOn(m) ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
     ${matLang(m) && !m.deck ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
@@ -1494,7 +1504,7 @@ function materialForm(m) {
   const isNew = !m;
   const body = `${isNew ? `<a class="card ai-entry" href="#/ai"><div><div class="mat-name">AIでまとめて作る</div>
       <div class="mute small">PDFや単語帳をAIに読ませて、教材・範囲マップ・問題の紐づけ・一問一答のカードを一度に作成</div></div><span class="ai-arrow">›</span></a>` : ''}
-  <section class="card"><form data-form="material" ${m ? `data-m="${m.id}"` : ''}>
+  <section class="card"><form data-form="material" ${m ? `data-m="${m.id}"` : 'data-isnew'}>
     <label>教材名</label><input class="inp" name="name" value="${esc(m?.name || '')}" placeholder="例: 宅建 過去問2023" required>
     <div class="field-row"><div><label>種類</label>
       <select name="kind" ${m?.deck ? 'disabled' : ''}>${(m?.deck ? [DECK_KIND] : m ? KINDS : [...KINDS, DECK_KIND]).map((k) => `<option ${m?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
@@ -1513,8 +1523,10 @@ function materialForm(m) {
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
     <p class="mute small" style="margin-top:2px">演習画面に録音ボタンが出ます。録音はこの端末にだけ保存され、つまずきノートの「録音を聞き返す」でまとめて振り返れます。</p>
-    <label class="check"><input type="checkbox" name="redsheet" value="on" ${redOn(m) ? 'checked' : ''}> PDFで赤シートモードを使う（隠す枠をつくって、赤シートで消す）</label>
-    <p class="mute small" style="margin-top:2px">オフにすると、PDFの画面から「隠す」「赤シート」のボタンと枠が出なくなります。つくった枠は消えずに残り、オンに戻すとまた使えます。</p>
+    <label class="check"><input type="checkbox" name="redsheet" value="on" ${(m ? redOn(m) : kindDef(KINDS[0]).red) ? 'checked' : ''}> PDFで赤シートモードを使う（隠す枠をつくって、赤シートで消す）</label>
+    <p class="mute small" style="margin-top:2px">オフにすると、PDFの画面から「隠す」「赤シート」のボタンと枠が出なくなります。つくった枠は消えずに残り、オンに戻すとまた使えます。新しい教材は、プリントだけ最初からオンです。</p>
+    <label class="check"><input type="checkbox" name="exam" value="on" ${(m ? examOn(m) : kindDef(KINDS[0]).exam) ? 'checked' : ''}> 本番モードを使う（制限時間つきで、通しで解く）</label>
+    <p class="mute small" style="margin-top:2px">オンにすると、教材のページに「本番モードで解く」が出ます。新しい教材は、過去問だけ最初からオンです。</p>
     ${pdfField(m, 'q')}${pdfField(m, 'a')}${audioField(m)}
     <p class="mute small">PDF・音声はこの端末のブラウザ内にだけ保存され、外部には送信されません。設定の「まるごとバックアップ」で一緒に保存できます。</p>
     </div>
@@ -1604,7 +1616,7 @@ function manageView() {
    プロンプトをコピー → AIアプリにPDFと一緒に送る → 返ってきたJSONを貼り付けて、教材・範囲マップ・紐づけを一括作成。
    PDFはこのアプリからAIへは送らない（ユーザーが自分でAIアプリに添付する）。 */
 const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を手伝います。
-添付したPDF（参考書・テキスト、問題集・演習プリント・過去問など）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
+添付したPDF（参考書・テキスト、問題集・プリント・過去問など）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
 
 ## 形式
 \`\`\`json
@@ -1650,9 +1662,9 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 ## 進め方（この順に決める）
 - 添付した画像・PDFは、すべて読んでから決める（1枚目や目次だけで決めない）。
 0. PDFと一緒に、教材の種類や数え方が書き添えてあれば（例「白紙再現シートです。1枚1問で」）、下のルールよりそれを優先する。
-1. 教材の種類（kind）を決める。内容の分野（物理の解説など）ではなく、教材の形と使い方で決める。説明を読む本は「参考書」、番号付きの問題を解く冊子は「問題集」、試験の問題は「過去問」、授業などで配られたプリントの束は「演習プリント」。
+1. 教材の種類（kind）を決める。内容の分野（物理の解説など）ではなく、教材の形と使い方で決める。説明を読む本は「参考書」、番号付きの問題を解く冊子は「問題集」、試験の問題は「過去問」、授業などで配られたプリントの束は「プリント」。
    解説が多くても、番号付きの例題・問題が並ぶ本（チャート式などの例題集・問題集）は「問題集」。目次に問題番号がなくても、例題一覧・問題一覧や本文に番号付きの問題があれば、そこから数える。
-   問題番号がなくても、1枚ずつ自分で取り組むプリント（白紙再現シート・暗記シート・穴埋めプリント・まとめテストなど）は「演習プリント」にして、1枚を1問と数える。解説が書いてあっても、プリントが1枚ずつ分かれていれば参考書にしない。
+   問題番号がなくても、1枚ずつ自分で取り組むプリント（白紙再現シート・暗記シート・穴埋めプリント・まとめテストなど）は「プリント」にして、1枚を1問と数える。解説が書いてあっても、プリントが1枚ずつ分かれていれば参考書にしない。
 2. 1問の単位を決める（下の「問題の数え方」）。
 3. 目次や大見出しをもとに chapters（章）を作る。
 4. items（項目）を作る。項目は、1回の勉強で扱える大きさにまとめる（目安: 参考書なら数ページ〜十数ページ、問題なら数問〜十数問）。ページの中の小見出しや、用語・公式1つごとに項目を分けない。
@@ -1668,7 +1680,7 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 
 ## 書き方
 - 添付したPDF1つにつき、materials を1つ作る。ただし、1冊の中で問題番号が1から振り直されている部分（例: 数学IIの例題1〜262と、数学Bの例題1〜94。上巻と下巻）は、それぞれ別の materials に分け、番号は本の番号のまま使う。教材名には「数学II」「数学B」のように区別できる言葉を入れる。共通テストの大問ごとに「問1」から始まるような、1回の試験の中の振り直しは分けない。
-- kind は「参考書」「過去問」「問題集」「演習プリント」のどれか。
+- kind は「参考書」「過去問」「問題集」「プリント」のどれか。
 - 番号付きの問題が1問もなく、読んで理解するための本（教科書・参考書・解説書）だけ、count を 0 にして、chapters と items だけを作る。1枚ずつのプリントの束は、ここに当てはめない。
 - 参考書でも、番号付きの問題（例題・解法・演習など）がある本は count を問題の数にして、items の range に問題番号を書く。
 - 問題のある教材でも、目次や見出しがあれば chapters と items を作る。項目の range には、その教材の中の問題番号（例「1-6」「5,8」）を書く。
@@ -1741,7 +1753,7 @@ function parseAi(text) {
     }
     const rawKind = clip(x.kind, 20);
     const kind = KINDS.includes(rawKind) ? rawKind
-      : /プリント|確認|小テスト/.test(rawKind) ? '演習プリント'
+      : /プリント|確認|小テスト/.test(rawKind) ? 'プリント'
       : /過去/.test(rawKind) ? '過去問'
       : /参考|テキスト|教科書/.test(rawKind) ? '参考書'
       : (count ? '問題集' : '参考書');
@@ -1765,7 +1777,7 @@ function parseAi(text) {
       questions[n] = p;
     }
     const examMin = parseInt(x.time, 10);
-    const mat = { id: uid(), name, kind, count, questions, chapters };
+    const mat = { id: uid(), name, kind, count, questions, chapters, redSheet: kindDef(kind).red, exam: kindDef(kind).exam };
     if (examMin >= 1 && examMin <= 600) mat.examMin = examMin;
     return { key: clip(x.key, 40) || name, m: mat };
   }).filter(Boolean);
@@ -1846,7 +1858,7 @@ function aiView() {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② AIに送る</div>
-      <p class="mute small" style="margin:4px 0 0">AIアプリで、参考書や演習プリントのPDFを添付して、コピーしたプロンプトを貼り付けて送信します。参考書と問題のPDFを一緒に送ると、項目と問題番号の紐づけまで作られます。</p>
+      <p class="mute small" style="margin:4px 0 0">AIアプリで、参考書やプリントのPDFを添付して、コピーしたプロンプトを貼り付けて送信します。参考書と問題のPDFを一緒に送ると、項目と問題番号の紐づけまで作られます。</p>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
@@ -2323,6 +2335,7 @@ const examLeft = () => exam.limit - (Date.now() - exam.start) / 1000;
 function examView(mid) {
   const m = find(mid);
   if (!m || !m.count) return go('/');
+  if (!examOn(m) && !(exam && exam.mid === mid)) return go(`/m/${m.id}`); // 本番モードをオフにした教材は開かない
   if (exam && exam.mid === mid && exam.phase === 'review') return examReview(m);
   if (exam && exam.mid === mid && exam.phase === 'run') return examRun(m);
   const done = Object.values(m.questions).filter((q) => q.tl).length;
@@ -3806,7 +3819,7 @@ async function applyImport(text) {
     }
   }
   dropAudio();
-  s.materials.forEach((m) => { if (m.deck) deckFix(m); });
+  s.materials.forEach((m) => { if (m.deck) deckFix(m); else kindFix(m); });
   state = markAiNotes(s); save();
   toast(failed ? `読み込みました（PDF ${failed}件は復元できませんでした）` : nPdf ? `PDF ${nPdf}件も含めて読み込みました` : '読み込みました');
   route();
@@ -3865,6 +3878,12 @@ document.addEventListener('change', (e) => {
     const deck = el.value === DECK_KIND;
     el.closest('form').querySelectorAll('[data-nodeck]').forEach((x) => { x.hidden = deck; });
     el.closest('form').querySelectorAll('[data-deckonly]').forEach((x) => { x.hidden = !deck; });
+    // 新しい教材は、種類を選ぶと、赤シートと本番モードが、その種類の最初の設定になる（あとからチェックで変えられる）
+    const f = el.closest('form');
+    if (f.hasAttribute('data-isnew') && !deck) {
+      const dflt = kindDef(el.value), r = f.querySelector('input[name="redsheet"]'), x = f.querySelector('input[name="exam"]');
+      if (r) r.checked = dflt.red; if (x) x.checked = dflt.exam;
+    }
     return;
   }
   if (el.dataset.wlang !== undefined) {
@@ -3981,8 +4000,8 @@ document.addEventListener('submit', async (e) => {
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on' }) });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on', exam: d.exam === 'on' }) });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', exam: d.exam === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
