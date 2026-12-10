@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-93';
+const APP_VERSION = '2026.12.11-94';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -76,8 +76,8 @@ const HUES = [
   /* 2色パレット：sw＝丸の表示色（右上／左下）、btn＝ボタンや強調、text＝文字や濃い部分、soft＝背景のやさしい色 */
   { id: 'rose-olive', name: 'ローズ×オリーブ', sw: ['#BA7D7D', '#595528'], btn: '#BA7D7D', text: '#595528', soft: '#F5EDD9' },
   { id: 'blueberry-choco', name: 'ブルーベリー×チョコ', sw: ['#A0BEDA', '#34211B'], btn: '#6288B5', text: '#34211B', soft: '#DCE8F3' },
-  { id: 'blue-cream', name: 'ブルー×クリーム', sw: ['#6A97C0', '#F3EED8'], btn: '#6A97C0', text: '#1B3D59', soft: '#F3EED8' },
-  { id: 'fig-mauve', name: 'フィグ×モーヴ', sw: ['#66705A', '#A8898C'], btn: '#66705A', text: '#3B4233', soft: '#E9DEDF' },
+  { id: 'purple-pink', name: 'パープル×ピンク', sw: ['#F25C9A', '#6A2FD6'], btn: '#6A2FD6', text: '#2B1263', soft: '#F3E8FA', weak: '#F7A3C4' },
+  { id: 'black-red', name: 'ブラック×レッド', sw: ['#E02D2D', '#111111'], btn: '#E02D2D', text: '#111111', soft: '#F3E3E3', weak: '#F2A0A0' },
   { id: 'pink-navy', name: 'ピンク×ネイビー', sw: ['#EB9CA9', '#1B3D59'], btn: '#E27389', text: '#1B3D59', soft: '#FBE6EA' },
   { id: 'mono', name: 'モノクロ', sw: ['#B0B0B0', '#3B3B3B'], btn: '#6E6E6E', text: '#2B2B2B', soft: '#E6E6E6' },
   { id: 'terracotta-teal', name: 'テラコッタ×ティール', sw: ['#D98A6C', '#2F6F6B'], btn: '#C97B5B', text: '#1F4A47', soft: '#F6E3DA' },
@@ -139,7 +139,7 @@ function applyTheme() {
       '--bg': hex(bg), '--panel': hex(bg), '--panel2': hex(mix(soft, W, 0.4)),
       '--hi': '#ffffff', '--lo': hex(mix(soft, W, 0.1)), '--line': `rgba(${mix(soft, text, 0.3).join(',')}, .35)`,
       '--text': hex(text), '--mute': hex(mix(text, W, 0.45)),
-      '--weak': hex(lum(soft) > 205 ? mix(soft, btn, 0.35) : soft), '--ok': hex(btn),
+      '--weak': hue.weak ? hue.weak : hex(lum(soft) > 205 ? mix(soft, btn, 0.35) : soft), '--ok': hex(btn),
       '--auto': hex(mix(text, btn, 0.25)), '--deep': hex(mix(text, btn, 0.25)),
       '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(text) : '#fff',
       '--bar': `rgba(${bg.join(',')}, .9)`, '--inp': hex(bg), '--overlay': `rgba(${text.join(',')}, .32)`,
