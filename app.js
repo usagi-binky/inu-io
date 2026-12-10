@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-86';
+const APP_VERSION = '2026.12.10-87';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1080,7 +1080,7 @@ function dashStats() {
 
 /* ---------- 使い方（設定画面に置く） ---------- */
 function guideCard() {
-  return `<details class="card fold" data-fold="guide">
+  return `<details class="card fold" ${keepFold('guide')}>
     <summary class="panel-title" style="font-size:15px">使い方</summary>
     <ol class="guide-steps">
       <li><b>参考書で理解する</b>　参考書を登録して、範囲マップに章・項目・ページを作る</li>
@@ -2620,11 +2620,14 @@ function recsView() {
 }
 
 /* ---------- settings ---------- */
+// 設定の折りたたみは、最初は全部開いている。閉じたら、閉じたまま覚える（theme.closed に入れる）
+const foldOpen = (key) => !((theme.closed && theme.closed[key]) || (key === 'tasks-intro' && theme.tasksIntroClosed));
+const keepFold = (key) => `data-fold="${key}" data-keep ${foldOpen(key) ? 'open' : ''}`;
 function settingsView() {
   const q = state.materials.reduce((a, m) => a + Object.keys(m.questions).length, 0);
   const body = `
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">バックアップ</div>
+    <details class="card fold" ${keepFold('backup')}>
+      <summary class="panel-title" style="font-size:15px">バックアップ</summary>
       <p class="mute small" style="margin:4px 0 10px">データはこの端末のブラウザ内にだけ保存されます（教材${state.materials.length}件・記録${q}件）。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。<br>最後のバックアップ：${state.lastBackup ? `${state.lastBackup.replace(/-/g, '/')}（${agoText(state.lastBackup)}）` : 'まだありません'}</p>
       <div class="bk-opt"><div><b>まるごと（PDF・音声・録音も含む）</b><span class="mute small">読み込むとPDF・音声・録音まで元通りになります。PDFや音声・録音が多いとファイルが大きくなります。</span></div>
         <button class="btn primary" data-act="export-full">書き出す</button></div>
@@ -2634,8 +2637,8 @@ function settingsView() {
       <details style="margin-top:12px"><summary class="mute small" style="cursor:pointer">貼り付けて読み込む</summary>
         <textarea id="import-text" style="margin-top:8px" placeholder="コピーしたバックアップを貼り付け"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-act="import-text">読み込む</button></div></details>
-    </section>
-    <details class="card fold" data-fold="look">
+    </details>
+    <details class="card fold" ${keepFold('look')}>
       <summary class="panel-title" style="font-size:15px">表示</summary>
       <label>カラー（同じ色の濃さ違いで統一されます）</label>
       <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
@@ -2646,7 +2649,7 @@ function settingsView() {
       <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
     </details>
-    ${tasks().length ? '' : `<details class="card fold" data-fold="tasks-intro" ${theme.tasksIntroClosed ? '' : 'open'}><summary class="panel-title" style="font-size:15px">課題</summary>
+    ${tasks().length ? '' : `<details class="card fold" ${keepFold('tasks-intro')}><summary class="panel-title" style="font-size:15px">課題</summary>
       <p class="mute small" style="margin:4px 0 10px">大学の課題などの締切を、教材と一緒に管理できます。課題を1件入れると、下のタブに「課題」が出ます。</p>
       <a class="btn" href="#/tasks">課題を使う</a></details>`}
     ${guideCard()}
@@ -3809,11 +3812,16 @@ async function applyImport(text) {
   route();
 }
 
-// 設定の「課題」の案内は、閉じたら閉じたまま覚える（toggle は泡立たないので、取り込み側で受ける）
+// 設定の折りたたみ（バックアップ・表示・課題・使い方）は、閉じたら閉じたまま覚える（toggle は泡立たないので、取り込み側で受ける）
 document.addEventListener('toggle', (e) => {
   const d = e.target;
-  if (!d || !d.dataset || d.dataset.fold !== 'tasks-intro') return;
-  theme.tasksIntroClosed = d.open ? undefined : true; saveTheme();
+  if (!d || !d.dataset || d.dataset.keep === undefined || !d.dataset.fold) return;
+  const closed = !d.open, k = d.dataset.fold;
+  if (!!(theme.closed && theme.closed[k]) === closed && !(k === 'tasks-intro' && theme.tasksIntroClosed)) return;
+  theme.closed = { ...(theme.closed || {}) };
+  if (closed) theme.closed[k] = true; else delete theme.closed[k];
+  if (k === 'tasks-intro') delete theme.tasksIntroClosed; // 前の版の保存形式
+  saveTheme();
 }, true);
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
