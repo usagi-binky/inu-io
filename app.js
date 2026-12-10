@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-92';
+const APP_VERSION = '2026.12.11-93';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -89,7 +89,7 @@ const HUES = [
 ];
 const FONTS = [
   { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
-  { id: 'round', name: 'まるい', note: '丸ゴシック体', css: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif' },
+  { id: 'round', name: 'まるい', note: '丸ゴシック体', css: '"Hiragino Maru Gothic ProN", "Hiragino Maru Gothic Pro", ui-rounded, "SF Pro Rounded", "Yu Gothic", "Noto Sans JP", sans-serif' },
   { id: 'mincho', name: '明朝', note: '明朝体', css: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif' },
   { id: 'mono', name: '等幅', note: '数字がそろって見やすい', css: 'ui-monospace, "SF Mono", Menlo, "Hiragino Sans", "Noto Sans JP", monospace' },
 ];
