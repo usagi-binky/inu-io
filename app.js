@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-88';
+const APP_VERSION = '2026.12.11-89';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -96,16 +96,25 @@ function hsl(h, s, l) {
 }
 const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
 const lum = (rgb) => 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-const hueColor = (id) => hex(hsl((HUES.find((x) => x.id === id) || HUES[0]).h, 75, 62));
+/* 色相ごとに見た目の明るさがバラバラ（黄・オレンジ・ミントはまぶしい）ので、
+   ピンク／ブルーと同じ明るさ（LUMA_CAP）を超える色だけ、明度を下げて揃える */
+const LUMA_CAP = 138;
+function capLuma(h, s, l, cap = LUMA_CAP) {
+  let rgb = hsl(h, s, l);
+  while (lum(rgb) > cap && l > 20) { l -= 0.5; rgb = hsl(h, s, l); }
+  return rgb;
+}
+const hueBtn = (h) => capLuma(h, 75, 62);
+const hueColor = (id) => hex(hueBtn((HUES.find((x) => x.id === id) || HUES[0]).h));
 function applyTheme() {
   const h = (HUES.find((x) => x.id === theme.hue) || HUES[0]).h;
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
-  const btn = hsl(h, 75, 62);
+  const btn = hueBtn(h);
   const v = {
     '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70, 96)),
     '--hi': '#ffffff', '--lo': hex(hsl(h, 35, 90)), '--line': `rgba(${hsl(h, 35, 70).join(',')}, .35)`,
     '--text': hex(hsl(h, 50, 22)), '--mute': hex(hsl(h, 20, 50)),
-    '--weak': hex(hsl(h, 85, 78)), '--ok': hex(btn), '--auto': hex(hsl(h, 70, 40)), '--deep': hex(hsl(h, 70, 40)),
+    '--weak': hex(capLuma(h, 85, 78, 205)), '--ok': hex(btn), '--auto': hex(hsl(h, 70, 40)), '--deep': hex(hsl(h, 70, 40)),
     '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50, 22)) : '#fff',
     '--bar': 'rgba(255,255,255,.9)', '--inp': '#ffffff', '--overlay': `rgba(${hsl(h, 50, 22).join(',')}, .32)`,
     '--font': font,
