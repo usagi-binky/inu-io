@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-72';
+const APP_VERSION = '2026.12.10-73';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -2347,8 +2347,9 @@ function practiceDone() {
 function notesView() {
   const f = ui.notes;
   const rows = [];
-  if (f.mid !== 'all' && !shown().some((m) => m.id === f.mid)) f.mid = 'all'; // 非表示にした教材が選ばれていたら「すべて」に戻す
-  for (const m of shown()) {
+  const mats = shown().filter((m) => !m.deck); // 一問一答はつまずきノートに入れない
+  if (f.mid !== 'all' && !mats.some((m) => m.id === f.mid)) f.mid = 'all'; // 非表示にした教材が選ばれていたら「すべて」に戻す
+  for (const m of mats) {
     if (f.mid !== 'all' && f.mid !== m.id) continue;
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
@@ -2371,7 +2372,7 @@ function notesView() {
   const nRec = state.materials.reduce((a, m) => a + recCount(m), 0);
   const body = `
     ${nRec ? `<a class="btn block" href="#/recs">録音を聞き返す（${nRec}件）</a>` : ''}
-    <div class="chips"><span class="mute small" style="align-self:center">教材</span>${chip('nf-mid', 'mid', 'all', 'すべて')}${shown().map((m) => chip('nf-mid', 'mid', m.id, m.name)).join('')}</div>
+    <div class="chips"><span class="mute small" style="align-self:center">教材</span>${chip('nf-mid', 'mid', 'all', 'すべて')}${mats.map((m) => chip('nf-mid', 'mid', m.id, m.name)).join('')}</div>
     <div class="chips"><span class="mute small" style="align-self:center">判定</span>${chip('nf-s', 's', 'weak', '未理解')}${chip('nf-s', 's', 'ok', '理解')}${chip('nf-s', 's', 'all', 'すべて')}</div>
     <div class="chips"><span class="mute small" style="align-self:center">期間</span>${chip('nf-p', 'p', 'today', '今日')}${chip('nf-p', 'p', 'week', '今週')}${chip('nf-p', 'p', 'all', 'すべて')}</div>
     <section class="card">
