@@ -616,3 +616,19 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .rd-mine { padding: 8px 0; white-space: pre-wrap; }
 .rd-miss { padding: 8px 0; border-top: 1px solid var(--line); }
 .rd-miss:first-of-type { border-top: none; }
+
+/* 赤シート（PDFに隠す枠を置く） */
+.pdfv-wrap { position: relative; }
+.mk-bar { gap: 8px; margin-bottom: 8px; }
+.mk-bar .chip.on { background: var(--btn); color: var(--on-btn); font-weight: 600; }
+.mk-tools { margin-bottom: 8px; line-height: 1.6; }
+.mk-layer { position: absolute; inset: 0; pointer-events: none; }
+.mk-edit .mk-layer { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.mk { position: absolute; box-sizing: border-box; border: 2px dashed var(--btn); background: rgba(238, 95, 149, .14); border-radius: 3px; }
+.mk-edit .mk { cursor: move; }
+.mk.sel { border-style: solid; background: rgba(238, 95, 149, .22); }
+.mk.cover { background: #e5484d; border: 2px solid #c5303a; pointer-events: auto; cursor: pointer; border-radius: 3px; }
+.mk .hd { position: absolute; width: 30px; height: 30px; background: transparent; touch-action: none; }
+.mk .hd::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; background: #fff; border: 2px solid var(--btn); border-radius: 50%; }
+.mk .hd.nw { left: -6px; top: -6px; } .mk .hd.ne { right: -6px; top: -6px; }
+.mk .hd.sw { left: -6px; bottom: -6px; } .mk .hd.se { right: -6px; bottom: -6px; }

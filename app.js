@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-77';
+const APP_VERSION = '2026.12.10-78';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -590,7 +590,8 @@ async function mountViewer(k, el, m, startPage) {
   const wrap = el.querySelector('.pdfv-wrap');
   try {
     const doc = await loadDoc(m.id, k);
-    const v = (viewers[k] = { mid: m.id, doc, page: Math.min(Math.max(1, startPage || 1), doc.numPages), token: 0, el });
+    const v = (viewers[k] = { mid: m.id, doc, page: Math.min(Math.max(1, startPage || 1), doc.numPages), token: 0, el, edit: false, red: false, sel: null, peek: new Set() });
+    bindMaskLayer(k);
     await drawViewer(k);
   } catch (e) {
     wrap.innerHTML = `<div class="warn" style="margin:12px">${location.protocol === 'file:'
@@ -621,6 +622,8 @@ async function drawViewer(k) {
   v.el.querySelector('.pg').textContent = `${v.page} / ${v.doc.numPages}`;
   if (session) session.lastPage[`${v.mid}:${k}`] = v.page;
   updateRegButton(k);
+  v.sel = null; v.peek = new Set();
+  renderMasks(k);
 }
 
 function updateRegButton(k) {
@@ -636,13 +639,95 @@ function updateRegButton(k) {
   btn.disabled = reg === v.page;
 }
 
+/* ---------- 赤シート：PDFのページに「隠す枠」を置き、赤シートモードでその部分を消す ----------
+   枠はページの幅・高さに対する割合(0〜1)で state.masks['教材ID:q|a'][ページ] に保存する（拡大縮小しても同じ場所）。 */
+const MK_MIN = 0.015;
+const mkList = (v, create) => {
+  const key = `${v.mid}:${Object.keys(viewers).find((x) => viewers[x] === v)}`;
+  state.masks = state.masks && typeof state.masks === 'object' ? state.masks : {};
+  if (create) { state.masks[key] = state.masks[key] || {}; state.masks[key][v.page] = state.masks[key][v.page] || []; }
+  return (state.masks[key] && state.masks[key][v.page]) || [];
+};
+const mkClamp = (n) => Math.min(1, Math.max(0, n));
+function renderMasks(k) {
+  const v = viewers[k];
+  if (!v || !v.el || !v.el.isConnected) return;
+  const layer = v.el.querySelector('.mk-layer');
+  const list = mkList(v, false);
+  v.el.classList.toggle('mk-edit', !!v.edit);
+  v.el.classList.toggle('mk-red', !!v.red);
+  v.el.querySelector('[data-act="pv-edit"]').classList.toggle('on', !!v.edit);
+  v.el.querySelector('[data-act="pv-red"]').classList.toggle('on', !!v.red);
+  v.el.querySelector('.mk-tools').hidden = !v.edit;
+  layer.innerHTML = list.map((r, i) => {
+    const cover = v.red && !v.edit && !v.peek.has(i);
+    const sel = v.edit && v.sel === i;
+    return `<div class="mk${cover ? ' cover' : ''}${sel ? ' sel' : ''}" data-i="${i}" ${v.red && !v.edit ? `data-act="mk-peek" data-k="${k}"` : ''}
+      style="left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%">${sel
+      ? ['nw', 'ne', 'sw', 'se'].map((h) => `<span class="hd ${h}" data-h="${h}"></span>`).join('') : ''}</div>`;
+  }).join('');
+}
+function bindMaskLayer(k) {
+  const v = viewers[k];
+  const layer = v.el.querySelector('.mk-layer');
+  let drag = null;
+  const pt = (e) => { const b = layer.getBoundingClientRect(); return { x: mkClamp((e.clientX - b.left) / b.width), y: mkClamp((e.clientY - b.top) / b.height) }; };
+  layer.addEventListener('pointerdown', (e) => {
+    if (!v.edit) return;
+    const p = pt(e);
+    const list = mkList(v, true);
+    const hd = e.target.closest('.hd');
+    const box = e.target.closest('.mk');
+    if (hd && v.sel != null) {
+      const r = list[v.sel]; const h = hd.dataset.h;
+      // 動かさない側の角（反対側）を固定して、ドラッグした角だけ動かす
+      drag = { t: 'size', i: v.sel, ax: h.includes('w') ? r.x + r.w : r.x, ay: h.includes('n') ? r.y + r.h : r.y };
+    } else if (box) {
+      const i = +box.dataset.i; v.sel = i; const r = list[i];
+      drag = { t: 'move', i, dx: p.x - r.x, dy: p.y - r.y };
+    } else {
+      list.push({ x: p.x, y: p.y, w: 0, h: 0 });
+      v.sel = list.length - 1;
+      drag = { t: 'new', i: v.sel, ax: p.x, ay: p.y };
+    }
+    try { layer.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    e.preventDefault();
+    renderMasks(k);
+  });
+  layer.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const list = mkList(v, true); const r = list[drag.i]; if (!r) return;
+    const p = pt(e);
+    if (drag.t === 'move') {
+      r.x = Math.min(1 - r.w, Math.max(0, p.x - drag.dx));
+      r.y = Math.min(1 - r.h, Math.max(0, p.y - drag.dy));
+    } else {
+      r.x = Math.min(drag.ax, p.x); r.y = Math.min(drag.ay, p.y);
+      r.w = Math.abs(p.x - drag.ax); r.h = Math.abs(p.y - drag.ay);
+    }
+    renderMasks(k);
+    e.preventDefault();
+  });
+  const end = () => {
+    if (!drag) return;
+    const list = mkList(v, true); const r = list[drag.i];
+    if (r && (r.w < MK_MIN || r.h < MK_MIN)) { list.splice(drag.i, 1); v.sel = null; } // 小さすぎる枠は作らない
+    drag = null; save(); renderMasks(k);
+  };
+  layer.addEventListener('pointerup', end);
+  layer.addEventListener('pointercancel', end);
+}
+
 function viewerHtml(k, label, noReg) {
   return `<section class="card pdfv" data-v="${k}">
     <div class="pdfv-bar"><span class="mute small">${label}</span>
       <div class="row"><button class="icon-btn sm" data-act="pv-prev" data-k="${k}" aria-label="前のページ">‹</button>
       <span class="pg small">–</span>
       <button class="icon-btn sm" data-act="pv-next" data-k="${k}" aria-label="次のページ">›</button></div></div>
-    <div class="pdfv-wrap"><canvas></canvas></div>
+    <div class="row mk-bar"><button class="chip" data-act="pv-edit" data-k="${k}">隠す</button><button class="chip" data-act="pv-red" data-k="${k}">赤シート</button></div>
+    <div class="mk-tools small mute" hidden>斜めにドラッグして枠をつくる ／ 枠をドラッグで移動 ／ 角をドラッグで大きさを変える
+      <div class="row" style="margin-top:6px"><button class="chip" data-act="mk-del" data-k="${k}">選んだ枠を消す</button><button class="chip" data-act="mk-clear" data-k="${k}">このページの枠を全部消す</button></div></div>
+    <div class="pdfv-wrap"><canvas></canvas><div class="mk-layer"></div></div>
     ${noReg ? '' : `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="pv-reg" data-k="${k}">このページを登録</button></div>`}
   </section>`;
 }
@@ -3546,6 +3631,18 @@ const acts = {
 
 Object.assign(acts, taskActs);
 Object.assign(acts, readActs);
+Object.assign(acts, {
+  'pv-edit'(el) { const v = viewers[el.dataset.k]; if (!v) return; v.edit = !v.edit; if (v.edit) v.red = false; v.sel = null; renderMasks(el.dataset.k); },
+  'pv-red'(el) { const v = viewers[el.dataset.k]; if (!v) return; v.red = !v.red; if (v.red) v.edit = false; v.sel = null; v.peek = new Set(); renderMasks(el.dataset.k); },
+  'mk-peek'(el) { const k = el.dataset.k; const v = viewers[k]; if (!v) return; const i = +el.dataset.i; if (v.peek.has(i)) v.peek.delete(i); else v.peek.add(i); renderMasks(k); },
+  'mk-del'(el) { const k = el.dataset.k; const v = viewers[k]; if (!v || v.sel == null) { toast('消したい枠を先にタップしてください'); return; } mkList(v, true).splice(v.sel, 1); v.sel = null; save(); renderMasks(k); },
+  async 'mk-clear'(el) {
+    const k = el.dataset.k; const v = viewers[k]; if (!v) return;
+    const list = mkList(v, true); if (!list.length) return;
+    if (!(await ask(`このページの枠 ${list.length}個 を全部消しますか？`, '消す'))) return;
+    list.length = 0; v.sel = null; save(); renderMasks(k);
+  },
+});
 
 /* バックアップのIDは画面の属性（href や data-*）にそのまま入るため、英数字・_・- 以外は受け付けない。
    他人から受け取ったバックアップに細工があっても、画面が壊れたりスクリプトが動いたりしないようにする。 */
