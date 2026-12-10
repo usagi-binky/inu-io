@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-73';
+const APP_VERSION = '2026.12.10-74';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -1311,7 +1311,7 @@ function itemQGrid(m, it) {
 function itemPanel(m, it) {
   const { c, total } = itemCounts(m, it);
   const peers = itemPeers(m, it).length;
-  const others = state.materials.filter((x) => x.id !== m.id && x.count > 0);
+  const others = state.materials.filter((x) => x.id !== m.id && x.count > 0 && !x.deck);
   const links = (it.links || []).map((l, idx) => {
     const lm = !l.iid && find(l.mid);
     return lm ? `<span class="chip on" style="cursor:default">${esc(lm.name)} 問${esc(l.range)}
