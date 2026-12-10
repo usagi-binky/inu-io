@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-90';
+const APP_VERSION = '2026.12.11-91';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -73,6 +73,19 @@ const HUES = [
   { id: 'mint', name: 'リーフ', h: 88, k: 0.42 },
   { id: 'sky', name: 'ブルー', h: 212 },
   { id: 'lavender', name: 'ラベンダー', h: 268 },
+  /* 2色パレット：sw＝丸の表示色（右上／左下）、btn＝ボタンや強調、text＝文字や濃い部分、soft＝背景のやさしい色 */
+  { id: 'rose-olive', name: 'ローズ×オリーブ', sw: ['#BA7D7D', '#595528'], btn: '#BA7D7D', text: '#595528', soft: '#F5EDD9' },
+  { id: 'blueberry-choco', name: 'ブルーベリー×チョコ', sw: ['#A0BEDA', '#34211B'], btn: '#6288B5', text: '#34211B', soft: '#DCE8F3' },
+  { id: 'blue-cream', name: 'ブルー×クリーム', sw: ['#6A97C0', '#F3EED8'], btn: '#6A97C0', text: '#1B3D59', soft: '#F3EED8' },
+  { id: 'fig-mauve', name: 'フィグ×モーヴ', sw: ['#66705A', '#A8898C'], btn: '#66705A', text: '#3B4233', soft: '#E9DEDF' },
+  { id: 'pink-navy', name: 'ピンク×ネイビー', sw: ['#EB9CA9', '#1B3D59'], btn: '#E27389', text: '#1B3D59', soft: '#FBE6EA' },
+  { id: 'mono', name: 'モノクロ', sw: ['#B0B0B0', '#3B3B3B'], btn: '#6E6E6E', text: '#2B2B2B', soft: '#E6E6E6' },
+  { id: 'terracotta-teal', name: 'テラコッタ×ティール', sw: ['#D98A6C', '#2F6F6B'], btn: '#C97B5B', text: '#1F4A47', soft: '#F6E3DA' },
+  { id: 'mustard-navy', name: 'マスタード×ネイビー', sw: ['#D9B24C', '#1F2F4F'], btn: '#AB8630', text: '#1F2F4F', soft: '#F4EAD0' },
+  { id: 'lavender-sage', name: 'ラベンダー×セージ', sw: ['#B7A6D6', '#6E8B6A'], btn: '#8E7BBB', text: '#3A4F38', soft: '#E8E1F3' },
+  { id: 'coral-slate', name: 'コーラル×スレート', sw: ['#EE8A7A', '#3E4A5C'], btn: '#D86B5A', text: '#2F3A4A', soft: '#FBE3DE' },
+  { id: 'champagne-wine', name: 'シャンパン×ワイン', sw: ['#E8D5B5', '#7A2E45'], btn: '#7A2E45', text: '#4A1A2A', soft: '#F3E6CF' },
+  { id: 'mint-plum', name: 'ミント×プラム', sw: ['#A8D8C3', '#5B3A5E'], btn: '#5AA384', text: '#4A2B4D', soft: '#E4F3EC' },
 ];
 const FONTS = [
   { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
@@ -105,13 +118,34 @@ function capLuma(h, s, l, cap = LUMA_CAP) {
   return rgb;
 }
 const hueBtn = (h, k = 1) => capLuma(h, 75 * k, 62);
+const hexToRgb = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v * (1 - t) + b[i] * t)); // aからbへtだけ近づける
+const hueBg = (id) => {
+  const a = HUES.find((x) => x.id === id) || HUES[0];
+  return a.sw ? `linear-gradient(45deg, ${a.sw[1]} 50%, ${a.sw[0]} 50%)` : hueColor(id);
+};
 const hueColor = (id) => { const a = HUES.find((x) => x.id === id) || HUES[0]; return hex(hueBtn(a.h, a.k || 1)); };
 function applyTheme() {
   const hue = HUES.find((x) => x.id === theme.hue) || HUES[0];
-  const h = hue.h, k = hue.k || 1; // k：彩度の倍率（1より小さいほどくすんだ色）
+  const h = hue.h || 0, k = hue.k || 1; // k：彩度の倍率（1より小さいほどくすんだ色）
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
-  const btn = hueBtn(h, k);
-  const v = {
+  let btn = hueBtn(h, k);
+  let v;
+  if (hue.btn) {
+    const W = [255, 255, 255];
+    btn = hexToRgb(hue.btn);
+    const text = hexToRgb(hue.text), soft = hexToRgb(hue.soft), bg = mix(soft, W, 0.72);
+    v = {
+      '--bg': hex(bg), '--panel': hex(bg), '--panel2': hex(mix(soft, W, 0.4)),
+      '--hi': '#ffffff', '--lo': hex(mix(soft, W, 0.1)), '--line': `rgba(${mix(soft, text, 0.3).join(',')}, .35)`,
+      '--text': hex(text), '--mute': hex(mix(text, W, 0.45)),
+      '--weak': hex(lum(soft) > 205 ? mix(soft, btn, 0.35) : soft), '--ok': hex(btn),
+      '--auto': hex(mix(text, btn, 0.25)), '--deep': hex(mix(text, btn, 0.25)),
+      '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(text) : '#fff',
+      '--bar': `rgba(${bg.join(',')}, .9)`, '--inp': hex(bg), '--overlay': `rgba(${text.join(',')}, .32)`,
+      '--font': font,
+    };
+  } else v = {
     '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70 * k, 96)),
     '--hi': '#ffffff', '--lo': hex(hsl(h, 35 * k, 90)), '--line': `rgba(${hsl(h, 35 * k, 70).join(',')}, .35)`,
     '--text': hex(hsl(h, 50 * k, 22)), '--mute': hex(hsl(h, 20 * k, 50)),
@@ -2664,7 +2698,7 @@ function settingsView() {
     <details class="card fold" ${keepFold('look')}>
       <summary class="panel-title" style="font-size:15px">表示</summary>
       <label>カラー（同じ色の濃さ違いで統一されます）</label>
-      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
+      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueBg(a.id)}"></button>`).join('')}</div>
       <label>フォント</label>
       ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
       <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>

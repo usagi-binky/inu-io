@@ -632,3 +632,7 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .mk .hd::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; background: #fff; border: 2px solid var(--btn); border-radius: 50%; }
 .mk .hd.nw { left: -6px; top: -6px; } .mk .hd.ne { right: -6px; top: -6px; }
 .mk .hd.sw { left: -6px; bottom: -6px; } .mk .hd.se { right: -6px; bottom: -6px; }
+
+/* カラー選択：1行に6つずつ、きれいに揃える */
+.swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.swatches .sw { width: 100%; max-width: 44px; height: auto; aspect-ratio: 1 / 1; justify-self: center; }
