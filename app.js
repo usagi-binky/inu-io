@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.09-71';
+const APP_VERSION = '2026.12.10-72';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', '演習プリント'];
@@ -698,7 +698,8 @@ function judge(m, n, picked, memo) {
     last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
   };
   state.days = state.days || {};
-  state.days[today()] = (state.days[today()] || 0) + 1; // 日ごとの演習数（ダッシュボード用）
+  state.days[today()] = (state.days[today()] || 0) + 1; // 日ごとの演習数（連続日数用。一問一答も含む）
+  if (m.deck) { state.deckDays = state.deckDays || {}; state.deckDays[today()] = (state.deckDays[today()] || 0) + 1; } // 一問一答の分は、直近7日の棒グラフには数えない
   save();
   return r;
 }
@@ -944,13 +945,14 @@ function weekBars() {
   const days = state.days || {}, out = [], names = '日月火水木金土';
   for (let i = 6; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - i);
-    out.push({ n: days[ymd(d)] || 0, label: i === 0 ? '今日' : names[d.getDay()] });
+    const k = ymd(d);
+    out.push({ n: Math.max(0, (days[k] || 0) - ((state.deckDays || {})[k] || 0)), label: i === 0 ? '今日' : names[d.getDay()] });
   }
   return out;
 }
 function totals() {
   const t = { new: 0, weak: 0, ok: 0, auto: 0 };
-  for (const m of shown()) { const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
+  for (const m of shown()) { if (m.deck) continue; const c = counts(m, allNums(m)); for (const k in t) t[k] += c[k]; }
   return t;
 }
 // ホーム: 今日の復習（メーター）と今日のキュー。side は広い画面で右の列に並べるカード
