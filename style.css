@@ -645,6 +645,8 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
   background: var(--bg); box-shadow: var(--inset); color: var(--btn); font: inherit; font-size: 14px; font-weight: 600;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+.focus-chip.rest { color: var(--mute); }
+.focus-chip.paused { color: var(--mute); opacity: .6; }
 #focus-panel {
   position: fixed; left: 0; right: 0; top: calc(64px + env(safe-area-inset-top)); z-index: 15;
   padding: 0 12px; pointer-events: none;

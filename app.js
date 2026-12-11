@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-102';
+const APP_VERSION = '2026.12.11-103';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1286,11 +1286,20 @@ function focusCheckEnd() {
   syncFocus(); focusWake();
 }
 
-const focusRunText = () => (pomoRunning() ? `${focus.pomo.phase === 'focus' ? '🍅' : '☕'} ${fmtClock(pomoLeft())}` : focus.sw.start ? `⏱ ${fmtClock(swMs())}` : '');
+// 閉じているときにヘッダーに出す時間（絵文字は付けず、時間だけ）。動いているものを先に、なければ一時停止中のものを出す
+// 休憩中は色を薄く、一時停止中はさらに薄くして見分ける
+function focusChipState() {
+  const p = focus.pomo; const sw = focus.sw;
+  if (pomoRunning()) return { t: fmtClock(pomoLeft()), cls: p.phase === 'focus' ? '' : ' rest' };
+  if (sw.start) return { t: fmtClock(swMs()), cls: '' };
+  if (p.left != null) return { t: fmtClock(p.left), cls: ' paused' };
+  if (sw.acc) return { t: fmtClock(sw.acc), cls: ' paused' };
+  return null;
+}
 const focusChip = () => {
   if (!focusOn()) return '';
-  const run = focusRunText();
-  return `<button class="${run ? 'focus-chip' : 'icon-btn'}" id="focus-chip" data-act="focus-open" aria-label="集中タイマー">${run || '⏱'}</button>`;
+  const st = focusChipState();
+  return `<button class="${st ? `focus-chip${st.cls}` : 'icon-btn'}" id="focus-chip" data-act="focus-open" aria-label="集中タイマー">${st ? st.t : '⏱'}</button>`;
 };
 
 function focusPanelHtml() {
@@ -1336,19 +1345,24 @@ setInterval(() => {
   if (!focusOn()) return;
   focusCheckEnd();
   const chip = document.getElementById('focus-chip');
-  if (chip) { const run = focusRunText(); chip.className = run ? 'focus-chip' : 'icon-btn'; chip.textContent = run || '⏱'; }
+  if (chip) { const st = focusChipState(); chip.className = st ? `focus-chip${st.cls}` : 'icon-btn'; chip.textContent = st ? st.t : '⏱'; }
   if (focus.open) {
     const t = document.getElementById('fc-time');
     if (t) t.textContent = focus.mode === 'pomo' ? fmtClock(pomoLeft()) : fmtClock(swMs(), true);
   }
 }, 1000);
+// パネルの外を押したら閉じる（ヘッダーの時間を押したときは、上の切り替えにまかせる）
+document.addEventListener('pointerdown', (e) => {
+  if (!focus.open || e.target.closest('#focus-panel .fc-in, #focus-chip')) return;
+  focus.open = false; syncFocus();
+}, true);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !focusOn()) return;
   focusCheckEnd(); syncFocus(); focusWake();
 });
 
 const focusActs = {
-  'focus-open'() { focusAudioUnlock(); focus.open = true; syncFocus(); },
+  'focus-open'() { focusAudioUnlock(); focus.open = !focus.open; syncFocus(); }, // ヘッダーの時間を押すたびに、開く・閉じるを切り替える
   'focus-close'() { focus.open = false; syncFocus(); },
   'focus-mode'(el) { focus.mode = el.dataset.v; focusSave(); syncFocus(); },
   'pomo-start'() {
