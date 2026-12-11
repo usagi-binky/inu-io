@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-103';
+const APP_VERSION = '2026.12.11-104';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1213,7 +1213,7 @@ function mergeChapters(m, chapters) {
 
 /* ---------- layout ---------- */
 /* ---------- 集中タイマー（ポモドーロ・ストップウォッチ） ----------
-   設定でオンにした人だけ、画面の上に ⏱ が出る。時間を区切る・測るための道具で、時間はどこにも記録しない（合計も出さない）。
+   設定でオンにした人だけ、画面の上にストップウォッチの記号が出る。時間を区切る・測るための道具で、時間はどこにも記録しない（合計も出さない）。
    動いている状態だけを localStorage に置く（スタートした時刻から計算するので、アプリを閉じても止まらない）。
    ポモドーロは、集中・休憩が終わるたびに止まって、次を押すまで進まない（閉じているあいだに勝手に進まないように）。
    アプリを閉じているあいだは音を鳴らせないので、戻ったときに「終わっていました」と出す。 */
@@ -1296,10 +1296,12 @@ function focusChipState() {
   if (sw.acc) return { t: fmtClock(sw.acc), cls: ' paused' };
   return null;
 }
+// 止まっているときのボタンの記号（ストップウォッチの線画）。絵文字は端末で色や形が変わるので、文字色で描く
+const FOCUS_ICON = '<svg class="fc-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.75h5M12 2.75V6M18.2 6.8l1.3-1.3"/></svg>';
 const focusChip = () => {
   if (!focusOn()) return '';
   const st = focusChipState();
-  return `<button class="${st ? `focus-chip${st.cls}` : 'icon-btn'}" id="focus-chip" data-act="focus-open" aria-label="集中タイマー">${st ? st.t : '⏱'}</button>`;
+  return `<button class="${st ? `focus-chip${st.cls}` : 'icon-btn'}" id="focus-chip" data-act="focus-open" aria-label="集中タイマー">${st ? st.t : FOCUS_ICON}</button>`;
 };
 
 function focusPanelHtml() {
@@ -1345,7 +1347,7 @@ setInterval(() => {
   if (!focusOn()) return;
   focusCheckEnd();
   const chip = document.getElementById('focus-chip');
-  if (chip) { const st = focusChipState(); chip.className = st ? `focus-chip${st.cls}` : 'icon-btn'; chip.textContent = st ? st.t : '⏱'; }
+  if (chip) { const st = focusChipState(); chip.className = st ? `focus-chip${st.cls}` : 'icon-btn'; if (st) chip.textContent = st.t; else if (!chip.querySelector('svg')) chip.innerHTML = FOCUS_ICON; }
   if (focus.open) {
     const t = document.getElementById('fc-time');
     if (t) t.textContent = focus.mode === 'pomo' ? fmtClock(pomoLeft()) : fmtClock(swMs(), true);
@@ -1499,7 +1501,7 @@ function guideCard() {
     <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。「AIでまとめて追加」では、シラバスや課題一覧から締切・条件ごと課題をまとめて作れます（問い・主張・構成は作りません）。</p>
     <div class="guide-sub">タイマー</div>
     <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問・問題集・演習プリント（と、音声を付けた参考書）は「本番モード」で試験全体の時間を計れます。</p>
-    <p class="mute small" style="margin:4px 0 0">設定の「集中タイマー」をオンにすると、画面の上に ⏱ が出て、どの画面からでもポモドーロとストップウォッチを使えます。時間は記録しません。ポモドーロは集中・休憩が終わるたびに止まるので、次を押してはじめます。アプリを閉じても止まりませんが、閉じているあいだは音が鳴らないので、戻ったときに「終わっていました」と出します。</p>
+    <p class="mute small" style="margin:4px 0 0">設定の「集中タイマー」をオンにすると、画面の上にストップウォッチの記号が出て、どの画面からでもポモドーロとストップウォッチを使えます。時間は記録しません。ポモドーロは集中・休憩が終わるたびに止まるので、次を押してはじめます。アプリを閉じても止まりませんが、閉じているあいだは音が鳴らないので、戻ったときに「終わっていました」と出します。</p>
     <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
     <p class="mute small" style="margin:4px 0 0">スピーキングや面接の練習は、教材の設定で「演習で自分の答えを録音する」をオンにすると、演習画面に録音ボタンが出ます。問題ごとに何回でも録れて、前の録音と聞き比べられます。つまずきノートの「録音を聞き返す」で、録音をまとめて聞き返し、気づいたことをメモできます。本番モードでも録音でき、ほかの問題に移ると止まって保存されます。終わったあとの振り返りで、その回の録音を聞きながら判定できます。</p>
     <p class="mute small" style="margin:6px 0 0"><b>放置したときの扱い：</b>紙で解いている間に画面がロックされても止まらないように、タイマーはアプリを閉じても動き続けます。席を外すときはタイマーをタップして一時停止してください。置きっぱなしの時間が混ざらないよう、次の時間は記録しません。<br>・90分を超えた時間（1回目が45分を超える長い問題は「1回目の2倍」、1回目は3時間まで記録）<br>・判定せずにスキップした問題や、途中で終了した演習の時間<br>・3秒未満の時間<br>本番モードは止められませんが、制限時間を過ぎた分は記録されません。</p>
@@ -3096,9 +3098,9 @@ function settingsView() {
     </details>
     <details class="card fold" ${keepFold('focus')}>
       <summary class="panel-title" style="font-size:15px">集中タイマー</summary>
-      <p class="mute small" style="margin:4px 0 0">オンにすると、画面の上に ⏱ が出て、どの画面からでもポモドーロとストップウォッチを使えます。時間は記録しません（合計の勉強時間も出しません）。演習の1問ごとのタイマーとは別に動きます。</p>
+      <p class="mute small" style="margin:4px 0 0">オンにすると、画面の上にストップウォッチの記号が出て、どの画面からでもポモドーロとストップウォッチを使えます。時間は記録しません（合計の勉強時間も出しません）。演習の1問ごとのタイマーとは別に動きます。</p>
       <button class="fontopt ${focusOn() ? '' : 'on'}" data-act="theme" data-k="focus" data-v="">使わない</button>
-      <button class="fontopt ${focusOn() ? 'on' : ''}" data-act="theme" data-k="focus" data-v="on">使う<small>画面の上に ⏱ を出す</small></button>
+      <button class="fontopt ${focusOn() ? 'on' : ''}" data-act="theme" data-k="focus" data-v="on">使う<small>画面の上にストップウォッチの記号を出す</small></button>
       ${focusOn() ? `${[['focusMin', '集中', [15, 25, 30, 45, 50], 25, '分'], ['focusShort', '休憩', [3, 5, 10], 5, '分'], ['focusLong', '長い休憩', [10, 15, 20, 30], 15, '分'], ['focusEvery', '長い休憩を入れる間隔', [2, 3, 4, 5], 4, '回ごと']]
     .map(([k, l, opts, def, unit]) => `<label>${l}</label><div class="chips">${opts.map((o) => `<button class="chip ${(+theme[k] || def) === o ? 'on' : ''}" data-act="theme" data-k="${k}" data-v="${o}">${o}${unit}</button>`).join('')}</div>`).join('')}
       <label>終わったときの音</label><div class="chips"><button class="chip ${focusCfg().sound ? 'on' : ''}" data-act="theme" data-k="focusSound" data-v="">鳴らす</button><button class="chip ${focusCfg().sound ? '' : 'on'}" data-act="theme" data-k="focusSound" data-v="off">鳴らさない</button></div>
