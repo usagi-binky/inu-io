@@ -2714,7 +2714,7 @@ function settingsView() {
     </details>
     <details class="card fold" ${keepFold('look')}>
       <summary class="panel-title" style="font-size:15px">表示</summary>
-      <label>カラー（同じ色の濃さ違いで統一されます）</label>
+      <label>カラー（アプリ全体の色が変わります）</label>
       <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueBg(a.id)}"></button>`).join('')}</div>
       <label>フォント</label>
       ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
