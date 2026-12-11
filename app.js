@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-108';
+const APP_VERSION = '2026.12.12-109';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1508,6 +1508,8 @@ function guideCard() {
       <li><b>答えが1つに決まらない問題（文章で答えるものなど）</b>　つまずきメモに採点のポイント（入れるべき語句や流れ）を書き、それを満たせたかで判定します。</li>
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
     </ul>
+    <div class="guide-sub">計画モード</div>
+    <p class="mute small" style="margin:4px 0 0">試験日と使う教材から逆算して、教材ごとの「やる期間」を割り振り、毎日「今日の新しい問題」（問題番号つき）をホームに出します。教材は教科ごとに「基礎 → 演習 → 応用 → 実戦」の順に重ね、教科どうしは並行して進みます。単語などの「毎日コツコツ」は最初から最後まで毎日です。試験前の数週間は新しい問題を入れない仕上げ期間です。復習はこれまでどおり自動で回ります。遅れても、残りの日数で自動で組み直します。「AIで作る」では、AIが質問をまとめて聞いてきて、答えると教材の仕分けとヒントを返します（日付の割り振りはアプリが計算します）。教材の「計画」から始められます。</p>
     <div class="guide-sub">課題モード</div>
     <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。「AIでまとめて追加」では、シラバスや課題一覧から締切・条件ごと課題をまとめて作れます（問い・主張・構成は作りません）。</p>
     <div class="guide-sub">タイマー</div>
@@ -1567,7 +1569,9 @@ function matsView() {
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
     ${readsSection()}
-    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>`;
+    <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>
+    ${plans().length ? '' : `<a class="card ai-entry" href="#/plan/new"><div><div class="mat-name">試験日から計画を作る</div>
+      <div class="mute small">試験日と教材から逆算して、毎日の「今日の新しい問題」を出します</div></div><span class="ai-arrow">›</span></a>`}`;
   render({ title: '教材', tab: 'mats', body });
 }
 
@@ -3180,7 +3184,7 @@ function termsView() {
   render({ title: '利用規約とプライバシー', back: '/settings', body });
 }
 
-/* ---------- 計画モード（試作） ----------
+/* ---------- 計画モード ----------
    試験日から逆算して、教材ごとの「やる期間」を決め、毎日の「今日の新しい問題」を出す。
    ・やる（はじめて解く）は計画が決める。自動化は、これまでどおり復習（判定の間隔・FSRS）に任せる。
    ・自動化させたい教材は、試験日の PLAN_BUF 日前までに全部を1回解き終える（最後の期間は仕上げ＝復習だけ）。
