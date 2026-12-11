@@ -983,6 +983,17 @@ function judge(m, n, picked, memo, opt = {}) {
   return r;
 }
 
+/* 「もう解いた問題」: アプリを使う前に解いた問題を、最初から「理解」にする（一問一答以外）。
+   まだ判定していない問題だけ。復習が一度に押し寄せないよう、復習日を2〜15日後に散らす。
+   演習の記録（state.days）には数えない（今日解いたわけではないので）。last も入れない */
+function markSolved(m, str) {
+  if (m.deck) return 0;
+  const nums = parseRange(str, m.count).filter((n) => getQ(m, n).status === 'new');
+  nums.forEach((n, i) => { m.questions[n] = { ...getQ(m, n), status: 'ok', streak: 1, due: addDays(2 + (i % 14)), n: 1, pre: true }; });
+  if (nums.length) save();
+  return nums.length;
+}
+
 /* FSRS（srs.js）とのつなぎ。一問一答だけで使う。ライブラリの準備前（読み込み直後の一瞬）は null を返し、呼ぶ側はこれまでの間隔を使う */
 const SRS = window.OrbitSRS;
 const srsReview = (q, rating) => (SRS && SRS.isReady() ? SRS.review(q, rating, new Date()) : null);
@@ -1914,6 +1925,8 @@ function materialForm(m) {
     <p class="mute small" style="margin-top:2px">オンにすると、この教材の演習・参考書の画面に「単語ストック」の入力欄が出ます。一問一答なら、読み上げ（▶︎）も使えます。教材のページに「単語ストック」への入口も出ます。</p>
     <div data-nodeck ${m?.deck ? 'hidden' : ''}>
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
+    <label>もう解いた問題（任意）</label><input class="inp" name="solved" placeholder="例: 1-120, 135">
+    <p class="mute small" style="margin-top:2px">このアプリを使う前に解いた問題の番号を入れると、その問題が最初から「理解」になります（まだ判定していない問題だけ）。復習が一度に来ないように、復習日は2週間に散らします。演習の記録や連続日数には数えません。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
@@ -3211,7 +3224,18 @@ const activePlan = () => plans().filter((p) => p.date >= today()).sort((a, b) =>
 
 /* 期間の割り振り: 毎日コツコツは最初から最後まで並行。ほかは教科ごとに、役割の順に重み（w）で期間を分けて順番に重ねる。
    最後が「やり終える」教材（長文・過去問）なら、仕上げ期間の中まで（試験の3日前まで）伸ばす */
+// 教材（の範囲）の問題数と、1回以上解いた数
+function planCounts(it) {
+  const m = it.mid && find(it.mid);
+  if (!m) return { total: +it.count || 0, done: 0 };
+  const nums = it.range ? parseRange(it.range, m.count) : allNums(m);
+  let done = 0;
+  for (const n of nums) if (getQ(m, n).status !== 'new') done++;
+  return { total: nums.length, done };
+}
 function planLayout(p) {
+  // 計画を作った（つないだ）ときに、もう解いてあった数を覚えておく。「今日の目安」は、そこから先の分で比べる
+  for (const it of p.items) if (it.base == null && it.mid) it.base = planCounts(it).done;
   for (const it of p.items) if (roleOf(it).par) { it.from = maxD(p.start, it.begin); it.to = planEnd(p, it); if (it.to < it.from) it.to = it.from; }
   for (const subj of planSubjs(p)) {
     const seq = p.items.filter((it) => (it.subj || '') === subj && !roleOf(it).par).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
@@ -3220,16 +3244,21 @@ function planLayout(p) {
     const begins = seq.map((it) => it.begin).filter(Boolean).sort();
     const s = begins.length === seq.length ? maxD(p.start, begins[0]) : p.start;
     const e = planEnd(p, seq[0]) > s ? planEnd(p, seq[0]) : examOf(p, seq[0]);
-    const wOf = (it) => roleOf(it).w * (it.wt || 1);
+    // もう1周してある教材には期間を割り振らない（あとは復習で自動化へ）。途中の教材は、残りの量に合わせて短くする
+    const cnt = new Map(seq.map((it) => [it, planCounts(it)]));
+    const finished = (it) => { const c = cnt.get(it); return c.total > 0 && c.done >= c.total; };
+    for (const it of seq.filter(finished)) { it.from = s; it.to = s; }
+    const wOf = (it) => { const c = cnt.get(it); return roleOf(it).w * (it.wt || 1) * (c.total ? Math.max(0.15, (c.total - c.done) / c.total) : 1); };
+    const act = seq.filter((it) => !finished(it));
     let cur = s;
-    seq.forEach((it, i) => {
+    act.forEach((it, i) => {
       cur = maxD(cur, it.begin);
-      const restW = seq.slice(i).reduce((a, x) => a + wOf(x), 0) || 1;
-      const to = i === seq.length - 1 ? e : dPlus(cur, Math.round((dBetween(cur, e) * wOf(it)) / restW));
+      const restW = act.slice(i).reduce((a, x) => a + wOf(x), 0) || 1;
+      const to = i === act.length - 1 ? e : dPlus(cur, Math.round((dBetween(cur, e) * wOf(it)) / restW));
       it.from = cur; it.to = to < cur ? cur : to; cur = dPlus(it.to, 1);
     });
-    const last = seq[seq.length - 1];
-    if (roleOf(last).goal === 'done') last.to = maxD(last.from, doneEnd(p, last));
+    const last = act[act.length - 1];
+    if (last && roleOf(last).goal === 'done') last.to = maxD(last.from, doneEnd(p, last));
   }
 }
 
@@ -3264,6 +3293,8 @@ function planStat(p, it) {
   return r;
 }
 // 「この日までに、ここまで進んでいれば予定どおり」の割合
+// その日までに「やった」になっていれば予定どおりの数（計画の前に解いてあった分 base は、最初から入れる）
+const planAim = (it, total, day) => { const b = Math.min(total, it.base || 0); return b + (total - b) * planFrac(it, day); };
 const planFrac = (it, day) => (day <= it.from ? 0 : day >= it.to ? 1 : dBetween(it.from, day) / Math.max(1, dBetween(it.from, it.to)));
 function rangesText(nums) {
   const out = [];
@@ -3299,7 +3330,7 @@ function planMoons(p, stats) {
   return `<div class="moons">${months.map((mo) => {
     const endD = new Date(mo.getFullYear(), mo.getMonth() + 1, 0);
     let end = ymd(endD); if (end > p.date) end = p.date;
-    const f = p.items.reduce((a, it, i) => a + stats[i].total * planFrac(it, end), 0) / sum;
+    const f = p.items.reduce((a, it, i) => a + planAim(it, stats[i].total, end), 0) / sum;
     const isNow = t.slice(0, 7) === ymd(mo).slice(0, 7);
     const isExam = p.date.slice(0, 7) === ymd(mo).slice(0, 7);
     return `<div class="mo ${isNow ? 'now' : ''} ${end < t ? 'past' : ''}">${moonSvg(isExam ? 1 : f, isExam ? 'full' : '')}<span>${mo.getMonth() + 1}月</span></div>`;
@@ -3330,7 +3361,7 @@ function planTimeline(p, stats) {
       <text x="${x(s)}" y="12" class="tl-m" text-anchor="middle">${+s.slice(5, 7)}</text>`).join('')}
     ${rows.map(({ it, s, y, head }) => {
       if (head) return `<text x="${L}" y="${y + 10}" class="tl-subj">${esc(head)}</text>`;
-      const x1 = x(it.from), x2 = Math.max(x(it.to), x1 + 4), w = x2 - x1;
+      const x1 = x(it.from), x2 = Math.max(x(it.to), x1 + 46), w = x2 - x1; // 短い期間でも、役割の名前が読める幅にする
       const f = s.total ? s.done / s.total : 0;
       return `<rect x="${x1}" y="${y}" width="${w}" height="20" rx="10" class="tl-bar ${s.m ? '' : 'ph'}"/>
         ${f > 0 ? `<rect x="${x1}" y="${y}" width="${Math.max(20, w * f)}" height="20" rx="10" class="tl-done"/>` : ''}
@@ -3403,7 +3434,7 @@ function planView(id) {
   const done = stats.reduce((a, s) => a + s.done, 0);
   const autoItems = p.items.map((it, i) => ({ it, s: stats[i] })).filter(({ it }) => roleOf(it).goal === 'auto');
   const autoSum = autoItems.reduce((a, x) => a + x.s.total, 0) || 1, auto = autoItems.reduce((a, x) => a + x.s.auto, 0);
-  const aim = p.items.reduce((a, it, i) => a + stats[i].total * planFrac(it, t), 0) / sum;
+  const aim = p.items.reduce((a, it, i) => a + planAim(it, stats[i].total, t), 0) / sum;
   const inBuf = t > planEnd(p);
   const todayRows = planTodayRows(p, stats);
   const others = plans().filter((x) => x.id !== p.id);
@@ -3469,7 +3500,7 @@ function planSubmit(f, d) {
   for (const m of state.materials) {
     if (!d[`use_${m.id}`]) continue;
     const ex = old && old.items.find((x) => x.mid === m.id);
-    items.push({ ...(ex ? { wt: ex.wt, begin: ex.begin, date: ex.date, range: ex.range } : {}), id: ex ? ex.id : uid(), mid: m.id, name: m.name, count: m.count, subj: clip(d[`subj_${m.id}`], 20), role: d[`role_${m.id}`] || guessRole(m) });
+    items.push({ ...(ex ? { wt: ex.wt, begin: ex.begin, date: ex.date, range: ex.range, base: ex.base } : {}), id: ex ? ex.id : uid(), mid: m.id, name: m.name, count: m.count, subj: clip(d[`subj_${m.id}`], 20), role: d[`role_${m.id}`] || guessRole(m) });
   }
   for (let i = 0; d[`ph_name_${i}`] !== undefined; i++) {
     const name = clip(d[`ph_name_${i}`], 60);
@@ -3501,7 +3532,7 @@ const planActs = {
     const sel = document.querySelector(`select[data-link-for="${el.dataset.i}"]`);
     const m = sel && find(sel.value);
     if (!it || !m) { toast('つなぐ教材を選んでください'); return; }
-    it.mid = m.id; it.name = m.name; it.count = m.count;
+    it.mid = m.id; it.name = m.name; it.count = m.count; it.base = planCounts(it).done;
     save(); toast(`「${m.name}」とつなぎました`); route();
   },
   async 'plan-del'(el) {
@@ -3535,7 +3566,7 @@ const planPrompt = () => `あなたは学習アプリ「Moon Orbit」で、試�
 6. ほかに伝えたい事情はありますか？（例：部活が8月まで、夏休みに集中したい）
 
 ## 教材の一覧（アプリに入っているもの）
-${planMats().map((m, i) => `${i + 1}. ${m.name}（${m.count}${m.deck ? '枚・一問一答' : `問・${m.kind}`}）`).join('\n') || '（まだありません）'}
+${planMats().map((m, i) => { const c = counts(m, allNums(m)); return `${i + 1}. ${m.name}（${m.count}${m.deck ? '枚・一問一答' : `問・${m.kind}`}・やった${m.count - c.new}・自動化${c.auto}）`; }).join('\n') || '（まだありません）'}
 
 ## JSONの形式
 \`\`\`json
@@ -3560,6 +3591,7 @@ ${planMats().map((m, i) => `${i + 1}. ${m.name}（${m.count}${m.deck ? '枚・�
 - date: その科目の試験日が plan.date とちがうときだけ（定期テストなど）。ふだんは空。
 - range: 教材の一部だけが範囲のときだけ、問題番号で（例: "1-30"）。定期テストの範囲など。ふだんは空。
 - 同じ教科・同じ役割の教材が何冊もあるときは、1冊を仕上げるほうがよいと notes で伝える。
+- 一覧の「やった」は1回以上解いた数、「自動化」は身についた数。ほとんど終わっている教材は、次の役割の教材に時間を回すなど、進み具合も考える（期間はアプリが残りの量から計算する）。
 - notes: 計画で工夫したことを、短く3つまで。`;
 
 const PLAN_WT = { long: 1.5, short: 0.6 };
@@ -5034,7 +5066,9 @@ document.addEventListener('submit', async (e) => {
     if (d.audio && d.audio.size > 0) {
       try { await attachAudio(m, d.audio); } catch (err) { failed.push('音声'); }
     }
+    const solvedN = d.solved ? markSolved(m, d.solved) : 0;
     if (failed.length) { toast(`${failed.join('・')}を読み込めませんでした`); btn.disabled = false; return route(); }
+    if (solvedN) toast(`${solvedN}問を「理解」にしました`);
     go(`/m/${m.id}`);
   } else if (kind === 'ai-create') {
     const r = ui.ai.result;
