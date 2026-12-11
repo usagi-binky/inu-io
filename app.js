@@ -827,8 +827,8 @@ function parseRange(str, max) {
 
 /* 判定の分類（未理解／理解／自動化）と連続回数
    理解を3回連続 → 自動化。自動化から「理解」に落ちたら、あと2回で再び自動化。
-   復習日は FSRS（srs.js）で決める。ここの days（未理解 → 翌日 / 理解 → 3日後 → 7日後 / 自動化 → 30日後）は、
-   FSRS のライブラリが読み込まれる前に使う控えとしてだけ残している。 */
+   演習・本番モードなど（一問一答以外）の復習日は、ここの days（未理解 → 翌日 / 理解 → 3日後 → 7日後 / 自動化 → 30日後）で決める。
+   一問一答だけは、復習日を FSRS（srs.js）で決める（ここの days は、FSRS のライブラリが読み込まれる前の控え）。 */
 function schedule(q, status) {
   let streak = q.streak || 0;
   let days;
@@ -842,9 +842,8 @@ function schedule(q, status) {
 
 /* 判定を記録する。
    未理解／理解／自動化と連続回数（画面に出る分類）は、これまでの schedule() のまま決める。
-   「次にいつ出すか」（復習日）は FSRS（srs.js）で決める。
-   opt.rating: FSRS の評価（一問一答テストの「答える前の自信 × 正解か」から作ったもの）。なければ判定から読みかえる
-   opt.fast:   回答時間を測っていて、目安時間以内だったか（Easy を使うかどうか。測っていなければ null） */
+   「次にいつ出すか」（復習日）は、一問一答だけ FSRS（srs.js）で決め、ほかの教材はこれまでの固定の間隔のまま。
+   opt.rating: FSRS の評価（一問一答テストの「答える前の自信 × 正解か」から作ったもの）。なければ判定から読みかえる */
 function judge(m, n, picked, memo, opt = {}) {
   const q = getQ(m, n);
   let r = schedule(q, picked), keepDue = false;
@@ -853,8 +852,8 @@ function judge(m, n, picked, memo, opt = {}) {
     if (q.status === 'auto') r = { status: 'auto', streak: Math.max(q.streak || 0, 3), days: 30 }; // 卒業したカードは、できたら卒業のまま
     else if (q.status === 'ok' && q.due && q.due > today()) { r = { status: 'ok', streak: q.streak || 1, days: 0 }; keepDue = true; } // 復習日の前の解き直しは、進めない（間違えたときだけ落とす）
   }
-  // 復習日の前の解き直し（keepDue）は、FSRS の状態も復習日も動かさない
-  const sr = keepDue || !SRS ? null : srsReview(q, opt.rating ?? SRS.ratingForJudge(picked, opt.fast ?? null));
+  // FSRS を使うのは一問一答だけ。復習日の前の解き直し（keepDue）は、FSRS の状態も復習日も動かさない
+  const sr = !m.deck || keepDue || !SRS ? null : srsReview(q, opt.rating ?? SRS.ratingForJudge(picked));
   m.questions[n] = {
     ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : keepDue ? q.due : sr ? sr.due : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
     ...(sr ? { fsrs: sr.fsrs } : {}),
@@ -867,16 +866,16 @@ function judge(m, n, picked, memo, opt = {}) {
   return r;
 }
 
-/* FSRS（srs.js）とのつなぎ。ライブラリの準備前（読み込み直後の一瞬）は null を返し、呼ぶ側はこれまでの間隔を使う */
+/* FSRS（srs.js）とのつなぎ。一問一答だけで使う。ライブラリの準備前（読み込み直後の一瞬）は null を返し、呼ぶ側はこれまでの間隔を使う */
 const SRS = window.OrbitSRS;
 const srsReview = (q, rating) => (SRS && SRS.isReady() ? SRS.review(q, rating, new Date()) : null);
-// 判定ボタンに出す「次に出る日」（今日から何日後か）。準備前はこれまでの間隔
-function srsDays(q, picked) {
-  const p = SRS && SRS.isReady() ? SRS.preview(q, SRS.ratingForJudge(picked), new Date()) : null;
+// 判定ボタンに出す「次に出る日」（今日から何日後か）。一問一答以外と、準備前はこれまでの間隔
+function srsDays(m, q, picked) {
+  const p = m.deck && SRS && SRS.isReady() ? SRS.preview(q, SRS.ratingForJudge(picked), new Date()) : null;
   return p ? p.days : schedule(q, picked).days;
 }
-// 今出してよいか（復習日が今日以前。短期ステップ中の 1分後・10分後のカードは、その時刻が来てから）
-const isDueQ = (q) => (SRS ? SRS.isDue(q, new Date()) : !!q.due && q.due <= today());
+// 今出してよいか（復習日が今日以前）。一問一答の短期ステップ中（1分後・10分後）のカードは、その時刻が来てから
+const isDueQ = (m, q) => (m.deck && SRS ? SRS.isDue(q, new Date()) : !!q.due && q.due <= today());
 
 function dueList(mids) {
   const out = [];
@@ -884,22 +883,22 @@ function dueList(mids) {
     if (mids ? !mids.includes(m.id) : m.hidden || m.deck) continue; // 全体の復習には一問一答を混ぜない（一問一答は、デッキのテスト画面の「今日の復習」でやる）
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
-      if (isDueQ(q) && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due, at: SRS ? SRS.dueTime(q) : 0 });
+      if (isDueQ(m, q) && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due, at: m.deck && SRS ? SRS.dueTime(q) : 0 });
     }
   }
   // 教材ごとにまとめる（参考書を何度も持ち替えないように）。順番はホームの教材一覧と同じ。
-  // その中では、未理解を先に、次に due の早いもの（遅れているもの）から
+  // その中では、未理解を先に、次に復習日の早いもの（一問一答は、同じ日なら due の時刻の早いもの）から
   const order = new Map(state.materials.map((m, i) => [m.id, i]));
   out.sort((a, b) => order.get(a.mid) - order.get(b.mid) || (a.status === 'weak' ? 0 : 1) - (b.status === 'weak' ? 0 : 1) || a.due.localeCompare(b.due) || a.at - b.at || a.n - b.n);
   return out;
 }
 
-/* 短期ステップのカード（1分後・10分後）を、時間が来たら演習・テストの中に戻すための控え。
+/* 一問一答の短期ステップのカード（1分後・10分後）を、時間が来たらテスト・演習の中に戻すための控え。
    pend: Map(問題のキー → { mid, n, at:出してよい時刻 }), back: Map(キー → 戻した回数) */
 function srsHold(pend, back, m, n) {
   const key = `${m.id}:${n}`;
   const q = getQ(m, n);
-  if (!SRS || !SRS.inSteps(q) || (m.deck && !q.due)) { pend.delete(key); return; } // 1日以上先・卒業したカードは、このセッションでは戻さない
+  if (!m.deck || !SRS || !SRS.inSteps(q) || !q.due) { pend.delete(key); return; } // 一問一答以外・1日以上先・卒業したカードは、このセッションでは戻さない
   if ((back.get(key) || 0) >= SRS.SESSION_RETURN_MAX) { pend.delete(key); return; } // 戻しすぎない。残りはホームの「今日の復習」に、時間が来たら出る
   pend.set(key, { mid: m.id, n, at: new Date(q.fsrs.due).getTime() });
 }
@@ -1192,9 +1191,9 @@ function guideCard() {
     </ol>
     <div class="guide-sub">判定の目安</div>
     <dl class="guide-defs">
-      <div><dt><i class="dot weak"></i>未理解</dt><dd>解けなかった。または答えを見ても、なぜそうなるか説明できない<span>その日のうちに1分後・10分後にもう一度</span></dd></div>
-      <div><dt><i class="dot ok"></i>理解</dt><dd>考えれば解けて、理由も説明できる。でも少し迷ったり時間がかかったりする<span>覚え具合に合わせて間隔が伸びる（自動化より短め）。3回連続で自動化</span></dd></div>
-      <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>覚え具合に合わせて、長めの間隔で確認</span></dd></div>
+      <div><dt><i class="dot weak"></i>未理解</dt><dd>解けなかった。または答えを見ても、なぜそうなるか説明できない<span>翌日にもう一度</span></dd></div>
+      <div><dt><i class="dot ok"></i>理解</dt><dd>考えれば解けて、理由も説明できる。でも少し迷ったり時間がかかったりする<span>3日後 → 7日後。3回連続で自動化</span></dd></div>
+      <div><dt><i class="dot auto"></i>自動化</dt><dd>見た瞬間に解き方が浮かび、迷わずすらすら解ける<span>30日後に確認</span></dd></div>
     </dl>
     <div class="guide-sub">勉強のタイプごとの使い方</div>
     <ul class="guide-tips mute small">
@@ -1211,10 +1210,10 @@ function guideCard() {
     <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
     <p class="mute small" style="margin:4px 0 0">スピーキングや面接の練習は、教材の設定で「演習で自分の答えを録音する」をオンにすると、演習画面に録音ボタンが出ます。問題ごとに何回でも録れて、前の録音と聞き比べられます。つまずきノートの「録音を聞き返す」で、録音をまとめて聞き返し、気づいたことをメモできます。本番モードでも録音でき、ほかの問題に移ると止まって保存されます。終わったあとの振り返りで、その回の録音を聞きながら判定できます。</p>
     <p class="mute small" style="margin:6px 0 0"><b>放置したときの扱い：</b>紙で解いている間に画面がロックされても止まらないように、タイマーはアプリを閉じても動き続けます。席を外すときはタイマーをタップして一時停止してください。置きっぱなしの時間が混ざらないよう、次の時間は記録しません。<br>・90分を超えた時間（1回目が45分を超える長い問題は「1回目の2倍」、1回目は3時間まで記録）<br>・判定せずにスキップした問題や、途中で終了した演習の時間<br>・3秒未満の時間<br>本番モードは止められませんが、制限時間を過ぎた分は記録されません。</p>
-    <p class="mute small" style="margin:10px 0 0">次に出る日は、問題ごとの覚え具合から「FSRS」という方法で計算します。できるたびに間隔が伸び、間違えると短くなります。初めて解いた問題と間違えた問題は、同じ日のうちに1分後・10分後にもう一度出て、演習の途中で時間が来たらその演習の中に戻ります。タイマーで測っていて、目安時間より速く自動化できた問題は、間隔がさらに伸びます。次に出る日は、判定ボタンに小さく出ます。自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。</p>
+    <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
     <div class="guide-sub">一問一答の卒業</div>
     <p class="mute small" style="margin:4px 0 0">テストで「分かる」を、<b>復習日が来てから</b>3回連続で付けたカードは、自動化（卒業）になります。復習日の前にやり直して「分かる」を付けても、連続回数は進みません。短期記憶のまま卒業してしまわないための決まりです。間違えたときは、いつでも未理解に戻ります。</p>
-    <p class="mute small" style="margin:4px 0 0">次に出る日には、答える前の色も使います。「分かる」で合っていたら長め、「曖昧」「分からない」で合っていたら短めになり、外れたら1分後にもう一度出ます。</p>
+    <p class="mute small" style="margin:4px 0 0">一問一答の復習日は、上の判定の目安の間隔ではなく、カードごとの覚え具合から「FSRS」という方法で計算します。できるたびに間隔が伸び、間違えると短くなります。答える前の色も使い、「分かる」で合っていたら長め、「曖昧」「分からない」で合っていたら短めになります。初めてのカードと間違えたカードは、同じ日のうちに1分後・10分後にもう一度出て、テストの途中で時間が来たらそのテストの中に戻ります。</p>
     <p class="mute small" style="margin:4px 0 0">テストの範囲は「続き・今日の復習・未着手・未理解・理解・自動化・全部」から選べます。卒業したカードも「自動化」や「全部」でテストでき、できれば卒業のままです。</p>
     <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
   </details>`;
@@ -2084,7 +2083,7 @@ function deckEditor(m) {
 function deckScope(m, scope) {
   const all = allNums(m);
   if (scope === 'due') return dueList([m.id]).map((x) => x.n);
-  if (scope === 'next') return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || isDueQ(q); }); // まだ出ていない問題と、復習日が来た問題だけ（1分後・10分後のカードは、その時刻が来てから）
+  if (scope === 'next') return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || isDueQ(m, q); }); // まだ出ていない問題と、復習日が来た問題だけ（1分後・10分後のカードは、その時刻が来てから）
   if (scope === 'new') return all.filter((n) => getQ(m, n).status === 'new');
   if (scope === 'weak') return all.filter((n) => getQ(m, n).status === 'weak');
   if (scope === 'ok') return all.filter((n) => getQ(m, n).status === 'ok');
@@ -2589,7 +2588,7 @@ function practice() {
   }
   const label = (s) => {
     const r = schedule(q, s);
-    const days = srsDays(q, s); // 次に出る日は FSRS で見積もる（短期ステップで今日のうちに戻るときは「今日」）
+    const days = srsDays(m, q, s); // 一問一答は FSRS で見積もる（短期ステップで今日のうちに戻るときは「今日」）
     const when = m.deck && r.status === 'auto' ? '卒業' : days <= 0 ? '今日' : days === 1 ? '明日' : `${days}日後`;
     return `<button data-act="judge-pick" data-s="${s}" class="${s}">${STATUS[s]}<small>${when}${r.status !== s ? '（自動化へ）' : ''}</small></button>`;
   };
@@ -3824,17 +3823,13 @@ const acts = {
     const { mid, n } = session.queue[session.i];
     const tm = find(mid);
     const sec = Math.round(elapsed());
-    let timed = false;
     if (tm && timerOn(tm) && document.getElementById('timer')) {
       const cap = timeCap(getQ(tm, n));
-      if (sec >= 3 && sec <= cap) { recordTime(tm, n, sec); timed = true; }
+      if (sec >= 3 && sec <= cap) recordTime(tm, n, sec);
       else if (sec > cap) toast('時間が長すぎるので、今回の時間は記録しませんでした');
     }
-    // 回答時間を測っていて、目安時間（前回までの記録から決めたもの）以内なら「素早い」。測っていなければ null（Easy は使わない）
-    const goal = session.timer && session.timer.goal;
-    const fast = timed && goal ? sec <= goal : null;
-    judge(tm, n, session.sel, document.getElementById('memo').value, { fast });
-    if (tm) srsHold(session.pend, session.back2, tm, n);
+    judge(tm, n, session.sel, document.getElementById('memo').value);
+    if (tm) srsHold(session.pend, session.back2, tm, n); // 一問一答のカードだけ（ほかの教材は戻さない）
     session.stats[session.sel]++;
     practiceAdvance();
   },
@@ -3859,9 +3854,8 @@ const acts = {
     let tN = 0, jN = 0;
     for (const n of allNums(m)) {
       const t = Math.round(exam.times[n] || 0);
-      const goal = goalOf(getQ(m, n)); // 今回の時間を記録する前の目安時間
       if (t >= 3) { recordTime(m, n, t); tN++; }
-      if (exam.picks[n]) { judge(m, n, exam.picks[n], undefined, { fast: t >= 3 && goal ? t <= goal : null }); jN++; }
+      if (exam.picks[n]) { judge(m, n, exam.picks[n]); jN++; }
     }
     exam = null; toast(`時間${tN}問・判定${jN}問を記録しました`); go(`/m/${m.id}`);
   },

@@ -39,7 +39,7 @@ test('変換ルール: 自信 × 正解か → FSRS の4段階', () => {
   assert.equal(SRS.toRating({ correct: false, confidence: 'g', fast: true }), Rating.Again);
 });
 
-test('変換ルール: 未理解／理解／自動化の判定（PDF演習など）', () => {
+test('変換ルール: 一問一答をテスト以外で判定したとき（未理解／理解／自動化）', () => {
   assert.equal(SRS.ratingForJudge('weak'), Rating.Again);
   assert.equal(SRS.ratingForJudge('ok'), Rating.Hard);
   assert.equal(SRS.ratingForJudge('ok', true), Rating.Hard);
