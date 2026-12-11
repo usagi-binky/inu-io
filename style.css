@@ -638,3 +638,21 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 /* カラー選択：1行に6つずつ、きれいに揃える */
 .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
 .swatches .sw { width: 100%; max-width: 44px; height: auto; aspect-ratio: 1 / 1; justify-self: center; }
+
+/* 集中タイマー（ポモドーロ・ストップウォッチ） */
+.focus-chip {
+  height: 36px; padding: 0 12px; border-radius: 999px; border: none; cursor: pointer;
+  background: var(--bg); box-shadow: var(--inset); color: var(--btn); font: inherit; font-size: 14px; font-weight: 600;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#focus-panel {
+  position: fixed; left: 0; right: 0; top: calc(64px + env(safe-area-inset-top)); z-index: 15;
+  padding: 0 12px; pointer-events: none;
+}
+#focus-panel .fc-in { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; pointer-events: auto; background: var(--bg); }
+#focus-panel .fc-phase { text-align: center; }
+#focus-panel .fc-time { text-align: center; font-size: 56px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); }
+#focus-panel .fc-dots { display: flex; justify-content: center; gap: 8px; }
+#focus-panel .fc-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--bg); box-shadow: var(--inset); }
+#focus-panel .fc-dots i.on { background: var(--btn); box-shadow: none; }
+#focus-panel .row.grow .btn { flex: 1; }

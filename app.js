@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-101';
+const APP_VERSION = '2026.12.11-102';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1212,13 +1212,173 @@ function mergeChapters(m, chapters) {
 }
 
 /* ---------- layout ---------- */
+/* ---------- 集中タイマー（ポモドーロ・ストップウォッチ） ----------
+   設定でオンにした人だけ、画面の上に ⏱ が出る。時間を区切る・測るための道具で、時間はどこにも記録しない（合計も出さない）。
+   動いている状態だけを localStorage に置く（スタートした時刻から計算するので、アプリを閉じても止まらない）。
+   ポモドーロは、集中・休憩が終わるたびに止まって、次を押すまで進まない（閉じているあいだに勝手に進まないように）。
+   アプリを閉じているあいだは音を鳴らせないので、戻ったときに「終わっていました」と出す。 */
+const FOCUS_KEY = 'orbit-focus';
+const focusOn = () => theme.focus === 'on';
+const focusCfg = () => ({
+  focus: +theme.focusMin || 25, short: +theme.focusShort || 5, long: +theme.focusLong || 15, every: +theme.focusEvery || 4,
+  sound: theme.focusSound !== 'off', wake: theme.focusWake === 'on',
+});
+const PHASE = { focus: '集中', short: '休憩', long: '長い休憩' };
+const focusBlank = () => ({ mode: 'pomo', open: false, pomo: { phase: 'focus', round: 0, endAt: null, left: null, ended: null }, sw: { start: null, acc: 0 } });
+let focus = (() => {
+  try { const s = JSON.parse(localStorage.getItem(FOCUS_KEY)); if (s && s.pomo && s.sw) return { ...focusBlank(), ...s, open: false }; } catch (e) { /* ignore */ }
+  return focusBlank();
+})();
+function focusSave() { try { localStorage.setItem(FOCUS_KEY, JSON.stringify(focus)); } catch (e) { /* 保存できなくても、開いているあいだは動く */ } }
+const phaseMin = (ph) => focusCfg()[ph];
+const pomoLeft = () => { const p = focus.pomo; return p.endAt ? Math.max(0, p.endAt - Date.now()) : p.left != null ? p.left : phaseMin(p.phase) * 60000; };
+const pomoRunning = () => !!focus.pomo.endAt;
+const swMs = () => focus.sw.acc + (focus.sw.start ? Date.now() - focus.sw.start : 0);
+const fmtClock = (ms, hours) => {
+  const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600); const mm = Math.floor((s % 3600) / 60); const ss = s % 60;
+  return (h || hours ? `${h}:${String(mm).padStart(2, '0')}` : String(mm)) + `:${String(ss).padStart(2, '0')}`;
+};
+// 次のフェーズ: 集中のあとは休憩（every 回ごとに長い休憩）、休憩のあとは集中
+const nextPhase = () => (focus.pomo.phase !== 'focus' ? 'focus' : (focus.pomo.round + 1) % focusCfg().every === 0 ? 'long' : 'short');
+
+let audioCtx = null;
+function focusAudioUnlock() {
+  // iPhone は、ボタンを押したときに音の準備をしておかないと、あとで鳴らせない
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { audioCtx = null; }
+}
+function focusBeep() {
+  if (!focusCfg().sound || !audioCtx) return;
+  try {
+    const t0 = audioCtx.currentTime;
+    [0, 0.35, 0.7].forEach((d) => {
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.3, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.25);
+      o.connect(g).connect(audioCtx.destination); o.start(t0 + d); o.stop(t0 + d + 0.3);
+    });
+  } catch (e) { /* 鳴らせなくても止めない */ }
+  try { navigator.vibrate?.([200, 100, 200]); } catch (e) { /* 非対応 */ }
+}
+
+// 画面を消さない（対応している端末だけ）。動いているあいだだけ
+let wakeLock = null;
+async function focusWake() {
+  const want = focusOn() && focusCfg().wake && (pomoRunning() || !!focus.sw.start) && document.visibilityState === 'visible';
+  if (want && !wakeLock && navigator.wakeLock) {
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch (e) { wakeLock = null; }
+  } else if (!want && wakeLock) { try { await wakeLock.release(); } catch (e) { /* ignore */ } wakeLock = null; }
+}
+
+// フェーズが終わっていたら止めて、知らせる
+function focusCheckEnd() {
+  const p = focus.pomo;
+  if (!p.endAt || Date.now() < p.endAt) return;
+  const late = Date.now() - p.endAt;
+  const was = p.phase;
+  if (was === 'focus') p.round++;
+  p.ended = { phase: was, at: p.endAt };
+  p.phase = was === 'focus' ? ((p.round % focusCfg().every === 0) ? 'long' : 'short') : 'focus';
+  p.endAt = null; p.left = null;
+  focusSave();
+  const at = new Date(p.ended.at);
+  const hm = `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`;
+  if (late < 5000) { focusBeep(); toast(`${PHASE[was]}おわり！`); } else toast(`${PHASE[was]}は ${hm} に終わっていました`);
+  syncFocus(); focusWake();
+}
+
+const focusRunText = () => (pomoRunning() ? `${focus.pomo.phase === 'focus' ? '🍅' : '☕'} ${fmtClock(pomoLeft())}` : focus.sw.start ? `⏱ ${fmtClock(swMs())}` : '');
+const focusChip = () => {
+  if (!focusOn()) return '';
+  const run = focusRunText();
+  return `<button class="${run ? 'focus-chip' : 'icon-btn'}" id="focus-chip" data-act="focus-open" aria-label="集中タイマー">${run || '⏱'}</button>`;
+};
+
+function focusPanelHtml() {
+  const c = focusCfg(); const p = focus.pomo;
+  const tabs = `<nav class="tabs"><a role="button" tabindex="0" style="cursor:pointer" data-act="focus-mode" data-v="pomo" class="${focus.mode === 'pomo' ? 'on' : ''}">ポモドーロ</a><a role="button" tabindex="0" style="cursor:pointer" data-act="focus-mode" data-v="sw" class="${focus.mode === 'sw' ? 'on' : ''}">ストップウォッチ</a></nav>`;
+  let main;
+  if (focus.mode === 'pomo') {
+    const run = pomoRunning(); const paused = !run && p.left != null;
+    const inSet = p.round % c.every; // 今のセットで終わった集中の回数
+    const dots = Array.from({ length: c.every }, (_, i) => `<i class="${i < inSet || (inSet === 0 && p.round > 0 && p.phase === 'long') ? 'on' : ''}"></i>`).join('');
+    const ended = p.ended && !run && !paused ? `<div class="small" style="text-align:center;color:var(--btn);font-weight:600">${PHASE[p.ended.phase]}おわり！ 次は${PHASE[p.phase]}（${phaseMin(p.phase)}分）</div>` : '';
+    const btns = run
+      ? `<button class="btn" data-act="pomo-pause">一時停止</button><button class="btn" data-act="pomo-skip">${p.phase === 'focus' ? '集中' : '休憩'}を終える</button>`
+      : `<button class="btn primary" data-act="pomo-start">${paused ? '再開' : `${PHASE[p.phase]}をはじめる`}</button>${paused || p.phase !== 'focus' ? `<button class="btn" data-act="pomo-skip">${p.phase === 'focus' ? 'この集中をとばす' : '休憩をとばす'}</button>` : ''}`;
+    main = `<div class="fc-phase small mute">${PHASE[p.phase]}・${phaseMin(p.phase)}分</div>
+      <div class="fc-time" id="fc-time">${fmtClock(pomoLeft())}</div>
+      <div class="fc-dots">${dots}</div>${ended}
+      <div class="row grow">${btns}</div>
+      <div class="row" style="justify-content:center"><button class="btn sm" data-act="pomo-reset">リセット</button></div>
+      <p class="mute small" style="margin:0;text-align:center">集中${c.focus}分・休憩${c.short}分、${c.every}回ごとに${c.long}分の長い休憩。設定の「集中タイマー」で変えられます。</p>`;
+  } else {
+    const run = !!focus.sw.start;
+    main = `<div class="fc-phase small mute">ストップウォッチ</div>
+      <div class="fc-time" id="fc-time">${fmtClock(swMs(), true)}</div>
+      <div class="row grow">${run ? '<button class="btn" data-act="sw-pause">一時停止</button>' : `<button class="btn primary" data-act="sw-start">${focus.sw.acc ? '再開' : 'スタート'}</button>`}
+      ${!run && focus.sw.acc ? '<button class="btn" data-act="sw-reset">リセット</button>' : ''}</div>`;
+  }
+  return `<div class="fc-in card">
+    <div class="row" style="justify-content:space-between;align-items:center"><b>集中タイマー</b><button class="icon-btn sm" data-act="focus-close" aria-label="閉じる">×</button></div>
+    ${tabs}${main}
+    <p class="mute small" style="margin:0;text-align:center">時間は記録しません。アプリを閉じても止まりませんが、閉じているあいだは音が鳴りません。</p></div>`;
+}
+
+function syncFocus() {
+  let el = document.getElementById('focus-panel');
+  if (!focusOn() || !focus.open) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'focus-panel'; document.body.appendChild(el); }
+  el.innerHTML = focusPanelHtml();
+}
+
+// 1秒ごとに、上の表示とパネルの数字だけを書きかえる
+setInterval(() => {
+  if (!focusOn()) return;
+  focusCheckEnd();
+  const chip = document.getElementById('focus-chip');
+  if (chip) { const run = focusRunText(); chip.className = run ? 'focus-chip' : 'icon-btn'; chip.textContent = run || '⏱'; }
+  if (focus.open) {
+    const t = document.getElementById('fc-time');
+    if (t) t.textContent = focus.mode === 'pomo' ? fmtClock(pomoLeft()) : fmtClock(swMs(), true);
+  }
+}, 1000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !focusOn()) return;
+  focusCheckEnd(); syncFocus(); focusWake();
+});
+
+const focusActs = {
+  'focus-open'() { focusAudioUnlock(); focus.open = true; syncFocus(); },
+  'focus-close'() { focus.open = false; syncFocus(); },
+  'focus-mode'(el) { focus.mode = el.dataset.v; focusSave(); syncFocus(); },
+  'pomo-start'() {
+    focusAudioUnlock();
+    const p = focus.pomo;
+    p.endAt = Date.now() + (p.left != null ? p.left : phaseMin(p.phase) * 60000); p.left = null; p.ended = null;
+    focusSave(); syncFocus(); route(); focusWake();
+  },
+  'pomo-pause'() { const p = focus.pomo; p.left = pomoLeft(); p.endAt = null; focusSave(); syncFocus(); route(); focusWake(); },
+  'pomo-skip'() {
+    // 今のフェーズを終わったことにして、次へ（集中を途中で終えても、1回に数える。集中の「とばす」は始めたあとにだけ出る）
+    const p = focus.pomo;
+    p.phase = nextPhase();
+    if (p.phase !== 'focus') p.round++;
+    p.endAt = null; p.left = null; p.ended = null;
+    focusSave(); syncFocus(); route(); focusWake();
+  },
+  'pomo-reset'() { focus.pomo = focusBlank().pomo; focusSave(); syncFocus(); route(); focusWake(); },
+  'sw-start'() { focus.sw.start = Date.now(); focusSave(); syncFocus(); route(); focusWake(); },
+  'sw-pause'() { focus.sw.acc = swMs(); focus.sw.start = null; focusSave(); syncFocus(); route(); focusWake(); },
+  'sw-reset'() { focus.sw = { start: null, acc: 0 }; focusSave(); syncFocus(); route(); focusWake(); },
+};
+
 function render({ title, back, tab, body, actions = '' }) {
   recUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
   $app.innerHTML = `
     <header class="top">
       ${back ? `<a class="icon-btn" href="#${back}" aria-label="戻る">‹</a>` : '<span class="icon-btn ghost"></span>'}
       <h1>${esc(title)}</h1>
-      <div class="top-actions">${actions}</div>
+      <div class="top-actions">${focusChip()}${actions}</div>
     </header>
     <main>${body}</main>
     ${tab ? tabbar(tab) : ''}`;
@@ -1325,6 +1485,7 @@ function guideCard() {
     <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。「AIでまとめて追加」では、シラバスや課題一覧から締切・条件ごと課題をまとめて作れます（問い・主張・構成は作りません）。</p>
     <div class="guide-sub">タイマー</div>
     <p class="mute small" style="margin:4px 0 0">演習では1問ごとの時間を測ります（合計の勉強時間は記録しません）。1回目は時間を測るだけで、2回目からは目安時間（1回目の7割か自己ベストの短いほう）と比べて、近づくとテーマ色、超えると塗りつぶしで「＋」表示になります。教材ごとに測る・測らないを選べ、設定の「表示」で数字を隠せます。過去問・問題集・演習プリント（と、音声を付けた参考書）は「本番モード」で試験全体の時間を計れます。</p>
+    <p class="mute small" style="margin:4px 0 0">設定の「集中タイマー」をオンにすると、画面の上に ⏱ が出て、どの画面からでもポモドーロとストップウォッチを使えます。時間は記録しません。ポモドーロは集中・休憩が終わるたびに止まるので、次を押してはじめます。アプリを閉じても止まりませんが、閉じているあいだは音が鳴らないので、戻ったときに「終わっていました」と出します。</p>
     <p class="mute small" style="margin:4px 0 0">リスニングなどの音声は、教材の設定で添付できます。演習と本番モードで画面の下にプレーヤーが出ます。演習では「今の位置を問○の頭に登録」しておくと、次からその問題を開いたときに音声がその位置へ移ります。本番モードでは問題を切り替えても止まらずに流れ続けます。</p>
     <p class="mute small" style="margin:4px 0 0">スピーキングや面接の練習は、教材の設定で「演習で自分の答えを録音する」をオンにすると、演習画面に録音ボタンが出ます。問題ごとに何回でも録れて、前の録音と聞き比べられます。つまずきノートの「録音を聞き返す」で、録音をまとめて聞き返し、気づいたことをメモできます。本番モードでも録音でき、ほかの問題に移ると止まって保存されます。終わったあとの振り返りで、その回の録音を聞きながら判定できます。</p>
     <p class="mute small" style="margin:6px 0 0"><b>放置したときの扱い：</b>紙で解いている間に画面がロックされても止まらないように、タイマーはアプリを閉じても動き続けます。席を外すときはタイマーをタップして一時停止してください。置きっぱなしの時間が混ざらないよう、次の時間は記録しません。<br>・90分を超えた時間（1回目が45分を超える長い問題は「1回目の2倍」、1回目は3時間まで記録）<br>・判定せずにスキップした問題や、途中で終了した演習の時間<br>・3秒未満の時間<br>本番モードは止められませんが、制限時間を過ぎた分は記録されません。</p>
@@ -2919,6 +3080,17 @@ function settingsView() {
         <textarea id="import-text" style="margin-top:8px" placeholder="コピーしたバックアップを貼り付け"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-act="import-text">読み込む</button></div></details>
     </details>
+    <details class="card fold" ${keepFold('focus')}>
+      <summary class="panel-title" style="font-size:15px">集中タイマー</summary>
+      <p class="mute small" style="margin:4px 0 0">オンにすると、画面の上に ⏱ が出て、どの画面からでもポモドーロとストップウォッチを使えます。時間は記録しません（合計の勉強時間も出しません）。演習の1問ごとのタイマーとは別に動きます。</p>
+      <button class="fontopt ${focusOn() ? '' : 'on'}" data-act="theme" data-k="focus" data-v="">使わない</button>
+      <button class="fontopt ${focusOn() ? 'on' : ''}" data-act="theme" data-k="focus" data-v="on">使う<small>画面の上に ⏱ を出す</small></button>
+      ${focusOn() ? `${[['focusMin', '集中', [15, 25, 30, 45, 50], 25, '分'], ['focusShort', '休憩', [3, 5, 10], 5, '分'], ['focusLong', '長い休憩', [10, 15, 20, 30], 15, '分'], ['focusEvery', '長い休憩を入れる間隔', [2, 3, 4, 5], 4, '回ごと']]
+    .map(([k, l, opts, def, unit]) => `<label>${l}</label><div class="chips">${opts.map((o) => `<button class="chip ${(+theme[k] || def) === o ? 'on' : ''}" data-act="theme" data-k="${k}" data-v="${o}">${o}${unit}</button>`).join('')}</div>`).join('')}
+      <label>終わったときの音</label><div class="chips"><button class="chip ${focusCfg().sound ? 'on' : ''}" data-act="theme" data-k="focusSound" data-v="">鳴らす</button><button class="chip ${focusCfg().sound ? '' : 'on'}" data-act="theme" data-k="focusSound" data-v="off">鳴らさない</button></div>
+      <label>動いているあいだ、画面を消さない</label><div class="chips"><button class="chip ${focusCfg().wake ? 'on' : ''}" data-act="theme" data-k="focusWake" data-v="on">消さない</button><button class="chip ${focusCfg().wake ? '' : 'on'}" data-act="theme" data-k="focusWake" data-v="">ふつう</button></div>
+      <p class="mute small" style="margin:10px 0 0">アプリを閉じたり画面を消したりしても、タイマーは止まりません。ただ、閉じているあいだは音が鳴らないので、戻ったときに「終わっていました」と出します。「画面を消さない」は、対応している端末だけで効きます。ポモドーロは、集中・休憩が終わるたびに止まるので、次を押してはじめます。</p>` : ''}
+    </details>
     <details class="card fold" ${keepFold('look')}>
       <summary class="panel-title" style="font-size:15px">表示</summary>
       <label>カラー（アプリ全体の色が変わります）</label>
@@ -3566,7 +3738,9 @@ const acts = {
   theme(el) {
     // 描き直しで折りたたみが閉じないように、開いていたものを開き直す
     const open = [...document.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold);
-    theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme(); route();
+    theme[el.dataset.k] = el.dataset.v; saveTheme(); applyTheme();
+    if (el.dataset.k === 'focus' && !focusOn()) { focus = focusBlank(); focusSave(); syncFocus(); focusWake(); } // 使わないにしたら、動いているタイマーも止める
+    route();
     open.forEach((k) => { const d = document.querySelector(`details[data-fold="${k}"]`); if (d) d.open = true; });
   },
   sample() {
@@ -4042,6 +4216,7 @@ const acts = {
 
 Object.assign(acts, taskActs);
 Object.assign(acts, readActs);
+Object.assign(acts, focusActs);
 Object.assign(acts, {
   'pv-edit'(el) { const v = viewers[el.dataset.k]; if (!v) return; v.edit = !v.edit; if (v.edit) v.red = false; v.sel = null; renderMasks(el.dataset.k); },
   'pv-red'(el) { const v = viewers[el.dataset.k]; if (!v) return; v.red = !v.red; if (v.red) v.edit = false; v.sel = null; v.peek = new Set(); renderMasks(el.dataset.k); },
