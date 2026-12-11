@@ -501,6 +501,8 @@ label.type-opt small { display: block; color: var(--mute); font-size: 12px; }
 label.type-opt:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--btn); background: var(--panel2); }
 .modal-box .type-list { max-height: 60vh; overflow: auto; }
 .inp.need { border-style: dashed; }
+.photo-in { margin-top: 8px; }
+.photo-in > span { display: block; margin-bottom: 4px; }
 
 /* ===== 課題のダッシュボード ===== */
 .pill.soft { background: var(--panel2); color: var(--deep); box-shadow: inset 0 0 0 1px var(--line); }

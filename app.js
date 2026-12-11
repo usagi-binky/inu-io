@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-100';
+const APP_VERSION = '2026.12.11-101';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -298,6 +298,115 @@ async function attachPdf(m, k, file) {
   m.pdf = { ...(m.pdf || {}), [k]: { name: file.name, pages: doc.numPages } };
   save();
   try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch (e) { /* 非対応環境は無視 */ }
+}
+
+/* ---------- 写真から作るPDF ----------
+   ワークなどの写真を、アプリの中でPDFにして、ふつうのPDFと同じ場所（IndexedDB `教材ID:q|a`）に保存する。
+   PDFにしておけば、赤シート・ページ送り・ページ登録・バックアップが今の仕組みのまま使える。
+   JPEG をそのまま埋め込む（DCTDecode）だけの小さなPDFを自前で組み立てる。外部ライブラリは使わない。
+   あとから写真を足すときは、自分で作ったPDFからJPEGを取り出して、最後に足して作り直す。 */
+const PHOTO_MAX = 2000; // 長辺のピクセル数。ワークは字が細かいので少し大きめ
+const PHOTO_PAGES_MAX = 300;
+
+// 写真1枚 → 向きを直して縮めた JPEG（{ bytes, w, h }）
+async function photoJpeg(file) {
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) {
+    // createImageBitmap が使えない・読めないときは <img> で読む（<img> も写真の向きを反映して描く）
+    const url = URL.createObjectURL(file);
+    try {
+      img = await new Promise((ok, ng) => { const el = new Image(); el.onload = () => ok(el); el.onerror = ng; el.src = url; });
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+  }
+  const sw = img.width || img.naturalWidth; const sh = img.height || img.naturalHeight;
+  if (!sw || !sh) throw new Error('empty image');
+  const s = Math.min(1, PHOTO_MAX / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * s)); const h = Math.max(1, Math.round(sh * s));
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // 透明なPNGも白い紙にする
+  ctx.drawImage(img, 0, 0, w, h);
+  if (img.close) img.close();
+  const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('encode failed');
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), w, h };
+}
+
+// JPEG の配列 → 1枚1ページのPDF（ArrayBuffer）。ページの大きさは長辺 842pt（A4の長辺）にそろえる
+function photosToPdf(pages) {
+  const enc = new TextEncoder();
+  const parts = []; const offs = []; let len = 0;
+  const put = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (id, body) => { offs[id] = len; put(`${id} 0 obj\n`); body(); put('\nendobj\n'); };
+  put('%PDF-1.4\n');
+  const n = pages.length;
+  const pageId = (i) => 3 + i * 3; // 3つずつ: ページ・中身・画像
+  obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => put(`<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${pageId(i)} 0 R`).join(' ')}] >>`));
+  pages.forEach((p, i) => {
+    const id = pageId(i);
+    const s = 842 / Math.max(p.w, p.h);
+    const pw = +(p.w * s).toFixed(2); const ph = +(p.h * s).toFixed(2);
+    const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
+    obj(id, () => put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`));
+    obj(id + 1, () => put(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    obj(id + 2, () => { put(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.bytes.length} >>\nstream\n`); put(p.bytes); put('\nendstream'); });
+  });
+  const info = 3 + n * 3;
+  obj(info, () => put('<< /Producer (Orbit photos) >>'));
+  const xref = len;
+  put(`xref\n0 ${info + 1}\n0000000000 65535 f \n`);
+  for (let id = 1; id <= info; id++) put(`${String(offs[id]).padStart(10, '0')} 00000 n \n`);
+  put(`trailer\n<< /Size ${info + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(len); let at = 0;
+  for (const b of parts) { out.set(b, at); at += b.length; }
+  return out.buffer;
+}
+
+// photosToPdf で作ったPDFから、ページ順に JPEG を取り出す（写真を足すときに使う）
+function pdfPhotos(buf) {
+  const u8 = new Uint8Array(buf);
+  const text = new TextDecoder('latin1').decode(u8); // 1バイト＝1文字なので、文字の位置＝バイトの位置
+  const re = /\/Subtype \/Image \/Width (\d+) \/Height (\d+) [^>]*?\/Length (\d+) >>\nstream\n/g;
+  const out = []; let mt;
+  while ((mt = re.exec(text))) {
+    const at = mt.index + mt[0].length; const l = +mt[3];
+    out.push({ w: +mt[1], h: +mt[2], bytes: u8.slice(at, at + l) });
+    re.lastIndex = at + l;
+  }
+  return out;
+}
+
+// 写真からPDFを作って添付する。add のときは、今の写真のPDFの最後に足す
+async function attachPhotos(m, k, files, add) {
+  let pages = [];
+  if (add) {
+    const buf = await DB.get(`${m.id}:${k}`);
+    pages = buf ? pdfPhotos(buf) : [];
+    if (!pages.length) throw new Error('not a photo pdf');
+  }
+  const before = pages.length;
+  const failed = [];
+  for (const f of files) {
+    if (pages.length >= PHOTO_PAGES_MAX) { failed.push(f.name); continue; }
+    try { pages.push(await photoJpeg(f)); } catch (e) { failed.push(f.name); }
+  }
+  if (pages.length === before) throw new Error('no photos');
+  const pdf = photosToPdf(pages);
+  const name = `写真 ${pages.length}枚`;
+  await attachPdf(m, k, new File([pdf], `${name}.pdf`, { type: 'application/pdf' }));
+  m.pdf[k] = { ...m.pdf[k], name, photo: true };
+  // 1ページ＝1問: まだ判定していない教材は、問題数を写真の枚数に合わせる。写真を足したときは、問題数がそれまでの枚数と同じなら一緒に増やす
+  const fresh = !Object.values(m.questions || {}).some((q) => q.status && q.status !== 'new');
+  const field = k === 'q' ? 'page' : 'apage';
+  if (k === 'q' && ((!add && fresh) || (add && m.count === before))) m.count = pages.length;
+  if (m.count === pages.length) {
+    for (let n = (add ? before : 0) + 1; n <= pages.length; n++) if (!getQ(m, n)[field]) m.questions[n] = { ...getQ(m, n), [field]: n };
+  }
+  if (!add) m.redSheet = true; // 答えを隠すために撮っているので、赤シートをオンにする
+  save();
+  return failed;
 }
 
 // サンプルのリスニング模試に、問題PDF・解答PDF・音声を付ける（オフラインなどで取れなくても教材自体は使える）
@@ -774,7 +883,15 @@ function bindMaskLayer(k) {
   const end = () => {
     if (!drag) return;
     const list = mkList(v, true); const r = list[drag.i];
-    if (r && (r.w < MK_MIN || r.h < MK_MIN)) { list.splice(drag.i, 1); v.sel = null; } // 小さすぎる枠は作らない
+    const m = find(v.mid);
+    if (r && (r.w < MK_MIN || r.h < MK_MIN)) {
+      const last = drag.t === 'new' && m && m.mkSize;
+      if (last) {
+        // ドラッグせずにタップしたら、前と同じ大きさの枠を、タップした位置を真ん中にして置く（ワークの空欄はだいたい同じ大きさなので）
+        r.w = Math.min(1, last.w); r.h = Math.min(1, last.h);
+        r.x = mkClamp(Math.min(1 - r.w, drag.ax - r.w / 2)); r.y = mkClamp(Math.min(1 - r.h, drag.ay - r.h / 2));
+      } else { list.splice(drag.i, 1); v.sel = null; } // 小さすぎる枠は作らない
+    } else if (r && m && drag.t !== 'move') m.mkSize = { w: r.w, h: r.h }; // 作った・大きさを変えた枠の大きさを、教材ごとに覚えておく
     drag = null; save(); renderMasks(k);
   };
   layer.addEventListener('pointerup', end);
@@ -789,7 +906,7 @@ function viewerHtml(k, label, noReg, m) {
       <span class="pg small">–</span>
       <button class="icon-btn sm" data-act="pv-next" data-k="${k}" aria-label="次のページ">›</button></div></div>
     ${red ? `<div class="row mk-bar"><button class="chip" data-act="pv-edit" data-k="${k}">隠す</button><button class="chip" data-act="pv-red" data-k="${k}">赤シート</button></div>` : ''}
-    <div class="mk-tools small mute" hidden>斜めにドラッグして枠をつくる ／ 枠をドラッグで移動 ／ 角をドラッグで大きさを変える
+    <div class="mk-tools small mute" hidden>斜めにドラッグして枠をつくる ／ 何もないところをタップで、前と同じ大きさの枠を置く ／ 枠をドラッグで移動 ／ 角をドラッグで大きさを変える
       <div class="row" style="margin-top:6px"><button class="chip" data-act="mk-del" data-k="${k}">選んだ枠を消す</button><button class="chip" data-act="mk-clear" data-k="${k}">このページの枠を全部消す</button></div></div>
     <div class="pdfv-wrap"><canvas></canvas><div class="mk-layer"></div></div>
     ${noReg ? '' : `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="pv-reg" data-k="${k}">このページを登録</button></div>`}
@@ -1593,7 +1710,11 @@ function pdfField(m, k) {
     ${info ? `<div class="row" style="margin-bottom:6px"><span class="badge s-new">${esc(info.name)} ・ ${info.pages}ページ</span>
       <button class="btn sm danger" type="button" data-act="pdf-del" data-m="${m.id}" data-k="${k}">削除</button></div>` : ''}
     <input class="inp" type="file" name="pdf_${k}" accept="application/pdf">
-    ${info ? '<div class="mute small">別のファイルを選ぶと置き換わります。</div>' : ''}`;
+    ${info ? '<div class="mute small">別のファイルを選ぶと置き換わります。</div>' : ''}
+    ${info?.photo
+    ? `<div class="photo-in"><span class="small">📷 写真を最後のページに足す</span><input class="inp" type="file" name="photoadd_${k}" accept="image/*" multiple></div>`
+    : `<div class="photo-in"><span class="small">📷 ${info ? '写真から作り直す（今のPDFと置き換わります）' : '写真から作る'}</span><input class="inp" type="file" name="photo_${k}" accept="image/*" multiple></div>`}
+    <div class="mute small">${k === 'q' ? 'ワークやプリントの写真をそのまま使えます。選んだ順に1枚1ページになり、まだ判定していない教材は問題数を写真の枚数に合わせます（1ページ＝1問）。' : '答えのページの写真をそのまま使えます。選んだ順に1枚1ページになります。'}${info ? '隠す枠はページ番号ごとに残るので、作り直すと前のページの枠がそのまま出ます。' : ''}</div>`;
 }
 
 function materialForm(m) {
@@ -1620,7 +1741,7 @@ function materialForm(m) {
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
     <p class="mute small" style="margin-top:2px">演習画面に録音ボタンが出ます。録音はこの端末にだけ保存され、つまずきノートの「録音を聞き返す」でまとめて振り返れます。</p>
     <label class="check"><input type="checkbox" name="redsheet" value="on" ${(m ? redOn(m) : kindDef(KINDS[0]).red) ? 'checked' : ''}> PDFで赤シートモードを使う（隠す枠をつくって、赤シートで消す）</label>
-    <p class="mute small" style="margin-top:2px">オフにすると、PDFの画面から「隠す」「赤シート」のボタンと枠が出なくなります。つくった枠は消えずに残り、オンに戻すとまた使えます。新しい教材は、プリントだけ最初からオンです。</p>
+    <p class="mute small" style="margin-top:2px">オフにすると、PDFの画面から「隠す」「赤シート」のボタンと枠が出なくなります。つくった枠は消えずに残り、オンに戻すとまた使えます。新しい教材は、プリントだけ最初からオンです。写真から作ったときもオンになります。</p>
     <label class="check"><input type="checkbox" name="exam" value="on" ${(m ? examOn(m) : kindDef(KINDS[0]).exam) ? 'checked' : ''}> 本番モードを使う（制限時間つきで、通しで解く）</label>
     <p class="mute small" style="margin-top:2px">オンにすると、教材のページに「本番モードで解く」が出ます。新しい教材は、過去問だけ最初からオンです。</p>
     ${pdfField(m, 'q')}${pdfField(m, 'a')}${audioField(m)}
@@ -4158,6 +4279,16 @@ document.addEventListener('submit', async (e) => {
       const file = d[`pdf_${k}`];
       if (file && file.size > 0) {
         try { await attachPdf(m, k, file); } catch (err) { failed.push(PDF_KINDS[k]); }
+      }
+      // 写真から作る・写真を足す（PDFのファイルも選んでいたら、写真のほうを後に入れる）
+      for (const add of [false, true]) {
+        const files = [...(f.querySelector(`[name="${add ? 'photoadd' : 'photo'}_${k}"]`)?.files || [])];
+        if (!files.length) continue;
+        toast(`写真 ${files.length}枚 を読み込み中…`);
+        try {
+          const bad = await attachPhotos(m, k, files, add);
+          if (bad.length) failed.push(`写真${bad.length}枚`);
+        } catch (err) { failed.push(`${PDF_KINDS[k]}の写真`); }
       }
     }
     if (d.audio && d.audio.size > 0) {
