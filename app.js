@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-110';
+const APP_VERSION = '2026.12.12-111';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1415,8 +1415,8 @@ function render({ title, back, tab, body, actions = '' }) {
 }
 function tabbar(cur) {
   // 課題は、1件でも入れるまでタブに出さない（課題の画面を開いているあいだは出す）。使い始めるのは設定から
-  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ...(plans().length || cur === 'plan' ? [['plan', '/plan', '計画']] : []), ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
-  return `<nav class="tabbar">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
+  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ...(tasks().length || cur === 'tasks' ? [['tasks', '/tasks', '課題']] : []), ['plan', '/plan', '計画'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  return `<nav class="tabbar ${t.length > 5 ? 'many' : ''}">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
   <i class="auto" style="width:${(c.auto / total) * 100}%"></i>
@@ -1509,7 +1509,7 @@ function guideCard() {
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
     </ul>
     <div class="guide-sub">計画モード</div>
-    <p class="mute small" style="margin:4px 0 0">試験日と使う教材から逆算して、教材ごとの「やる期間」を割り振り、毎日「今日の新しい問題」（問題番号つき）をホームに出します。教材は教科ごとに「基礎 → 演習 → 応用 → 実戦」の順に重ね、教科どうしは並行して進みます。単語などの「毎日コツコツ」は最初から最後まで毎日です。試験前の数週間は新しい問題を入れない仕上げ期間です。復習はこれまでどおり自動で回ります。遅れても、残りの日数で自動で組み直します。「AIで作る」では、AIが質問をまとめて聞いてきて、答えると教材の仕分けとヒントを返します（日付の割り振りはアプリが計算します）。教材の「計画」から始められます。</p>
+    <p class="mute small" style="margin:4px 0 0">試験日と使う教材から逆算して、教材ごとの「やる期間」を割り振り、毎日「今日の新しい問題」（問題番号つき）をホームに出します。教材は教科ごとに「基礎 → 演習 → 応用 → 実戦」の順に重ね、教科どうしは並行して進みます。単語などの「毎日コツコツ」は最初から最後まで毎日です。試験前の数週間は新しい問題を入れない仕上げ期間です。復習はこれまでどおり自動で回ります。遅れても、残りの日数で自動で組み直します。「AIで作る」では、AIが質問をまとめて聞いてきて、答えると教材の仕分けとヒントを返します（日付の割り振りはアプリが計算します）。下の「計画」タブから始められます。</p>
     <div class="guide-sub">課題モード</div>
     <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。「AIでまとめて追加」では、シラバスや課題一覧から締切・条件ごと課題をまとめて作れます（問い・主張・構成は作りません）。</p>
     <div class="guide-sub">タイマー</div>
@@ -1570,8 +1570,7 @@ function matsView() {
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
     ${readsSection()}
     <div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>
-    ${plans().length ? '' : `<a class="card ai-entry" href="#/plan/new"><div><div class="mat-name">試験日から計画を作る</div>
-      <div class="mute small">試験日と教材から逆算して、毎日の「今日の新しい問題」を出します</div></div><span class="ai-arrow">›</span></a>`}`;
+`;
   render({ title: '教材', tab: 'mats', body });
 }
 

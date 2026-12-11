@@ -746,3 +746,5 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .plan-row2.ph .badge { border-style: dashed; }
 .plan-row2 .pbar { flex: none; }
 .plan-memo { padding: 12px 14px; }
+.tabbar a { white-space: nowrap; }
+.tabbar.many a { font-size: 12.5px; letter-spacing: -.02em; }
