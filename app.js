@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-106';
+const APP_VERSION = '2026.12.11-107';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3123,6 +3123,7 @@ function settingsView() {
       <p class="mute small" style="margin:4px 0 10px">大学の課題などの締切を、教材と一緒に管理できます。課題を1件入れると、下のタブに「課題」が出ます。</p>
       <a class="btn" href="#/tasks">課題を使う</a></details>`}
     ${guideCard()}
+    <a class="btn block" href="${FEEDBACK_URL}" target="_blank" rel="noopener">ご意見・不具合を送る</a>
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>
     <p class="mute small" style="text-align:center;margin:4px 0 0"><b>Moon Orbit</b> ─ 勉強も課題も、次が回ってくる<br>バージョン ${APP_VERSION}<br><a href="#/terms" style="color:inherit;text-decoration:underline">利用規約とプライバシー</a></p>`;
   render({ title: '設定', tab: 'settings', body });
@@ -3131,6 +3132,7 @@ function settingsView() {
 /* ---------- 利用規約とプライバシー ----------
    設定のいちばん下から開く。公開ページの #/terms で、アプリを入れていない人にも見せられる。 */
 const TERMS_DATE = '2026年12月11日';
+const FEEDBACK_URL = 'https://forms.gle/FbTCHqmZLrqGU5NeA'; // ご意見・不具合のフォーム（Google フォーム。ログインなしで送れる）
 function termsView() {
   const sec = (h, ...ps) => `<section class="card"><h2 style="font-size:15px;margin:0 0 6px">${h}</h2>${ps.map((t) => `<p class="small" style="margin:6px 0 0;line-height:1.75">${t}</p>`).join('')}</section>`;
   const body = `<p class="mute small" style="margin:0 2px">Moon Orbit（以下「このアプリ」）を使うときの約束ごとと、データの扱いをまとめたものです。このアプリを使った時点で、この内容に同意したものとします。<br>制定日：${TERMS_DATE}</p>
@@ -3158,7 +3160,7 @@ function termsView() {
     ${sec('9. 変更と終了',
       'このアプリの機能は、予告なく変更・追加・終了することがあります。',
       'この規約を変えるときは、このページで新しい内容をお知らせします。変更後に使った時点で、新しい内容に同意したものとします。')}
-    ${sec('10. お問い合わせ', '不具合の報告やご意見は、<a href="https://github.com/usagi-binky/inu-io/issues" target="_blank" rel="noopener" style="text-decoration:underline">GitHub の Issues</a> からお送りください（GitHub のアカウントが必要です）。')}`;
+    ${sec('10. お問い合わせ', `不具合の報告やご意見は、<a href="${FEEDBACK_URL}" target="_blank" rel="noopener" style="text-decoration:underline">ご意見・不具合のフォーム</a>からお送りください。ログインは不要です。すべてにお返事や対応ができるとは限りません。`, 'フォームは Google フォームを使っています。送った内容は Google のサービスに保存されます。勉強の内容や、個人を特定できる情報は書かないでください。')}`;
   render({ title: '利用規約とプライバシー', back: '/settings', body });
 }
 
