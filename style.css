@@ -658,3 +658,49 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 #focus-panel .fc-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--bg); box-shadow: var(--inset); }
 #focus-panel .fc-dots i.on { background: var(--btn); box-shadow: none; }
 #focus-panel .row.grow .btn { flex: 1; }
+
+/* 計画モード（試作） */
+.prow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.prow > .mute { width: 3.4em; flex: none; }
+.prow > .small:last-child { min-width: 3.2em; text-align: right; flex: none; }
+.pbar { position: relative; flex: 1; height: 10px; border-radius: 99px; background: var(--bg); box-shadow: var(--inset); overflow: hidden; }
+.pbar i { display: block; height: 100%; border-radius: 99px; }
+.pbar i.done { background: var(--ok); } .pbar i.auto { background: var(--auto); }
+.pbar u { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: .55; }
+.plan-hero .dash-side { flex: 1; min-width: 0; }
+.plan-hero .dash-msg { font-size: 14px; }
+.plan-item .mat-name a { color: inherit; }
+.plan-item.ph { border: 1.5px dashed var(--line); box-shadow: none; }
+.plan-line { margin-top: 8px; color: var(--text); }
+.plan-line b { color: var(--deep); }
+.moons { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px 2px; margin-top: 8px; }
+.mo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-radius: 12px; }
+.mo span { font-size: 10.5px; color: var(--mute); }
+.mo.now { box-shadow: var(--inset); }
+.mo.now span { color: var(--deep); font-weight: 700; }
+.moon .moon-base { fill: var(--panel2); stroke: var(--line); stroke-width: 1; }
+.moon .moon-lit { fill: var(--btn); }
+.mo.past .moon-lit { fill: var(--auto); }
+.moon.full .moon-lit { fill: #E3AE2B; }
+.tl { width: 100%; height: auto; display: block; margin-top: 8px; overflow: visible; }
+.tl .tl-m { font-size: 9px; fill: var(--mute); }
+.tl .tl-tick { stroke: var(--line); stroke-width: 1; }
+.tl .tl-buf { fill: var(--panel2); }
+.tl .tl-buf-t { font-size: 9px; fill: var(--mute); }
+.tl .tl-bar { fill: var(--weak); opacity: .35; }
+.tl .tl-bar.ph { fill: none; stroke: var(--mute); stroke-dasharray: 4 3; opacity: .8; }
+.tl .tl-done { fill: var(--ok); opacity: .85; }
+.tl .tl-name { font-size: 10px; fill: var(--text); font-weight: 600; }
+.tl .tl-today { stroke: var(--deep); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.tl .tl-today-t { font-size: 9px; fill: var(--deep); font-weight: 700; }
+.plan-mat { align-items: center; margin-top: 6px; }
+.plan-mat > select, .plan-ph > select { flex: none; }
+.plan-check { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 14px; flex: 1; min-width: 0; }
+.plan-check input { width: 18px; height: 18px; accent-color: var(--btn); flex: none; }
+.plan-ph { margin-top: 6px; }
+.plan-hero .prow { align-self: stretch; width: 100%; }
+.tl .tl-pct { font-size: 9px; fill: var(--mute); }
+.moons { grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); }
+.moons .moon { width: 28px; height: 28px; }
+.plan-ph > input:first-child { flex: 2; min-width: 0; }
+.plan-ph > input[type=number] { flex: none; width: 76px; }
