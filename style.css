@@ -704,3 +704,12 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .moons .moon { width: 28px; height: 28px; }
 .plan-ph > input:first-child { flex: 2; min-width: 0; }
 .plan-ph > input[type=number] { flex: none; width: 76px; }
+.tl .tl-subj { font-size: 10px; fill: var(--mute); font-weight: 700; }
+.plan-subj { font-size: 13px; font-weight: 700; color: var(--mute); margin: 6px 4px -4px; }
+.plan-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.plan-row .plan-sub { margin-top: 6px; padding-left: 26px; }
+.plan-sub > input { flex: 1; min-width: 0; }
+.plan-sub > select { flex: 1.6; min-width: 0; }
+.plan-ph > input:first-child { flex: 1; }
+.plan-roles { margin-top: 8px; }
+.plan-roles ul { margin: 6px 0 0; padding-left: 1.2em; }

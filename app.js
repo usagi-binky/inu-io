@@ -3170,47 +3170,53 @@ function termsView() {
    ・やる（はじめて解く）は計画が決める。自動化は、これまでどおり復習（判定の間隔・FSRS）に任せる。
    ・自動化させたい教材は、試験日の PLAN_BUF 日前までに全部を1回解き終える（最後の期間は仕上げ＝復習だけ）。
    ・遅れても責めない。期間を過ぎて残っていたら、残りの日数で組み直すだけ。
-   state.plans = [{ id, name, date, start, items: [{ id, mid, name, count, role, from, to }] }]
+   ・役割は教科によらない形（毎日コツコツ・基礎・演習・応用・実戦）。教科（subj）ごとに順番に重ね、教科どうしは並行して進める。
+   state.plans = [{ id, name, date, start, items: [{ id, mid, name, count, subj, role, from, to }] }]
    mid が null の項目は「あとで入れる教材」（名前とだいたいの問題数だけ）。教材を入れたら、つなぐ。 */
 const PLAN_BUF = 21;
 const ROLES = {
-  word: { name: '単語', par: true, goal: 'auto', w: 0 },
-  base: { name: '基礎', goal: 'auto', w: 3 },
-  grammar: { name: '文法', goal: 'auto', w: 3 },
-  read: { name: '解釈', goal: 'auto', w: 2 },
-  long: { name: '長文', goal: 'done', w: 2 },
-  past: { name: '過去問', goal: 'done', w: 2 },
-  other: { name: 'そのほか', goal: 'auto', w: 2 },
+  daily: { name: '毎日コツコツ', short: '毎日', note: '単語・用語・漢字・一問一答など。最初から最後まで毎日', par: true, goal: 'auto', w: 0 },
+  base: { name: '基礎', short: '基礎', note: '入門の参考書・基礎の問題集', goal: 'auto', w: 3 },
+  drill: { name: '演習', short: '演習', note: '標準の問題集・解釈・文法の問題など', goal: 'auto', w: 3 },
+  adv: { name: '応用', short: '応用', note: '難しめの問題集', goal: 'auto', w: 2 },
+  past: { name: '実戦（1回やりきる）', short: '実戦', note: '過去問・模試・長文など。自動化ではなく、1回やりきるのが目標', goal: 'done', w: 2 },
 };
+const SUBJ_HINTS = ['英語', '数学', '国語', '理科', '社会', '情報'];
 const ROLE_ORDER = Object.keys(ROLES);
 const plans = () => (state.plans = Array.isArray(state.plans) ? state.plans : []);
 const findPlan = (id) => plans().find((p) => p.id === id);
 const dOf = (s) => new Date(s + 'T00:00:00');
 const dBetween = (a, b) => Math.round((dOf(b) - dOf(a)) / 864e5);
 const dPlus = (s, n) => { const d = dOf(s); d.setDate(d.getDate() + n); return ymd(d); };
-const roleOf = (it) => ROLES[it.role] || ROLES.other;
+const roleOf = (it) => ROLES[it.role] || ROLES.drill;
 const planEnd = (p) => { const e = dPlus(p.date, -PLAN_BUF); return e > p.start ? e : p.date; };
 const itemEnd = (p, it) => (roleOf(it).goal === 'auto' ? planEnd(p) : dPlus(p.date, -3));
-const guessRole = (m) => (m.deck || /単語|単熟語|英単/.test(m.name) ? 'word' : /文法|語法/.test(m.name) ? 'grammar' : /長文/.test(m.name) ? 'long'
-  : /解釈|精読/.test(m.name) ? 'read' : m.kind === '過去問' ? 'past' : 'base');
+const guessRole = (m) => (m.deck || /単語|単熟語|英単|一問一答|用語|漢字|古文単語/.test(m.name) ? 'daily' : m.kind === '過去問' || /過去問|模試|長文/.test(m.name) ? 'past'
+  : m.kind === '参考書' || /基礎|入門|教科書/.test(m.name) ? 'base' : /応用|発展|難/.test(m.name) ? 'adv' : 'drill');
+const guessSubj = (m) => (/英|English/i.test(m.name) ? '英語' : /数学|数[IⅠ12AB]|微分|積分|ベクトル/.test(m.name) ? '数学' : /国語|古文|古典|漢文|現代文|漢字/.test(m.name) ? '国語'
+  : /物理|化学|生物|地学|理科/.test(m.name) ? '理科' : /日本史|世界史|地理|政治|経済|倫理|公共|社会/.test(m.name) ? '社会' : '');
+// 教科ごとにまとめる（入れた順）
+const planSubjs = (p) => [...new Set(p.items.map((it) => it.subj || ''))];
 // いちばん近い（まだ終わっていない）計画
 const activePlan = () => plans().filter((p) => p.date >= today()).sort((a, b) => (a.date < b.date ? -1 : 1))[0] || null;
 
-/* 期間の割り振り: 単語は最初から最後まで並行。ほかは役割の順に、重み（w）で期間を分けて順番に重ねる。
+/* 期間の割り振り: 毎日コツコツは最初から最後まで並行。ほかは教科ごとに、役割の順に重み（w）で期間を分けて順番に重ねる。
    最後が「やり終える」教材（長文・過去問）なら、仕上げ期間の中まで（試験の3日前まで）伸ばす */
 function planLayout(p) {
   const s = p.start, e = planEnd(p);
-  const seq = p.items.filter((it) => !roleOf(it).par).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
   for (const it of p.items) if (roleOf(it).par) { it.from = s; it.to = e; }
-  const total = dBetween(s, e), W = seq.reduce((a, it) => a + roleOf(it).w, 0) || 1;
-  let cur = s, acc = 0;
-  seq.forEach((it, i) => {
-    acc += roleOf(it).w;
-    const to = i === seq.length - 1 ? e : dPlus(s, Math.round((total * acc) / W));
-    it.from = cur; it.to = to < cur ? cur : to; cur = dPlus(it.to, 1);
-  });
-  const last = seq[seq.length - 1];
-  if (last && roleOf(last).goal === 'done') last.to = dPlus(p.date, -3);
+  for (const subj of planSubjs(p)) {
+    const seq = p.items.filter((it) => (it.subj || '') === subj && !roleOf(it).par).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
+    const total = dBetween(s, e), W = seq.reduce((a, it) => a + roleOf(it).w, 0) || 1;
+    let cur = s, acc = 0;
+    seq.forEach((it, i) => {
+      acc += roleOf(it).w;
+      const to = i === seq.length - 1 ? e : dPlus(s, Math.round((total * acc) / W));
+      it.from = cur; it.to = to < cur ? cur : to; cur = dPlus(it.to, 1);
+    });
+    const last = seq[seq.length - 1];
+    if (last && roleOf(last).goal === 'done') last.to = dPlus(p.date, -3);
+  }
 }
 
 /* 教材ごとの進み具合と、今日の分 */
@@ -3290,8 +3296,14 @@ function planTimeline(p, stats) {
   const W = 340, L = 6, R = 22, top = 22, rowH = 30;
   const span = Math.max(1, dBetween(p.start, p.date));
   const x = (s) => L + ((W - L - R) * Math.min(span, Math.max(0, dBetween(p.start, s)))) / span;
-  const rows = p.items.map((it, i) => ({ it, s: stats[i] }));
-  const H = top + rows.length * rowH + 8;
+  const subjs = planSubjs(p), headH = 16;
+  const rows = [];
+  let yy = top;
+  for (const subj of subjs) {
+    if (subjs.length > 1) { rows.push({ head: subj || 'そのほか', y: yy }); yy += headH; }
+    p.items.forEach((it, i) => { if ((it.subj || '') === subj) { rows.push({ it, s: stats[i], y: yy }); yy += rowH; } });
+  }
+  const H = yy + 8;
   const ticks = [];
   const d = dOf(p.start); d.setDate(1); d.setMonth(d.getMonth() + 1);
   while (ymd(d) < p.date) { ticks.push(ymd(d)); d.setMonth(d.getMonth() + 1); }
@@ -3301,12 +3313,13 @@ function planTimeline(p, stats) {
     <text x="${(x(pe) + x(p.date)) / 2}" y="${H - 4}" class="tl-buf-t" text-anchor="middle">仕上げ</text>
     ${ticks.map((s) => `<line x1="${x(s)}" x2="${x(s)}" y1="${top - 6}" y2="${H - 14}" class="tl-tick"/>
       <text x="${x(s)}" y="12" class="tl-m" text-anchor="middle">${+s.slice(5, 7)}</text>`).join('')}
-    ${rows.map(({ it, s }, i) => {
-      const y = top + i * rowH, x1 = x(it.from), x2 = Math.max(x(it.to), x1 + 4), w = x2 - x1;
+    ${rows.map(({ it, s, y, head }) => {
+      if (head) return `<text x="${L}" y="${y + 10}" class="tl-subj">${esc(head)}</text>`;
+      const x1 = x(it.from), x2 = Math.max(x(it.to), x1 + 4), w = x2 - x1;
       const f = s.total ? s.done / s.total : 0;
       return `<rect x="${x1}" y="${y}" width="${w}" height="20" rx="10" class="tl-bar ${s.m ? '' : 'ph'}"/>
         ${f > 0 ? `<rect x="${x1}" y="${y}" width="${Math.max(20, w * f)}" height="20" rx="10" class="tl-done"/>` : ''}
-        <text x="${x1 + 9}" y="${y + 14}" class="tl-name">${esc(roleOf(it).name)}</text>
+        <text x="${x1 + 9}" y="${y + 14}" class="tl-name">${esc(roleOf(it).short)}</text>
         ${f > 0 && f < 1 ? `<text x="${x2 + 4}" y="${y + 14}" class="tl-pct">${Math.round(f * 100)}%</text>` : ''}`;
     }).join('')}
     ${t >= p.start && t <= p.date ? `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 8}" y2="${H - 14}" class="tl-today"/><text x="${x(t)}" y="${H - 4}" class="tl-today-t" text-anchor="middle">今日</text>` : ''}
@@ -3314,7 +3327,7 @@ function planTimeline(p, stats) {
   </svg>`;
 }
 
-const roleBadge = (it) => `<span class="badge s-new">${esc(roleOf(it).name)}</span>`;
+const roleBadge = (it) => `<span class="badge s-new">${esc(roleOf(it).short)}</span>`;
 const miniBar = (n, total, cls) => `<div class="pbar"><i class="${cls}" style="width:${total ? (n / total) * 100 : 0}%"></i></div>`;
 function planItemCard(p, it, s) {
   const goalAuto = roleOf(it).goal === 'auto';
@@ -3355,8 +3368,8 @@ function planTodayRows(p, stats) {
 function planAdvice(p, stats) {
   const out = [];
   const by = {};
-  p.items.forEach((it) => { if (it.role !== 'other') (by[it.role] = by[it.role] || []).push(it); });
-  for (const k in by) if (by[k].length > 1) out.push(`${ROLES[k].name}の教材が${by[k].length}冊あります。1冊を自動化まで仕上げるほうが、力になりやすいです。`);
+  p.items.forEach((it) => { const k = `${it.subj || ''}|${it.role}`; (by[k] = by[k] || []).push(it); });
+  for (const k in by) if (by[k].length > 1) { const it = by[k][0]; out.push(`${it.subj ? `${esc(it.subj)}の` : ''}「${roleOf(it).short}」の教材が${by[k].length}冊あります。1冊を仕上げるほうが、力になりやすいです。`); }
   const q = stats.reduce((a, s) => a + (s.m && !s.m.deck ? s.perDay : 0), 0);
   if (q > 40) out.push(`問題は1日 ${q}問のペースです。教材を絞ると、1冊ずつ仕上げられます。`);
   return out.map((x) => `<div class="warn" style="margin:0">${x}</div>`).join('');
@@ -3392,10 +3405,10 @@ function planView(id) {
     ${todayRows ? `<section class="card dash-queue"><div class="dash-h"><b>今日の新しい問題</b><span class="mute small">復習はホームから</span></div>${todayRows}</section>` : ''}
     <section class="card"><div class="dash-h"><b>試験日に満月へ</b><span class="mute small">月ごとの予定の進み具合</span></div>${planMoons(p, stats)}</section>
     <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdText(p.start)}〜${mdText(p.date)}</span></div>${planTimeline(p, stats)}
-      <p class="mute small" style="margin:6px 0 0">単語は最初から最後まで毎日。ほかの教材は順番に重ねます。最後の${PLAN_BUF}日は新しい問題を入れない仕上げ期間です。</p></section>
+      <p class="mute small" style="margin:6px 0 0">「毎日コツコツ」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${PLAN_BUF}日は新しい問題を入れない仕上げ期間です。</p></section>
     ${planAdvice(p, stats)}
     <div class="section-head"><span class="section-title">教材ごと</span><a class="link-sm" href="#/plan/edit/${p.id}">計画を直す</a></div>
-    ${p.items.map((it, i) => planItemCard(p, it, stats[i])).join('')}
+    ${planSubjs(p).map((subj) => `${planSubjs(p).length > 1 ? `<div class="plan-subj">${esc(subj || 'そのほか')}</div>` : ''}${p.items.map((it, i) => ((it.subj || '') === subj ? planItemCard(p, it, stats[i]) : '')).join('')}`).join('')}
     <div class="add-row"><a class="btn" href="#/plan/new">＋ 別の試験の計画を作る</a></div>`;
   render({ title: '計画', tab: 'plan', body });
 }
@@ -3404,24 +3417,27 @@ function planForm(p) {
   const isNew = !p;
   const it0 = (mid) => p && p.items.find((x) => x.mid === mid);
   const phs = p ? p.items.filter((x) => !x.mid) : [];
-  const roleSel = (name, v) => `<select class="inp" name="${name}" style="width:auto">${ROLE_ORDER.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${ROLES[k].name}</option>`).join('')}</select>`;
+  const roleSel = (name, v) => `<select class="inp" name="${name}">${ROLE_ORDER.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${ROLES[k].name}</option>`).join('')}</select>`;
+  const subjIn = (name, v) => `<input class="inp" name="${name}" list="plan-subjs" placeholder="教科" value="${esc(v || '')}">`;
   const mats = state.materials.filter((m) => m.count);
-  const phRows = [...phs, {}, {}].map((x, i) => `<div class="field-row plan-ph">
-      <input class="inp" name="ph_name_${i}" placeholder="例: 過去問 5年分" value="${esc(x.name || '')}">
-      <input class="inp" name="ph_count_${i}" type="number" min="1" placeholder="問題数" value="${esc(x.count || '')}" style="width:84px">
-      ${roleSel(`ph_role_${i}`, x.role || 'past')}</div>`).join('');
+  const phRows = [...phs, {}, {}].map((x, i) => `<div class="plan-row">
+      <div class="field-row plan-ph"><input class="inp" name="ph_name_${i}" placeholder="例: 過去問 5年分" value="${esc(x.name || '')}">
+      <input class="inp" name="ph_count_${i}" type="number" min="1" placeholder="問題数" value="${esc(x.count || '')}"></div>
+      <div class="field-row plan-sub">${subjIn(`ph_subj_${i}`, x.subj)}${roleSel(`ph_role_${i}`, x.role || 'past')}</div></div>`).join('');
   const body = `<form class="card" data-form="plan" ${p ? `data-p="${p.id}"` : ''}>
     <label>試験の名前</label><input class="inp" name="name" required placeholder="例: 共通テスト 英語" value="${esc(p ? p.name : '')}">
     <div class="field-row"><div style="flex:1"><label>試験日</label><input class="inp" type="date" name="date" required value="${p ? p.date : ''}"></div>
       <div style="flex:1"><label>始める日</label><input class="inp" type="date" name="start" required value="${p ? p.start : today()}"></div></div>
     <label style="margin-top:14px">使う教材</label>
-    <p class="mute small" style="margin:2px 0 6px">教材は少なくて大丈夫です。役割ごとに1冊を、自動化まで回すのがおすすめです。</p>
-    ${mats.length ? mats.map((m) => `<div class="field-row plan-mat"><label class="plan-check"><input type="checkbox" name="use_${m.id}" ${isNew || it0(m.id) ? 'checked' : ''}> <span>${esc(m.name)}<small class="mute"> ${m.count}${m.deck ? '枚' : '問'}</small></span></label>
-      ${roleSel(`role_${m.id}`, it0(m.id) ? it0(m.id).role : guessRole(m))}</div>`).join('') : '<div class="mute small">まだ教材がありません。下の「あとで入れる教材」だけでも作れます。</div>'}
+    <p class="mute small" style="margin:2px 0 6px">教材は少なくて大丈夫です。教科と役割ごとに1冊を、仕上げるまで回すのがおすすめです。</p>
+    <datalist id="plan-subjs">${SUBJ_HINTS.map((x) => `<option value="${x}">`).join('')}</datalist>
+    ${mats.length ? mats.map((m) => `<div class="plan-row"><label class="plan-check"><input type="checkbox" name="use_${m.id}" ${isNew || it0(m.id) ? 'checked' : ''}> <span>${esc(m.name)}<small class="mute"> ${m.count}${m.deck ? '枚' : '問'}</small></span></label>
+      <div class="field-row plan-sub">${subjIn(`subj_${m.id}`, it0(m.id) ? it0(m.id).subj : guessSubj(m))}${roleSel(`role_${m.id}`, it0(m.id) ? it0(m.id).role : guessRole(m))}</div></div>`).join('') : '<div class="mute small">まだ教材がありません。下の「あとで入れる教材」だけでも作れます。</div>'}
+    <details class="plan-roles"><summary class="mute small">役割の選び方</summary><ul class="mute small">${ROLE_ORDER.map((k) => `<li><b>${ROLES[k].name}</b>　${ROLES[k].note}</li>`).join('')}</ul></details>
     <label style="margin-top:14px">あとで入れる教材</label>
     <p class="mute small" style="margin:2px 0 6px">まだ手元にない教材は、名前とだいたいの問題数だけ入れておけます。入れたら計画の画面で「つなぐ」を押します。</p>
     ${phRows}
-    <p class="mute small" style="margin:10px 0 0">期間は役割の順に自動で割り振ります。${isNew ? '' : '保存すると、期間は割り振り直されます。'}</p>
+    <p class="mute small" style="margin:10px 0 0">期間は教科ごとに、役割の順に自動で割り振ります。教科どうしは並行して進みます。${isNew ? '' : '保存すると、期間は割り振り直されます。'}</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">${isNew ? '計画を作る' : '保存'}</button>
       ${p ? `<button class="btn danger" type="button" data-act="plan-del" data-p="${p.id}">この計画を削除</button>` : ''}</div>
   </form>`;
@@ -3435,12 +3451,12 @@ function planSubmit(f, d) {
   for (const m of state.materials) {
     if (!d[`use_${m.id}`]) continue;
     const ex = old && old.items.find((x) => x.mid === m.id);
-    items.push({ id: ex ? ex.id : uid(), mid: m.id, name: m.name, count: m.count, role: d[`role_${m.id}`] || guessRole(m) });
+    items.push({ id: ex ? ex.id : uid(), mid: m.id, name: m.name, count: m.count, subj: clip(d[`subj_${m.id}`], 20), role: d[`role_${m.id}`] || guessRole(m) });
   }
   for (let i = 0; d[`ph_name_${i}`] !== undefined; i++) {
     const name = clip(d[`ph_name_${i}`], 60);
     if (!name) continue;
-    items.push({ id: uid(), mid: null, name, count: Math.max(1, +d[`ph_count_${i}`] || 1), role: d[`ph_role_${i}`] || 'other' });
+    items.push({ id: uid(), mid: null, name, count: Math.max(1, +d[`ph_count_${i}`] || 1), subj: clip(d[`ph_subj_${i}`], 20), role: d[`ph_role_${i}`] || 'drill' });
   }
   if (!items.length) { toast('教材を1つ以上選んでください'); return; }
   const p = old || { id: uid() };
