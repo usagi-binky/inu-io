@@ -748,3 +748,10 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .plan-memo { padding: 12px 14px; }
 .tabbar a { white-space: nowrap; }
 .tabbar.many a { font-size: 12.5px; letter-spacing: -.02em; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.tl-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.tl-legend i { display: inline-block; width: 16px; height: 8px; border-radius: 4px; }
+.tl-legend .lg-done { background: var(--ok); opacity: .85; }
+.tl-legend .lg-todo { background: var(--weak); opacity: .35; }
+.tl-legend .lg-ph { border: 1px dashed var(--mute); }
+.tl-legend .lg-today { width: 0; height: 12px; border-left: 1.5px dashed var(--deep); border-radius: 0; }

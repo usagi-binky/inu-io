@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-111';
+const APP_VERSION = '2026.12.12-112';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3373,7 +3373,7 @@ function planTimeline(p, stats) {
       return `${label ? `<text x="0" y="${y + 12}" class="tl-subj">${esc(label.length > 5 ? label.slice(0, 5) + '…' : label)}</text>` : ''}
         <rect x="${x1}" y="${y}" width="${w}" height="${bh}" rx="${bh / 2}" class="tl-bar ${s.m ? '' : 'ph'}"/>
         ${f > 0 ? `<rect x="${x1}" y="${y}" width="${Math.max(bh, w * f)}" height="${bh}" rx="${bh / 2}" class="tl-done"/>` : ''}
-        <text x="${x1 + 7}" y="${y + 11.5}" class="tl-name">${esc(roleOf(it).short)}</text>`;
+        <text x="${x1 + 7}" y="${y + 11.5}" class="tl-name">${esc(roleOf(it).short)}${s.m ? '' : '（まだ入れていない教材）'}</text>`;
     }).join('')}
     ${t >= p.start && t <= p.date ? `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 8}" y2="${H - 14}" class="tl-today"/><text x="${x(t)}" y="${H - 3}" class="tl-today-t" text-anchor="middle">今日</text>` : ''}
     <g class="moon full" transform="translate(${W - R + 3} 1) scale(.5)">${moonSvg(1, 'full').replace(/<\/?svg[^>]*>/g, '')}</g>
@@ -3467,7 +3467,8 @@ function planView(id) {
     ${p.notes && p.notes.length ? `<details class="card plan-memo"><summary class="small"><b>AIのメモ</b><span class="mute">（${p.notes.length}）</span></summary><ul class="plan-notes mute small">${p.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <section class="card"><div class="dash-h"><b>試験日に満月へ</b><span class="mute small">月ごとの予定の進み具合</span></div>${planMoons(p, stats)}</section>
     <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdY(p.start)}〜${mdY(p.date)}</span></div>${planTimeline(p, stats)}
-      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線は、あとで入れる教材です。</p></details></section>
+      <div class="tl-legend mute small"><span><i class="lg-done"></i>やった</span><span><i class="lg-todo"></i>これから</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span><i class="lg-today"></i>今日</span></div>
+      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線の枠は、まだアプリに入れていない教材（過去問など）です。教材を入れたら、下の教科のカードで「つなぐ」を押すと、ふつうのバーになります。</p></details></section>
     ${planAdvice(p, stats)}
     <div class="section-head"><span class="section-title">教材ごと</span><a class="link-sm" href="#/plan/edit/${p.id}">計画を直す</a></div>
     ${planSubjs(p).map((subj) => `<section class="card plan-list"><div class="dash-h"><b>${esc(subj || 'そのほか')}</b></div>${p.items.map((it, i) => ((it.subj || '') === subj ? planItemRow(p, it, stats[i]) : '')).join('')}</section>`).join('')}
