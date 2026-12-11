@@ -3345,62 +3345,72 @@ function planMoons(p, stats) {
 
 /* 1年のタイムライン（SVG）: 教材ごとのやる期間・やった分・今日・仕上げ期間・試験日 */
 function planTimeline(p, stats) {
-  const W = 340, L = 6, R = 22, top = 22, rowH = 30;
+  const W = 340, L = 56, R = 22, top = 22, rowH = 24, bh = 16;
   const span = Math.max(1, dBetween(p.start, p.date));
   const x = (s) => L + ((W - L - R) * Math.min(span, Math.max(0, dBetween(p.start, s)))) / span;
-  const subjs = planSubjs(p), headH = 16;
+  // 教科の名前は左の列に、その教科の最初の行にだけ出す。教科の切れ目に細い線
+  const subjs = planSubjs(p);
   const rows = [];
   let yy = top;
-  for (const subj of subjs) {
-    if (subjs.length > 1) { rows.push({ head: subj || 'そのほか', y: yy }); yy += headH; }
-    p.items.forEach((it, i) => { if ((it.subj || '') === subj) { rows.push({ it, s: stats[i], y: yy }); yy += rowH; } });
-  }
-  const H = yy + 8;
+  subjs.forEach((subj, si) => {
+    if (si) { rows.push({ sep: true, y: yy - 4 }); yy += 4; }
+    let first = true;
+    p.items.forEach((it, i) => { if ((it.subj || '') === subj) { rows.push({ it, s: stats[i], y: yy, label: first ? subj || 'そのほか' : '' }); first = false; yy += rowH; } });
+  });
+  const H = yy + 14;
   const ticks = [];
   const d = dOf(p.start); d.setDate(1); d.setMonth(d.getMonth() + 1);
   while (ymd(d) < p.date) { ticks.push(ymd(d)); d.setMonth(d.getMonth() + 1); }
   const t = today(), pe = planEnd(p);
   return `<svg class="tl" viewBox="0 0 ${W} ${H}" role="img" aria-label="計画のタイムライン">
     <rect x="${x(pe)}" y="${top - 6}" width="${x(p.date) - x(pe)}" height="${H - top}" rx="6" class="tl-buf"/>
-    <text x="${(x(pe) + x(p.date)) / 2}" y="${H - 4}" class="tl-buf-t" text-anchor="middle">仕上げ</text>
+    <text x="${(x(pe) + x(p.date)) / 2}" y="${H - 3}" class="tl-buf-t" text-anchor="middle">仕上げ</text>
     ${ticks.map((s) => `<line x1="${x(s)}" x2="${x(s)}" y1="${top - 6}" y2="${H - 14}" class="tl-tick"/>
       <text x="${x(s)}" y="12" class="tl-m" text-anchor="middle">${+s.slice(5, 7)}</text>`).join('')}
-    ${rows.map(({ it, s, y, head }) => {
-      if (head) return `<text x="${L}" y="${y + 10}" class="tl-subj">${esc(head)}</text>`;
-      const x1 = x(it.from), x2 = Math.max(x(it.to), x1 + 46), w = x2 - x1; // 短い期間でも、役割の名前が読める幅にする
+    ${rows.map(({ it, s, y, label, sep }) => {
+      if (sep) return `<line x1="0" x2="${W - R}" y1="${y}" y2="${y}" class="tl-sep"/>`;
+      const x1 = x(it.from), x2 = Math.min(W - 2, Math.max(x(it.to), x1 + 40)), w = x2 - x1; // 短い期間でも、役割の名前が読める幅にする
       const f = s.total ? s.done / s.total : 0;
-      return `<rect x="${x1}" y="${y}" width="${w}" height="20" rx="10" class="tl-bar ${s.m ? '' : 'ph'}"/>
-        ${f > 0 ? `<rect x="${x1}" y="${y}" width="${Math.max(20, w * f)}" height="20" rx="10" class="tl-done"/>` : ''}
-        <text x="${x1 + 9}" y="${y + 14}" class="tl-name">${esc(roleOf(it).short)}</text>
-        ${f > 0 && f < 1 ? `<text x="${x2 + 4}" y="${y + 14}" class="tl-pct">${Math.round(f * 100)}%</text>` : ''}`;
+      return `${label ? `<text x="0" y="${y + 12}" class="tl-subj">${esc(label.length > 5 ? label.slice(0, 5) + '…' : label)}</text>` : ''}
+        <rect x="${x1}" y="${y}" width="${w}" height="${bh}" rx="${bh / 2}" class="tl-bar ${s.m ? '' : 'ph'}"/>
+        ${f > 0 ? `<rect x="${x1}" y="${y}" width="${Math.max(bh, w * f)}" height="${bh}" rx="${bh / 2}" class="tl-done"/>` : ''}
+        <text x="${x1 + 7}" y="${y + 11.5}" class="tl-name">${esc(roleOf(it).short)}</text>`;
     }).join('')}
-    ${t >= p.start && t <= p.date ? `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 8}" y2="${H - 14}" class="tl-today"/><text x="${x(t)}" y="${H - 4}" class="tl-today-t" text-anchor="middle">今日</text>` : ''}
+    ${t >= p.start && t <= p.date ? `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 8}" y2="${H - 14}" class="tl-today"/><text x="${x(t)}" y="${H - 3}" class="tl-today-t" text-anchor="middle">今日</text>` : ''}
     <g class="moon full" transform="translate(${W - R + 3} 1) scale(.5)">${moonSvg(1, 'full').replace(/<\/?svg[^>]*>/g, '')}</g>
   </svg>`;
 }
 
 const roleBadge = (it) => `<span class="badge s-new">${esc(roleOf(it).short)}</span>`;
 const miniBar = (n, total, cls) => `<div class="pbar"><i class="${cls}" style="width:${total ? (n / total) * 100 : 0}%"></i></div>`;
-function planItemCard(p, it, s) {
+// 年がちがう日付は年もつける（来年の計画などで、いつのことか分かるように）
+const mdY = (d) => (d.slice(0, 4) === today().slice(0, 4) ? mdText(d) : `${d.slice(0, 4)}/${mdText(d)}`);
+function planItemRow(p, it, s) {
   const goalAuto = roleOf(it).goal === 'auto';
   const unit = s.m && s.m.deck ? '枚' : '問';
   const line = {
-    now: `1日 <b>${s.perDay}${unit}</b> ・ ${mdText(it.to)} までに1周`,
-    redo: `残り${s.total - s.done}${unit}を、${mdText(s.until)} までに組み直しました（1日 ${s.perDay}${unit}）`,
-    soon: `${mdText(it.from)} から始めます`,
-    finished: goalAuto ? '1周しました。あとは復習で自動化へ' : 'やり終えました',
+    now: `今は1日 <b>${s.perDay}${unit}</b>`,
+    redo: `残り${s.total - s.done}${unit}を ${mdText(s.until)} までに組み直しました`,
+    soon: `${mdY(it.from)} から`,
+    finished: goalAuto ? '1周済み。あとは復習で自動化へ' : 'やり終えました',
     wait: `あとで入れる教材 ・ 約${s.total}問`,
   }[s.phase];
-  const link = !s.m ? `<div class="row" style="margin-top:8px;flex-wrap:nowrap"><select class="inp" data-link-for="${it.id}" style="flex:1;min-width:0">
-      <option value="">入れた教材とつなぐ…</option>${state.materials.filter((m) => !p.items.some((x) => x.mid === m.id)).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
+  // つなげる教材（まだ計画に入っていない教材）があるときだけ、つなぐ欄を出す
+  const cands = s.m ? [] : state.materials.filter((m) => m.count && !p.items.some((x) => x.mid === m.id));
+  const link = cands.length ? `<div class="row" style="flex-wrap:nowrap"><select class="inp" data-link-for="${it.id}" style="flex:1;min-width:0">
+      <option value="">入れた教材とつなぐ…</option>${cands.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
       <button class="btn sm" data-act="plan-link" data-p="${p.id}" data-i="${it.id}">つなぐ</button></div>` : '';
-  return `<section class="card plan-item ${s.m ? '' : 'ph'}">
-    <div class="mat-head"><div><div class="mat-name">${s.m ? `<a href="#/${s.m.deck ? 'deck' : 'm'}/${s.m.id}">${esc(s.m.name)}</a>` : esc(it.name)}</div>
-      <div class="mute small">${mdText(it.from)}〜${mdText(it.to)}${it.range ? ` ・ 範囲 問${esc(it.range)}` : ''}${it.date && it.date !== p.date ? ` ・ 試験 ${mdText(it.date)}` : ''}</div></div>${roleBadge(it)}</div>
-    ${s.m ? `<div class="prow"><span class="mute small">やった</span>${miniBar(s.done, s.total, 'done')}<span class="small">${s.done}/${s.total}</span></div>
-      ${goalAuto ? `<div class="prow"><span class="mute small">自動化</span>${miniBar(s.auto, s.total, 'auto')}<span class="small">${s.auto}/${s.total}</span></div>` : ''}` : ''}
-    <div class="small plan-line">${line}</div>${link}
-  </section>`;
+  // やった（薄い色）の上に、自動化（濃い色）を重ねた1本のバー
+  const bar = s.m ? `<div class="pbar"><i class="done" style="width:${s.total ? (s.done / s.total) * 100 : 0}%"></i>${goalAuto ? `<i class="auto over" style="width:${s.total ? (s.auto / s.total) * 100 : 0}%"></i>` : ''}</div>` : '';
+  return `<div class="plan-row2 ${s.m ? '' : 'ph'}">
+    <div class="pr-head"><span class="badge s-new">${esc(roleOf(it).short)}</span>
+      <span class="pr-name">${s.m ? `<a href="#/${s.m.deck ? 'deck' : 'm'}/${s.m.id}">${esc(s.m.name)}</a>` : esc(it.name)}</span>
+      <span class="mute small pr-when">${mdText(it.from)}〜${mdText(it.to)}</span></div>
+    ${bar}
+    <div class="small pr-line"><span>${line}</span>${s.m ? `<span class="mute">やった ${s.done}/${s.total}${goalAuto ? ` ・ 自動化 ${s.auto}` : ''}</span>` : ''}</div>
+    ${it.range || (it.date && it.date !== p.date) ? `<div class="mute small">${it.range ? `範囲 問${esc(it.range)}` : ''}${it.range && it.date ? ' ・ ' : ''}${it.date && it.date !== p.date ? `この教科の試験 ${mdY(it.date)}` : ''}</div>` : ''}
+    ${link}
+  </div>`;
 }
 
 // 今日の新しい問題（ホームと計画の画面で使う）
@@ -3448,20 +3458,20 @@ function planView(id) {
     ${others.length ? `<div class="chips">${plans().map((x) => `<a class="chip ${x.id === p.id ? 'on' : ''}" href="#/plan/${x.id}">${esc(x.name)}</a>`).join('')}</div>` : ''}
     <section class="card dash-hero plan-hero">
       <div class="knob"><div class="knob-in"><b>${Math.max(0, left)}</b><span>${left > 0 ? '日後が試験' : '今日が試験'}</span></div></div>
-      <div class="dash-side"><div class="mute small">${esc(p.name)} ・ ${+p.date.slice(5, 7)}月${+p.date.slice(8, 10)}日</div>
-        <div class="dash-msg">${inBuf ? '仕上げの期間です。新しい問題は入れず、復習を回しましょう' : `${mdText(planEnd(p))} までに、全部を1回解き終える計画です`}</div>
-        ${p.notes && p.notes.length ? `<ul class="plan-notes mute small">${p.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="dash-side"><div class="mute small plan-name">${esc(p.name)}</div><div class="mute small">試験 ${mdY(p.date)}</div>
+        <div class="dash-msg">${inBuf ? '仕上げの期間です。復習を回しましょう' : t < p.start ? `${mdY(p.start)} から始まります` : `${mdY(planEnd(p))} までに1周`}</div>
         <div class="prow"><span class="mute small">やった</span><div class="pbar"><i class="done" style="width:${(done / sum) * 100}%"></i><u style="left:${aim * 100}%" title="今日の目安"></u></div><span class="small">${Math.round((done / sum) * 100)}%</span></div>
         <div class="prow"><span class="mute small">自動化</span>${miniBar(auto, autoSum, 'auto')}<span class="small">${Math.round((auto / autoSum) * 100)}%</span></div>
       </div>
     </section>
     ${todayRows ? `<section class="card dash-queue"><div class="dash-h"><b>今日の新しい問題</b><span class="mute small">復習はホームから</span></div>${todayRows}</section>` : ''}
+    ${p.notes && p.notes.length ? `<details class="card plan-memo"><summary class="small"><b>AIのメモ</b><span class="mute">（${p.notes.length}）</span></summary><ul class="plan-notes mute small">${p.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <section class="card"><div class="dash-h"><b>試験日に満月へ</b><span class="mute small">月ごとの予定の進み具合</span></div>${planMoons(p, stats)}</section>
-    <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdText(p.start)}〜${mdText(p.date)}</span></div>${planTimeline(p, stats)}
-      <p class="mute small" style="margin:6px 0 0">「毎日コツコツ」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。</p></section>
+    <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdY(p.start)}〜${mdY(p.date)}</span></div>${planTimeline(p, stats)}
+      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線は、あとで入れる教材です。</p></details></section>
     ${planAdvice(p, stats)}
     <div class="section-head"><span class="section-title">教材ごと</span><a class="link-sm" href="#/plan/edit/${p.id}">計画を直す</a></div>
-    ${planSubjs(p).map((subj) => `${planSubjs(p).length > 1 ? `<div class="plan-subj">${esc(subj || 'そのほか')}</div>` : ''}${p.items.map((it, i) => ((it.subj || '') === subj ? planItemCard(p, it, stats[i]) : '')).join('')}`).join('')}
+    ${planSubjs(p).map((subj) => `<section class="card plan-list"><div class="dash-h"><b>${esc(subj || 'そのほか')}</b></div>${p.items.map((it, i) => ((it.subj || '') === subj ? planItemRow(p, it, stats[i]) : '')).join('')}</section>`).join('')}
     <div class="add-row"><a class="btn" href="#/plan/new">＋ 別の試験の計画を作る</a></div>`;
   render({ title: '計画', tab: 'plan', body });
 }

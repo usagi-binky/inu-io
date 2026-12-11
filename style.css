@@ -720,3 +720,29 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .pv-main { display: flex; flex-direction: column; min-width: 0; }
 .pv-main b { font-size: 14px; font-weight: 600; }
 .pv-row.ph .pv-main b { color: var(--mute); }
+/* 計画: すっきり版 */
+.plan-hero .plan-name { color: var(--text); font-weight: 700; font-size: 13.5px; line-height: 1.4; }
+.plan-hero .dash-msg { margin: 4px 0 6px; }
+.plan-memo summary { cursor: pointer; }
+.plan-memo .plan-notes { margin-top: 8px; }
+.plan-how { margin-top: 6px; }
+.plan-how summary { cursor: pointer; }
+.tl .tl-subj { font-size: 10px; fill: var(--text); font-weight: 700; }
+.tl .tl-sep { stroke: var(--line); stroke-width: 1; }
+.tl .tl-name { font-size: 9.5px; }
+.pbar i.over { position: absolute; left: 0; top: 0; }
+.pbar i.done { opacity: .55; }
+.plan-list { display: flex; flex-direction: column; }
+.plan-row2 { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.plan-list .dash-h + .plan-row2 { border-top: none; padding-top: 4px; }
+.pr-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pr-head .badge { flex: none; }
+.pr-name { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-name a { color: inherit; }
+.pr-when { flex: none; }
+.pr-line { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pr-line b { color: var(--deep); }
+.plan-row2.ph .pr-name { color: var(--mute); }
+.plan-row2.ph .badge { border-style: dashed; }
+.plan-row2 .pbar { flex: none; }
+.plan-memo { padding: 12px 14px; }
