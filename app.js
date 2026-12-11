@@ -2245,6 +2245,8 @@ function aiView() {
           <div class="mute small">${m.deck ? `一問一答 ・ ${m.count}枚` : `${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}`}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
           ${m.chapters.length ? `<details><summary class="mute small">範囲マップを見る</summary><div class="ai-toc">${m.chapters.map((c) => `<b>${esc(c.name)}</b>${c.items.map((it) => `<div>・${esc(it.name)}${it.links.length ? ' <span class="badge s-ok">紐づけあり</span>' : ''}</div>`).join('')}`).join('')}</div></details>` : ''}
           ${m.deck ? `<details><summary class="mute small">カードを見る</summary><div class="ai-toc">${m.cards.slice(0, 30).map((c) => `<div>・${esc(c.q)} → ${esc(c.a) || '（空）'}</div>`).join('')}${m.cards.length > 30 ? `<div class="mute">ほか${m.cards.length - 30}枚</div>` : ''}</div></details>` : state.materials.some((x) => !x.deck) ? target : ''}
+          ${m.deck || !m.count ? '' : `<label>もう解いた問題（任意）</label><input class="inp" name="aisolved_${i}" placeholder="例: 1-120, 135">
+            <p class="mute small" style="margin:2px 0 0">このアプリを使う前に解いた問題は、最初から「理解」になります（まだ判定していない問題だけ。復習日は2週間に散らします）。</p>`}
           ${m.deck ? '' : m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
             <label>解答PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_a" accept="application/pdf">`
           : `<label>参考書のPDF（任意・表示用）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">`}
@@ -5089,13 +5091,15 @@ document.addEventListener('submit', async (e) => {
         if (file && file.size > 0) { try { await attachPdf(m, k, file); } catch (err) { failed.push(`${m.name}の${PDF_KINDS[k]}`); } }
       }
     }
+    let solvedN = 0;
+    for (const [i, m] of finals.entries()) if (d[`aisolved_${i}`]) solvedN += markSolved(m, d[`aisolved_${i}`]);
     const first = finals[0];
     const rr = readsAdd(r.reads || []); // 読解教材
     ui.ai = { text: '', result: null };
     const added = finals.length - updated + rr.added;
     updated += rr.updated;
     toast(failed.length ? `${failed.join('・')}を読み込めませんでした`
-      : [added ? `${added}件を追加` : '', updated ? `${updated}件を上書き` : ''].filter(Boolean).join('・') + 'しました');
+      : [added ? `${added}件を追加` : '', updated ? `${updated}件を上書き` : ''].filter(Boolean).join('・') + `しました${solvedN ? `（${solvedN}問を「理解」に）` : ''}`);
     go(finals.length === 1 && !(r.reads || []).length ? `/m/${first.id}` : '/mats');
   } else if (kind === 'autopage') {
     const m = find(f.dataset.m);
