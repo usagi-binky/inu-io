@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-98';
+const APP_VERSION = '2026.12.11-99';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -825,9 +825,10 @@ function parseRange(str, max) {
   return [...set].sort((x, y) => x - y);
 }
 
-/* 復習スケジュール
-   未理解 → 翌日 / 理解 → 3日後 → 7日後 / 理解を3回連続 → 自動化(30日後)
-   自動化を選ぶと30日後。自動化から「理解」に落ちたら、あと2回で再び自動化。 */
+/* 判定の分類（未理解／理解／自動化）と連続回数
+   理解を3回連続 → 自動化。自動化から「理解」に落ちたら、あと2回で再び自動化。
+   復習日は FSRS（srs.js）で決める。ここの days（未理解 → 翌日 / 理解 → 3日後 → 7日後 / 自動化 → 30日後）は、
+   FSRS のライブラリが読み込まれる前に使う控えとしてだけ残している。 */
 function schedule(q, status) {
   let streak = q.streak || 0;
   let days;
@@ -839,7 +840,12 @@ function schedule(q, status) {
   return { status, streak, days };
 }
 
-function judge(m, n, picked, memo) {
+/* 判定を記録する。
+   未理解／理解／自動化と連続回数（画面に出る分類）は、これまでの schedule() のまま決める。
+   「次にいつ出すか」（復習日）は FSRS（srs.js）で決める。
+   opt.rating: FSRS の評価（一問一答テストの「答える前の自信 × 正解か」から作ったもの）。なければ判定から読みかえる
+   opt.fast:   回答時間を測っていて、目安時間以内だったか（Easy を使うかどうか。測っていなければ null） */
+function judge(m, n, picked, memo, opt = {}) {
   const q = getQ(m, n);
   let r = schedule(q, picked), keepDue = false;
   // 一問一答: 短期記憶のまま自動化にならないように、できた回数は「復習日が来てから」だけ進める
@@ -847,8 +853,11 @@ function judge(m, n, picked, memo) {
     if (q.status === 'auto') r = { status: 'auto', streak: Math.max(q.streak || 0, 3), days: 30 }; // 卒業したカードは、できたら卒業のまま
     else if (q.status === 'ok' && q.due && q.due > today()) { r = { status: 'ok', streak: q.streak || 1, days: 0 }; keepDue = true; } // 復習日の前の解き直しは、進めない（間違えたときだけ落とす）
   }
+  // 復習日の前の解き直し（keepDue）は、FSRS の状態も復習日も動かさない
+  const sr = keepDue || !SRS ? null : srsReview(q, opt.rating ?? SRS.ratingForJudge(picked, opt.fast ?? null));
   m.questions[n] = {
-    ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : keepDue ? q.due : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
+    ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : keepDue ? q.due : sr ? sr.due : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
+    ...(sr ? { fsrs: sr.fsrs } : {}),
     last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
   };
   state.days = state.days || {};
@@ -858,20 +867,47 @@ function judge(m, n, picked, memo) {
   return r;
 }
 
+/* FSRS（srs.js）とのつなぎ。ライブラリの準備前（読み込み直後の一瞬）は null を返し、呼ぶ側はこれまでの間隔を使う */
+const SRS = window.OrbitSRS;
+const srsReview = (q, rating) => (SRS && SRS.isReady() ? SRS.review(q, rating, new Date()) : null);
+// 判定ボタンに出す「次に出る日」（今日から何日後か）。準備前はこれまでの間隔
+function srsDays(q, picked) {
+  const p = SRS && SRS.isReady() ? SRS.preview(q, SRS.ratingForJudge(picked), new Date()) : null;
+  return p ? p.days : schedule(q, picked).days;
+}
+// 今出してよいか（復習日が今日以前。短期ステップ中の 1分後・10分後のカードは、その時刻が来てから）
+const isDueQ = (q) => (SRS ? SRS.isDue(q, new Date()) : !!q.due && q.due <= today());
+
 function dueList(mids) {
-  const t = today();
   const out = [];
   for (const m of state.materials) {
     if (mids ? !mids.includes(m.id) : m.hidden || m.deck) continue; // 全体の復習には一問一答を混ぜない（一問一答は、デッキのテスト画面の「今日の復習」でやる）
     for (const [k, q] of Object.entries(m.questions)) {
       const n = Number(k);
-      if (q.due && q.due <= t && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due });
+      if (isDueQ(q) && n <= m.count) out.push({ mid: m.id, n, status: q.status, due: q.due, at: SRS ? SRS.dueTime(q) : 0 });
     }
   }
-  // 教材ごとにまとめる（参考書を何度も持ち替えないように）。順番はホームの教材一覧と同じ
+  // 教材ごとにまとめる（参考書を何度も持ち替えないように）。順番はホームの教材一覧と同じ。
+  // その中では、未理解を先に、次に due の早いもの（遅れているもの）から
   const order = new Map(state.materials.map((m, i) => [m.id, i]));
-  out.sort((a, b) => order.get(a.mid) - order.get(b.mid) || (a.status === 'weak' ? 0 : 1) - (b.status === 'weak' ? 0 : 1) || a.due.localeCompare(b.due) || a.n - b.n);
+  out.sort((a, b) => order.get(a.mid) - order.get(b.mid) || (a.status === 'weak' ? 0 : 1) - (b.status === 'weak' ? 0 : 1) || a.due.localeCompare(b.due) || a.at - b.at || a.n - b.n);
   return out;
+}
+
+/* 短期ステップのカード（1分後・10分後）を、時間が来たら演習・テストの中に戻すための控え。
+   pend: Map(問題のキー → { mid, n, at:出してよい時刻 }), back: Map(キー → 戻した回数) */
+function srsHold(pend, back, m, n) {
+  const key = `${m.id}:${n}`;
+  const q = getQ(m, n);
+  if (!SRS || !SRS.inSteps(q) || (m.deck && !q.due)) { pend.delete(key); return; } // 1日以上先・卒業したカードは、このセッションでは戻さない
+  if ((back.get(key) || 0) >= SRS.SESSION_RETURN_MAX) { pend.delete(key); return; } // 戻しすぎない。残りはホームの「今日の復習」に、時間が来たら出る
+  pend.set(key, { mid: m.id, n, at: new Date(q.fsrs.due).getTime() });
+}
+// 時間が来たカードを、早いものから取り出す
+function srsTake(pend, back, now = Date.now()) {
+  const ready = [...pend.entries()].filter(([, x]) => x.at <= now).sort((a, b) => a[1].at - b[1].at);
+  for (const [key] of ready) { pend.delete(key); back.set(key, (back.get(key) || 0) + 1); }
+  return ready.map(([, x]) => x);
 }
 
 /* ---------- タイマー（1問あたりの時間） ----------
@@ -1644,7 +1680,7 @@ async function wipe(m, keys) {
     if (has('title')) q.title = '';
     if (has('page')) { q.page = null; q.apage = null; }
     if (has('at')) q.at = null;
-    if (has('judge')) { Object.assign(q, { status: 'new', streak: 0, due: null, last: null, n: 0 }); delete q.c1; delete q.c2; delete q.over; }
+    if (has('judge')) { Object.assign(q, { status: 'new', streak: 0, due: null, last: null, n: 0 }); delete q.c1; delete q.c2; delete q.over; delete q.fsrs; }
     // 何も残っていない問題は記録ごと外す
     if (q.status === 'new' && !q.n && !q.memo && !q.title && !q.loc && !q.page && !q.apage && q.at == null && !(q.recs || []).length) delete m.questions[n];
   }
@@ -2047,7 +2083,7 @@ function deckEditor(m) {
 function deckScope(m, scope) {
   const all = allNums(m);
   if (scope === 'due') return dueList([m.id]).map((x) => x.n);
-  if (scope === 'next') { const t = today(); return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || (q.due && q.due <= t); }); } // まだ出ていない問題と、復習日が来た問題だけ
+  if (scope === 'next') return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || isDueQ(q); }); // まだ出ていない問題と、復習日が来た問題だけ（1分後・10分後のカードは、その時刻が来てから）
   if (scope === 'new') return all.filter((n) => getQ(m, n).status === 'new');
   if (scope === 'weak') return all.filter((n) => getQ(m, n).status === 'weak');
   if (scope === 'ok') return all.filter((n) => getQ(m, n).status === 'ok');
@@ -2057,12 +2093,21 @@ function deckScope(m, scope) {
 const shuffle = (a) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
 function dkStart(m, ids, size) {
-  dk = { mid: m.id, phase: 'ask', ids: shuffle(ids), size, bi: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set() };
+  dk = { mid: m.id, phase: 'ask', ids: shuffle(ids), size, bi: 0, pos: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set(), pend: new Map(), back: new Map() };
   dkBatch();
 }
 function dkBatch() {
-  dk.order = shuffle(dk.ids.slice(dk.bi * dk.size, (dk.bi + 1) * dk.size));
+  const start = dk.pos; // この画面の先頭が dk.ids の何番目か（短期ステップのカードを戻すと、画面ごとの数がそろわないことがあるため、番号から計算しない）
+  // 短期ステップ（1分後・10分後）で時間が来たカードを、この画面の先頭に差し込む（dk.ids には同じカードが2回入ることがある）
+  const ready = srsTake(dk.pend, dk.back).map((x) => x.n);
+  if (ready.length) dk.ids.splice(start, 0, ...ready);
+  dk.order = shuffle(dk.ids.slice(start, start + dk.size));
   dk.c1 = {}; dk.c2 = {}; dk.phase = 'ask';
+}
+// この画面のあとに出るカードの数（まだ出していないカード ＋ 短期ステップで時間が来たカード）
+function dkLeft() {
+  const now = Date.now();
+  return Math.max(0, dk.ids.length - (dk.pos + dk.order.length)) + [...dk.pend.values()].filter((x) => x.at <= now).length;
 }
 
 function deckSetup(m) {
@@ -2099,8 +2144,10 @@ function dkNextInfo() {
   const asking = dk.phase === 'ask';
   const cs = asking ? dk.c1 : dk.c2;
   const left = dk.order.filter((n) => !cs[n]).length;
-  const last = (dk.bi + 1) * dk.size >= dk.ids.length;
-  const next = asking ? '答えを見る' : (last ? '結果を見る' : `次の${Math.min(dk.size, dk.ids.length - (dk.bi + 1) * dk.size)}問へ`);
+  const more = dkLeft();
+  const last = !more;
+  if (!asking) dk.last = last; // ボタンに出した内容（結果を見る／次へ）のとおりに進めるため、描いたときの判断を控える
+  const next = asking ? '答えを見る' : (last ? '結果を見る' : `次の${Math.min(dk.size, more)}問へ`);
   return { left, label: left ? `あと${left}問に色を付ける` : next };
 }
 const dkLegend = () => `<div class="dk-legend small">${['g', 'y', 'r'].map((c) => `<span><i class="dk-dot c-${c}"></i>${DK[c].name}</span>`).join('')}</div>`;
@@ -2108,7 +2155,7 @@ function deckRun(m) {
   const asking = dk.phase === 'ask';
   const cs = asking ? dk.c1 : dk.c2;
   const info = dkNextInfo();
-  const total = Math.ceil(dk.ids.length / dk.size);
+  const total = dk.bi + 1 + Math.ceil(Math.max(0, dk.ids.length - (dk.pos + dk.order.length)) / dk.size); // 戻すカードがなければ、これまでどおり ceil(全体 / 1画面の数)
   const rows = dk.order.map((n) => {
     const c = dkCard(m, n);
     return asking
@@ -2133,17 +2180,30 @@ function dkCommit(m) {
   for (const n of dk.order) {
     const c1 = dk.c1[n], c2 = dk.c2[n];
     const pass = c2 === 'g';
-    if (!dk.judged.has(n)) { judge(m, n, pass ? 'ok' : 'weak'); dk.judged.add(n); }
-    else if (!pass) judge(m, n, 'weak'); // 同じテストの中の再テストでは、できても連続回数は進めない。できなければ落とす
+    // FSRS の評価: 答える前の自信（c1）× 答えを見て合っていたか（c2 が「分かる」なら正解。自己採点）。
+    // 一問一答のテストは1問ずつの回答時間を測らないので、Easy は使わない
+    const rating = SRS ? SRS.toRating({ correct: pass, confidence: c1 }) : undefined;
+    if (!dk.judged.has(n)) { judge(m, n, pass ? 'ok' : 'weak', undefined, { rating }); dk.judged.add(n); }
+    else if (!pass) judge(m, n, 'weak', undefined, { rating }); // 同じテストの中の再テストでは、できても連続回数は進めない。できなければ落とす
+    else srsStep(m, n, rating); // できたとき: 連続回数は進めないが、短期ステップ（1分後・10分後）の途中なら FSRS だけ次へ進める
+    srsHold(dk.pend, dk.back, m, n); // 短期ステップ中なら、時間が来たらこのテストの中に戻す
     const q = getQ(m, n);
     setQ(m, n, { c1, c2, over: (q.over || 0) + (c1 === 'g' && !pass ? 1 : 0) });
     dk.res[n] = { c1, c2 };
   }
 }
 
+// 未理解／理解／自動化は変えずに、短期ステップ中のカードの FSRS の状態だけを進める
+function srsStep(m, n, rating) {
+  const q = getQ(m, n);
+  if (!SRS || !SRS.inSteps(q)) return; // 1日以上先のカードを同じ日に解き直しても、復習日は動かさない
+  const sr = srsReview(q, rating);
+  if (sr) setQ(m, n, { fsrs: sr.fsrs, due: m.deck && q.status === 'auto' ? null : sr.due });
+}
+
 /* ---- 結果（色ごと） ---- */
 function dkSum(m) {
-  const ns = dk.ids;
+  const ns = [...new Set(dk.ids)]; // 短期ステップで戻したカードは、1問として数える
   const by = (c) => ns.filter((n) => dk.res[n] && dk.res[n].c2 === c);
   const over = ns.filter((n) => dk.res[n] && dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g');
   const row = (n, tag) => { const c = dkCard(m, n); return `<div class="dk-srow" data-act="dk-peek">
@@ -2509,7 +2569,7 @@ function examReview(m) {
 /* ---------- practice ---------- */
 function startPractice(queue, back) {
   if (!queue.length) return toast('対象の問題がありません');
-  session = { sid: uid(), queue, i: 0, sel: null, showAns: false, lastPage: {}, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back };
+  session = { sid: uid(), queue, i: 0, sel: null, showAns: false, lastPage: {}, stats: { weak: 0, ok: 0, auto: 0, skip: 0 }, back, pend: new Map(), back2: new Map() };
   if (location.hash === '#/practice') { window.scrollTo(0, 0); route(); } else go('/practice'); // 「次の教材へ」は同じ画面から始まる
 }
 
@@ -2528,7 +2588,8 @@ function practice() {
   }
   const label = (s) => {
     const r = schedule(q, s);
-    const when = m.deck && r.status === 'auto' ? '卒業' : r.days === 1 ? '明日' : `${r.days}日後`;
+    const days = srsDays(q, s); // 次に出る日は FSRS で見積もる（短期ステップで今日のうちに戻るときは「今日」）
+    const when = m.deck && r.status === 'auto' ? '卒業' : days <= 0 ? '今日' : days === 1 ? '明日' : `${days}日後`;
     return `<button data-act="judge-pick" data-s="${s}" class="${s}">${STATUS[s]}<small>${when}${r.status !== s ? '（自動化へ）' : ''}</small></button>`;
   };
   const prev = q.status !== 'new' ? `<span class="badge s-${q.status}">前回: ${STATUS[q.status]}</span>` : '<span class="badge s-new">初回</span>';
@@ -2587,6 +2648,15 @@ function practiceMatDue(mid, first) {
   const rest = dueList([mid]).filter((x) => x.n !== first).map(({ n }) => ({ mid, n }));
   startPractice(first ? [{ mid, n: first }, ...rest] : rest, '/');
   if (session) session.nextMat = true;
+}
+// 次の問題へ進む。短期ステップ（1分後・10分後）で時間が来た問題があれば、次に差し込む
+function practiceAdvance() {
+  session.i++; session.showAns = false;
+  if (session.pend && session.pend.size) {
+    const ready = srsTake(session.pend, session.back2);
+    if (ready.length) session.queue.splice(session.i, 0, ...ready.map(({ mid, n }) => ({ mid, n })));
+  }
+  route();
 }
 // 今日の復習が残っている、ほかの教材のうち最初のもの
 function nextDueMat(cur) {
@@ -3490,8 +3560,8 @@ const acts = {
     if (dk.phase === 'ask') dk.phase = 'ans';
     else {
       dkCommit(m);
-      if ((dk.bi + 1) * dk.size >= dk.ids.length) dk.phase = 'sum';
-      else { dk.bi++; dkBatch(); }
+      if (dk.last) dk.phase = 'sum';
+      else { dk.pos += dk.order.length; dk.bi++; dkBatch(); }
     }
     window.scrollTo(0, 0); route();
   },
@@ -3505,14 +3575,14 @@ const acts = {
   'dk-retest'(el) {
     const m = dk && find(dk.mid); if (!m) return;
     const c = el.dataset.c;
-    const ids = dk.ids.filter((n) => dk.res[n] && (c === 'over' ? dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g' : dk.res[n].c2 === c));
+    const ids = [...new Set(dk.ids)].filter((n) => dk.res[n] && (c === 'over' ? dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g' : dk.res[n].c2 === c));
     if (!ids.length) return;
     const judged = dk.judged; dkStart(m, ids, ui.dk.size); dk.judged = judged;
     window.scrollTo(0, 0); route();
   },
   'dk-again'() {
     const m = dk && find(dk.mid); if (!m) return;
-    const judged = dk.judged; dkStart(m, [...dk.ids], ui.dk.size); dk.judged = judged;
+    const judged = dk.judged; dkStart(m, [...new Set(dk.ids)], ui.dk.size); dk.judged = judged;
     window.scrollTo(0, 0); route();
   },
   'practice-due'() { startPractice(dueList().map(({ mid, n }) => ({ mid, n })), '/'); },
@@ -3684,7 +3754,7 @@ const acts = {
   'pick-q'(el) { const u = mui(find(el.dataset.m)); u.sel = u.sel === +el.dataset.n ? null : +el.dataset.n; route(); },
   'set-status'(el) {
     const m = find(el.dataset.m); const n = +el.dataset.n; const s = el.dataset.s;
-    if (s === 'new') setQ(m, n, { status: 'new', streak: 0, due: null, last: null });
+    if (s === 'new') { setQ(m, n, { status: 'new', streak: 0, due: null, last: null }); delete m.questions[n].fsrs; save(); } // 未着手に戻すときは、FSRS の状態も捨てて新しいカードからやり直す
     else judge(m, n, s);
     toast(`問${n}を「${STATUS[s]}」にしました`); route();
   },
@@ -3753,16 +3823,21 @@ const acts = {
     const { mid, n } = session.queue[session.i];
     const tm = find(mid);
     const sec = Math.round(elapsed());
+    let timed = false;
     if (tm && timerOn(tm) && document.getElementById('timer')) {
       const cap = timeCap(getQ(tm, n));
-      if (sec >= 3 && sec <= cap) recordTime(tm, n, sec);
+      if (sec >= 3 && sec <= cap) { recordTime(tm, n, sec); timed = true; }
       else if (sec > cap) toast('時間が長すぎるので、今回の時間は記録しませんでした');
     }
-    judge(tm, n, session.sel, document.getElementById('memo').value);
+    // 回答時間を測っていて、目安時間（前回までの記録から決めたもの）以内なら「素早い」。測っていなければ null（Easy は使わない）
+    const goal = session.timer && session.timer.goal;
+    const fast = timed && goal ? sec <= goal : null;
+    judge(tm, n, session.sel, document.getElementById('memo').value, { fast });
+    if (tm) srsHold(session.pend, session.back2, tm, n);
     session.stats[session.sel]++;
-    session.i++; session.showAns = false; route();
+    practiceAdvance();
   },
-  skip() { keepMemo(); session.stats.skip++; session.i++; session.showAns = false; route(); },
+  skip() { keepMemo(); session.stats.skip++; practiceAdvance(); },
   'exam-go'(el) { const n = +el.dataset.n; const m = exam && find(exam.mid); if (m && n >= 1 && n <= m.count) examGo(n); },
   async 'exam-end'() { if (await ask('本番モードを終えて、振り返りに進みますか？', '終える')) examFinish(false); },
   async 'exam-quit'() {
@@ -3783,8 +3858,9 @@ const acts = {
     let tN = 0, jN = 0;
     for (const n of allNums(m)) {
       const t = Math.round(exam.times[n] || 0);
+      const goal = goalOf(getQ(m, n)); // 今回の時間を記録する前の目安時間
       if (t >= 3) { recordTime(m, n, t); tN++; }
-      if (exam.picks[n]) { judge(m, n, exam.picks[n]); jN++; }
+      if (exam.picks[n]) { judge(m, n, exam.picks[n], undefined, { fast: t >= 3 && goal ? t <= goal : null }); jN++; }
     }
     exam = null; toast(`時間${tN}問・判定${jN}問を記録しました`); go(`/m/${m.id}`);
   },
