@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-99';
+const APP_VERSION = '2026.12.11-100';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -874,7 +874,7 @@ function srsDays(m, q, picked) {
   const p = m.deck && SRS && SRS.isReady() ? SRS.preview(q, SRS.ratingForJudge(picked), new Date()) : null;
   return p ? p.days : schedule(q, picked).days;
 }
-// 今出してよいか（復習日が今日以前）。一問一答の短期ステップ中（1分後・10分後）のカードは、その時刻が来てから
+// 今出してよいか（復習日が今日以前）。一問一答の短期ステップ中のカードは、テストの外ではその時刻（1分後）が来てから
 const isDueQ = (m, q) => (m.deck && SRS ? SRS.isDue(q, new Date()) : !!q.due && q.due <= today());
 
 function dueList(mids) {
@@ -893,14 +893,15 @@ function dueList(mids) {
   return out;
 }
 
-/* 一問一答の短期ステップのカード（1分後・10分後）を、時間が来たらテスト・演習の中に戻すための控え。
+/* 一問一答の短期ステップのカードを、テスト・演習の中に戻すための控え。
+   byScreen: テストでは時刻を待たずに「次の画面」に戻す。演習（1枚ずつ）では、すぐ次の問題にならないよう時刻（1分後）が来てから。
    pend: Map(問題のキー → { mid, n, at:出してよい時刻 }), back: Map(キー → 戻した回数) */
-function srsHold(pend, back, m, n) {
+function srsHold(pend, back, m, n, byScreen = false) {
   const key = `${m.id}:${n}`;
   const q = getQ(m, n);
   if (!m.deck || !SRS || !SRS.inSteps(q) || !q.due) { pend.delete(key); return; } // 一問一答以外・1日以上先・卒業したカードは、このセッションでは戻さない
   if ((back.get(key) || 0) >= SRS.SESSION_RETURN_MAX) { pend.delete(key); return; } // 戻しすぎない。残りはホームの「今日の復習」に、時間が来たら出る
-  pend.set(key, { mid: m.id, n, at: new Date(q.fsrs.due).getTime() });
+  pend.set(key, { mid: m.id, n, at: byScreen ? 0 : new Date(q.fsrs.due).getTime() });
 }
 // 時間が来たカードを、早いものから取り出す
 function srsTake(pend, back, now = Date.now()) {
@@ -1213,7 +1214,7 @@ function guideCard() {
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
     <div class="guide-sub">一問一答の卒業</div>
     <p class="mute small" style="margin:4px 0 0">テストで「分かる」を、<b>復習日が来てから</b>3回連続で付けたカードは、自動化（卒業）になります。復習日の前にやり直して「分かる」を付けても、連続回数は進みません。短期記憶のまま卒業してしまわないための決まりです。間違えたときは、いつでも未理解に戻ります。</p>
-    <p class="mute small" style="margin:4px 0 0">一問一答の復習日は、上の判定の目安の間隔ではなく、カードごとの覚え具合から「FSRS」という方法で計算します。できるたびに間隔が伸び、間違えると短くなります。答える前の色も使い、「分かる」で合っていたら長め、「曖昧」「分からない」で合っていたら短めになります。初めてのカードと間違えたカードは、同じ日のうちに1分後・10分後にもう一度出て、テストの途中で時間が来たらそのテストの中に戻ります。</p>
+    <p class="mute small" style="margin:4px 0 0">一問一答の復習日は、上の判定の目安の間隔ではなく、カードごとの覚え具合から「FSRS」という方法で計算します。できるたびに間隔が伸び、間違えると短くなります。答える前の色も使い、「分かる」で合っていたら長め、「曖昧」「分からない」で合っていたら短めになります。間違えたカードは、同じテストの次の画面にもう一度出ます（初めてのカードは「曖昧」「分からない」で合っていたときも）。初めてのカードでも「分かる」で合っていたら、その日はもう出ません。</p>
     <p class="mute small" style="margin:4px 0 0">テストの範囲は「続き・今日の復習・未着手・未理解・理解・自動化・全部」から選べます。卒業したカードも「自動化」や「全部」でテストでき、できれば卒業のままです。</p>
     <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
   </details>`;
@@ -2083,7 +2084,7 @@ function deckEditor(m) {
 function deckScope(m, scope) {
   const all = allNums(m);
   if (scope === 'due') return dueList([m.id]).map((x) => x.n);
-  if (scope === 'next') return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || isDueQ(m, q); }); // まだ出ていない問題と、復習日が来た問題だけ（1分後・10分後のカードは、その時刻が来てから）
+  if (scope === 'next') return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || isDueQ(m, q); }); // まだ出ていない問題と、復習日が来た問題だけ（テストの外で残った短期ステップのカードは、1分後から）
   if (scope === 'new') return all.filter((n) => getQ(m, n).status === 'new');
   if (scope === 'weak') return all.filter((n) => getQ(m, n).status === 'weak');
   if (scope === 'ok') return all.filter((n) => getQ(m, n).status === 'ok');
@@ -2098,16 +2099,31 @@ function dkStart(m, ids, size) {
 }
 function dkBatch() {
   const start = dk.pos; // この画面の先頭が dk.ids の何番目か（短期ステップのカードを戻すと、画面ごとの数がそろわないことがあるため、番号から計算しない）
-  // 短期ステップ（1分後・10分後）で時間が来たカードを、この画面の先頭に差し込む（dk.ids には同じカードが2回入ることがある）
+  // 前の画面で、もう一度出すことになったカード（短期ステップ中）を、この画面の先頭に差し込む（dk.ids には同じカードが2回入ることがある）
   const ready = srsTake(dk.pend, dk.back).map((x) => x.n);
   if (ready.length) dk.ids.splice(start, 0, ...ready);
   dk.order = shuffle(dk.ids.slice(start, start + dk.size));
   dk.c1 = {}; dk.c2 = {}; dk.phase = 'ask';
 }
-// この画面のあとに出るカードの数（まだ出していないカード ＋ 短期ステップで時間が来たカード）
+// この画面のカードが、答え合わせの色のとおりに記録したら次の画面にもう一度出るか（dkCommit と同じ決まりで見積もる）
+function dkWillReturn(m, n) {
+  const c2 = dk.c2[n];
+  if (!SRS || !SRS.isReady() || !c2) return false;
+  if ((dk.back.get(`${m.id}:${n}`) || 0) >= SRS.SESSION_RETURN_MAX) return false;
+  if (c2 !== 'g') return true; // 不正解（Again）は、かならず短期ステップに入る
+  const q = getQ(m, n);
+  if (q.status === 'auto') return false; // 卒業のまま（復習日なし）
+  const early = q.status === 'ok' && q.due && q.due > today(); // 復習日の前の解き直し（記録は動かさない）
+  if ((dk.judged.has(n) || early) && !SRS.inSteps(q)) return false;
+  const p = SRS.preview(q, SRS.toRating({ correct: true, confidence: dk.c1[n] }), new Date());
+  return !!p && (p.state === SRS.State.Learning || p.state === SRS.State.Relearning);
+}
+// この画面のあとに出るカードの数（まだ出していないカード ＋ もう一度出すカード）
 function dkLeft() {
   const now = Date.now();
-  return Math.max(0, dk.ids.length - (dk.pos + dk.order.length)) + [...dk.pend.values()].filter((x) => x.at <= now).length;
+  const m = find(dk.mid);
+  const again = dk.phase === 'ans' && m ? dk.order.filter((n) => dkWillReturn(m, n)).length : 0;
+  return Math.max(0, dk.ids.length - (dk.pos + dk.order.length)) + [...dk.pend.values()].filter((x) => x.at <= now).length + again;
 }
 
 function deckSetup(m) {
@@ -2123,7 +2139,7 @@ function deckSetup(m) {
       <div class="chips" style="margin-top:8px">${opts.map(chip).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">1画面の数</div>
       <div class="chips" style="margin-top:8px">${DK_SIZES.map((s) => `<button class="chip ${u.size === s ? 'on' : ''}" data-act="dk-size" data-v="${s}">${s}問</button>`).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。初めてのカードと間違えたカードは、同じ日のうちに1分後・10分後にもう一度出ます。そのあとは、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。間違えたカードは、次の画面にもう一度出ます（初めてのカードは「曖昧」「分からない」で合っていたときも）。そのあとは、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : u.scope === 'next' ? '今日の分はおしまいです' : '対象のカードがありません'}</button></div>
     </section>
     <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
@@ -2185,8 +2201,8 @@ function dkCommit(m) {
     const rating = SRS ? SRS.toRating({ correct: pass, confidence: c1 }) : undefined;
     if (!dk.judged.has(n)) { judge(m, n, pass ? 'ok' : 'weak', undefined, { rating }); dk.judged.add(n); }
     else if (!pass) judge(m, n, 'weak', undefined, { rating }); // 同じテストの中の再テストでは、できても連続回数は進めない。できなければ落とす
-    else srsStep(m, n, rating); // できたとき: 連続回数は進めないが、短期ステップ（1分後・10分後）の途中なら FSRS だけ次へ進める
-    srsHold(dk.pend, dk.back, m, n); // 短期ステップ中なら、時間が来たらこのテストの中に戻す
+    else srsStep(m, n, rating); // できたとき: 連続回数は進めないが、短期ステップの途中なら FSRS だけ次へ進める
+    srsHold(dk.pend, dk.back, m, n, true); // 短期ステップ中なら、次の画面に戻す
     const q = getQ(m, n);
     setQ(m, n, { c1, c2, over: (q.over || 0) + (c1 === 'g' && !pass ? 1 : 0) });
     dk.res[n] = { c1, c2 };
@@ -2649,7 +2665,7 @@ function practiceMatDue(mid, first) {
   startPractice(first ? [{ mid, n: first }, ...rest] : rest, '/');
   if (session) session.nextMat = true;
 }
-// 次の問題へ進む。短期ステップ（1分後・10分後）で時間が来た問題があれば、次に差し込む
+// 次の問題へ進む。一問一答の短期ステップで時間が来たカードがあれば、次に差し込む
 function practiceAdvance() {
   session.i++; session.showAns = false;
   if (session.pend && session.pend.size) {

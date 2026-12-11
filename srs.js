@@ -9,8 +9,11 @@
    - モデルは FSRS-6。FSRS-7（ts-fsrs 6 の既定）は間隔が日の途中の端数になり、
      また履歴のないカードに推定の状態を作ることが公式に非推奨のため、日付で復習日を決める
      このアプリと、旧データからの移行に合う FSRS-6 を明示して使う。
-   - 同じ日のうちの短い間隔（初見・間違いは 1分後 → 10分後）は、ライブラリの
-     learningSteps / relearningSteps（enableShortTerm）に任せる。1日以降は FSRS の計算に任せる。
+   - 同じ日のうちの短い間隔は、ライブラリの learningSteps / relearningSteps（enableShortTerm）を1段（1分）だけ使う。
+     Orbit のテストは10〜20問を1画面ずつ解くので、短期ステップ中のカードは時刻を待たずに「次の画面」に戻す（app.js の srsHold）。
+     1段なので、初めてのカードを「分かる」で正解（Good）したら、その日はもう出さずに日単位の間隔になる。
+     間違えたカード（Again）と、初めてのカードを「曖昧」「分からない」で正解（Hard）したものだけが、次の画面にもう一度出る。
+     1日以降は FSRS の計算に任せる。
 
    保存の形（問題ごと）: q.fsrs = {
      v, due, stability, difficulty, state, reps, lapses, last_review,
@@ -24,8 +27,8 @@
 })(typeof self !== 'undefined' ? self : this, function (FSRS) {
   /* ---------- 変えやすい定数 ---------- */
   const REQUEST_RETENTION = 0.9; // 目標の想起確率。上げると復習が増え、下げると間隔が伸びる
-  const LEARNING_STEPS = ['1m', '10m']; // 初見のカード: 1分後 → 10分後 → 1日以降は FSRS
-  const RELEARNING_STEPS = ['1m', '10m']; // 間違えたカード: 1分後 → 10分後 → 1日以降は FSRS
+  const LEARNING_STEPS = ['1m']; // 初めてのカード: Again・Hard なら次の画面にもう一度。Good なら1日以降は FSRS
+  const RELEARNING_STEPS = ['1m']; // 間違えたカード: 次の画面にもう一度 → 合っていたら1日以降は FSRS
   const MAXIMUM_INTERVAL = 36500; // 間隔の上限（日）
   const ENABLE_FUZZ = false; // 間隔のゆらぎ。オフにして、見えている間隔と実際の復習日をそろえる
   const SESSION_RETURN_MAX = 3; // 1回のテスト・演習の中で、短期ステップのカードを戻す回数の上限（「曖昧で正解（Hard）」を続けたときに終わらなくならないように）
@@ -175,7 +178,7 @@
   }
 
   /* ---------- 出題の判定 ---------- */
-  // 短期ステップ中（1分後・10分後）か
+  // 短期ステップ中（その日のうちにもう一度出す段階）か
   const inSteps = (q) => !!(q && q.fsrs && (q.fsrs.state === State.Learning || q.fsrs.state === State.Relearning));
   // 今出してよいか。短期ステップ中は時刻まで見る。それ以外は日付（復習日が今日以前）で見る
   function isDue(q, now = new Date()) {

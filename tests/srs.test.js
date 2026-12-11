@@ -19,10 +19,10 @@ function apply(q, rating, now) {
   return { q: { ...q, fsrs: r.fsrs, due: r.due }, r };
 }
 
-test('定数: 目標の想起確率は 0.9、短期ステップは 1分 → 10分', () => {
+test('定数: 目標の想起確率は 0.9、短期ステップは1段', () => {
   assert.equal(SRS.REQUEST_RETENTION, 0.9);
-  assert.deepEqual(SRS.LEARNING_STEPS, ['1m', '10m']);
-  assert.deepEqual(SRS.RELEARNING_STEPS, ['1m', '10m']);
+  assert.deepEqual(SRS.LEARNING_STEPS, ['1m']);
+  assert.deepEqual(SRS.RELEARNING_STEPS, ['1m']);
 });
 
 test('変換ルール: 自信 × 正解か → FSRS の4段階', () => {
@@ -49,67 +49,55 @@ test('変換ルール: 一問一答をテスト以外で判定したとき（未
   assert.equal(SRS.ratingForJudge('auto', true), Rating.Easy);
 });
 
-test('初見で間違える → 1分後 → 10分後 → 1日以降', () => {
-  let q = {};
-  let { q: q1, r } = apply(q, Rating.Again, T0);
+test('初めてのカードを間違える → もう一度（短期ステップ）→ 合っていたら1日以降', () => {
+  let { q, r } = apply({}, Rating.Again, T0);
   assert.equal(r.state, State.Learning);
-  assert.equal(minutesUntil(r, T0), 1);
-  assert.ok(SRS.inSteps(q1));
-
-  const t1 = at(1 * MIN);
-  ({ q: q1, r } = apply(q1, Rating.Good, t1));
-  assert.equal(r.state, State.Learning);
-  assert.equal(minutesUntil(r, t1), 10);
-
-  const t2 = at(11 * MIN);
-  ({ q: q1, r } = apply(q1, Rating.Good, t2));
+  assert.ok(SRS.inSteps(q), 'その日のうちにもう一度出す');
+  ({ q, r } = apply(q, Rating.Good, r.dueAt));
   assert.equal(r.state, State.Review);
   assert.ok(r.days >= 1, `1日以降になる（${r.days}日）`);
-  assert.ok(!SRS.inSteps(q1));
+  assert.ok(!SRS.inSteps(q));
 });
 
-test('初見で正解（Good）→ 10分後 → 1日以降。Easy はすぐに日単位', () => {
-  let { q, r } = apply({}, Rating.Good, T0);
-  assert.equal(r.state, State.Learning);
-  assert.equal(minutesUntil(r, T0), 10);
-  ({ q, r } = apply(q, Rating.Good, at(10 * MIN)));
+test('初めてのカードを「分かる」で正解（Good）→ その日はもう出さない', () => {
+  const r = SRS.review({}, Rating.Good, T0);
   assert.equal(r.state, State.Review);
-  assert.ok(r.days >= 1);
-
+  assert.ok(r.days >= 1, `1日以降（${r.days}日）`);
+  assert.ok(!SRS.inSteps({ due: r.due, fsrs: r.fsrs }));
   const easy = SRS.review({}, Rating.Easy, T0);
-  assert.equal(easy.state, State.Review);
   assert.ok(easy.days > r.days, 'Easy は Good より先になる');
+});
+
+test('初めてのカードを「曖昧」で正解（Hard）→ その日のうちにもう一度', () => {
+  const { q, r } = apply({}, Rating.Hard, T0);
+  assert.equal(r.state, State.Learning);
+  assert.ok(SRS.inSteps(q));
+  assert.equal(r.days, 0);
 });
 
 test('Good を続けると間隔が伸びる', () => {
   let { q, r } = apply({}, Rating.Good, T0);
-  ({ q, r } = apply(q, Rating.Good, r.dueAt)); // 10分後
-  const gaps = [];
+  const gaps = [r.days];
   for (let i = 0; i < 5; i++) {
-    const now = r.dueAt; // 復習日ちょうどに解く
-    ({ q, r } = apply(q, Rating.Good, now));
+    ({ q, r } = apply(q, Rating.Good, r.dueAt)); // 復習日ちょうどに解く
     gaps.push(r.days);
   }
   for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] > gaps[i - 1], `間隔が伸びる: ${gaps.join(' → ')}`);
 });
 
-test('間隔が伸びたカードを間違えると、短い間隔（1分後）に戻り、lapses が増える', () => {
+test('間隔が伸びたカードを間違えると、その日のうちにもう一度に戻り、lapses が増える', () => {
   let { q, r } = apply({}, Rating.Good, T0);
-  ({ q, r } = apply(q, Rating.Good, r.dueAt));
   for (let i = 0; i < 3; i++) ({ q, r } = apply(q, Rating.Good, r.dueAt));
   assert.ok(r.days > 5);
   const before = q.fsrs;
   const now = r.dueAt;
   ({ q, r } = apply(q, Rating.Again, now));
   assert.equal(r.state, State.Relearning);
+  assert.ok(SRS.inSteps(q));
   assert.equal(minutesUntil(r, now), 1);
   assert.equal(q.fsrs.lapses, before.lapses + 1);
   assert.ok(q.fsrs.stability < before.stability, '安定度が下がる');
-  // 10分後 → 1日以降に戻る
-  const t1 = r.dueAt;
-  ({ q, r } = apply(q, Rating.Good, t1));
-  assert.equal(minutesUntil(r, t1), 10);
-  assert.equal(r.state, State.Relearning);
+  // もう一度合っていたら、1日以降に戻る
   ({ q, r } = apply(q, Rating.Good, r.dueAt));
   assert.equal(r.state, State.Review);
   assert.ok(r.days >= 1);
@@ -117,7 +105,6 @@ test('間隔が伸びたカードを間違えると、短い間隔（1分後）�
 
 test('Hard は Good より短く、Again より長い（復習中のカード）', () => {
   let { q, r } = apply({}, Rating.Good, T0);
-  ({ q, r } = apply(q, Rating.Good, r.dueAt));
   ({ q, r } = apply(q, Rating.Good, r.dueAt));
   const now = r.dueAt;
   const again = SRS.preview(q, Rating.Again, now);
@@ -135,13 +122,14 @@ test('保存の形: JSON にして戻しても続きから計算できる', () =
   for (const k of ['due', 'stability', 'difficulty', 'state', 'reps', 'lapses', 'last_review', 'scheduled_days', 'learning_steps']) assert.ok(k in saved.fsrs, k);
   assert.equal(typeof saved.fsrs.due, 'string');
   assert.equal(saved.fsrs.reps, 1);
-  const r = SRS.review(saved, Rating.Good, at(10 * MIN));
+  const r = SRS.review(saved, Rating.Good, new Date(saved.fsrs.due));
   assert.equal(r.fsrs.reps, 2);
   assert.equal(r.state, State.Review);
+  assert.ok(r.days > 1);
 });
 
 test('出題の判定: 短期ステップ中は時刻が来てから、それ以外は復習日（日付）で', () => {
-  const { q } = apply({}, Rating.Again, T0); // 1分後
+  const { q } = apply({}, Rating.Again, T0); // 短期ステップ（1分後）
   assert.equal(SRS.isDue(q, T0), false);
   assert.equal(SRS.isDue(q, at(59e3)), false);
   assert.equal(SRS.isDue(q, at(1 * MIN)), true);
