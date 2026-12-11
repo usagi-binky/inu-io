@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-112';
+const APP_VERSION = '2026.12.12-113';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -2131,13 +2131,56 @@ const AI_DECK_PROMPT = `あなたは学習アプリ「Moon Orbit」の一問一�
 - 1つの教材に入れるのは3000枚まで。
 - 出力はJSONのコードブロック1つだけにする。`;
 
+/* AIの返答からJSONを取り出す。
+   AIがよくやる崩れ（コメント・最後のカンマ・全角の引用符・途中で切れた貼り付け）は、できるだけ直して読む。
+   途中で切れていて、読めたところまでで閉じたときは extractJson.cut = true にする */
+function looseJson(src) {
+  let out = '', inStr = false, esc = false, curly = false;
+  const stack = [];
+  let last = null; // 最後に閉じた { } / [ ] の位置と、そのときの入れ子
+  const dropComma = () => { out = out.replace(/,\s*$/, ''); };
+  for (let k = 0; k < src.length; k++) {
+    let c = src[k];
+    if (inStr) {
+      if (esc) { esc = false; out += c; continue; }
+      if (c === '\\') { esc = true; out += c; continue; }
+      if (c === '"' || (curly && c === '”')) { inStr = false; out += '"'; continue; }
+      if (c === '\n') { out += '\\n'; continue; }
+      if (c === '\r' || c === '\t') { out += c === '\t' ? '\\t' : ''; continue; }
+      out += c; continue;
+    }
+    if (c === '/' && src[k + 1] === '/') { while (k < src.length && src[k] !== '\n') k++; out += '\n'; continue; }
+    if (c === '/' && src[k + 1] === '*') { const e = src.indexOf('*/', k + 2); k = e < 0 ? src.length : e + 1; continue; }
+    if (c === '“' || c === '”' || c === '"') { inStr = true; curly = c !== '"'; out += '"'; continue; }
+    if (c === ' ' || c === '　') c = ' ';
+    if (c === '，') c = ','; if (c === '：') c = ':';
+    if (c === '{' || c === '[') stack.push(c === '{' ? '}' : ']');
+    if (c === '}' || c === ']') { dropComma(); stack.pop(); out += c; last = { len: out.length, stack: stack.slice() }; continue; }
+    out += c;
+  }
+  if (!stack.length && !inStr) return { s: out, cut: false };
+  if (!last || !last.stack.length) return { s: out, cut: false };
+  let s = out.slice(0, last.len).replace(/,\s*$/, '');
+  return { s: s + last.stack.reverse().join(''), cut: true };
+}
 function extractJson(text) {
-  const s = String(text || '').trim();
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const body = fence ? fence[1] : s;
-  const i = body.indexOf('{'), j = body.lastIndexOf('}');
-  if (i < 0 || j <= i) return null;
-  try { return JSON.parse(body.slice(i, j + 1)); } catch (e) { return null; }
+  extractJson.cut = false;
+  const s = String(text || '').replace(/^﻿/, '').replace(/[​-‍⁠]/g, '').trim();
+  const bodies = [...s.matchAll(/```[a-zA-Z]*\s*([\s\S]*?)```/g)].map((m) => m[1]);
+  bodies.push(s.replace(/^```[a-zA-Z]*\s*$/gm, '')); // コードブロックの閉じ忘れ・切れた貼り付けも読む
+  for (const body of bodies) {
+    const i = body.indexOf('{');
+    if (i < 0) continue;
+    const j = body.lastIndexOf('}');
+    if (j > i) { try { return JSON.parse(body.slice(i, j + 1)); } catch (e) { /* 下で直して読む */ } }
+    try {
+      const r = looseJson(body.slice(i));
+      const v = JSON.parse(r.s);
+      extractJson.cut = r.cut;
+      return v;
+    } catch (e) { /* 次の候補へ */ }
+  }
+  return null;
 }
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
 
@@ -3615,13 +3658,15 @@ const PLAN_WT = { long: 1.5, short: 0.6 };
 const isYmd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(dOf(v));
 function parsePlanAi(text) {
   const j = extractJson(text);
-  if (!j || !j.plan || !Array.isArray(j.items)) return { error: 'JSONを読み取れませんでした。AIの最後の返事（JSONの部分）を、そのまま全部貼り付けてください。' };
+  if (!j || !j.plan || !Array.isArray(j.items)) return { error: 'JSONを読み取れませんでした。AIの返事のJSONを、最初の { から最後の } まで全部貼り付けてください。ChatGPTなら、コードの右上の「コピー」を使うと確実です。' };
+  const cut = extractJson.cut;
   const pl = j.plan;
   if (!isYmd(pl.date)) return { error: '試験日（plan.date）が読み取れませんでした。AIに「試験日を YYYY-MM-DD で入れて」と頼んでください。' };
   const start = isYmd(pl.start) && pl.start < pl.date ? (pl.start < today() ? today() : pl.start) : today();
   if (start >= pl.date) return { error: '試験日が今日より前になっています。試験日を確かめてください。' };
   const type = PLAN_TYPES[pl.type] ? pl.type : 'other';
   const mats = planMats(), used = new Set(), warns = [];
+  if (cut) warns.push('貼り付けたJSONが途中で切れていたので、読めたところまで使いました。教材が足りなければ、AIの返事を全部コピーし直してください。');
   const items = [];
   for (const x of j.items.slice(0, 60)) {
     if (!x || typeof x !== 'object') continue;
