@@ -1,13 +1,13 @@
 'use strict';
 
 /* ============================================================
-   Orbit（旧: 自動化スタディ）
+   Moon Orbit（旧: Orbit、自動化スタディ）
    参考書で学び(インプット)、PDF・プリントで確認する(アウトプット)学習アプリ。
    教材 → 問題番号 → 判定 を管理する。番号・判定・メモ・範囲は localStorage、
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-104';
+const APP_VERSION = '2026.12.11-105';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1523,7 +1523,7 @@ const welcomeCard = () => `<section class="card empty">
 
 /* はじめて開いたとき: 教材と課題のどちらからでも始められるように、2つの入口を並べる */
 const startCard = () => `<section class="card start">
-    <h2>Orbitへようこそ</h2>
+    <h2>Moon Orbitへようこそ</h2>
     <p class="mute small">使いたいほうから始めてください。片方だけでも使えます。</p>
     <div class="start-grid">
       <div class="start-opt"><b>課題</b><span class="mute small">レポート・発表・提出物を、締切から逆算して進める。シラバスや課題一覧をAIに読ませると、締切つきで一気に並びます。</span>
@@ -1532,6 +1532,7 @@ const startCard = () => `<section class="card start">
         <a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">1つずつ追加</a></div>
     </div>
     <div class="row center" style="margin-top:12px;flex-wrap:nowrap;gap:6px"><button class="btn sm" style="padding:6px 8px;white-space:nowrap" data-act="task-sample">課題のサンプルを入れる</button><button class="btn sm" style="padding:6px 8px;white-space:nowrap" data-act="sample">教材のサンプルを入れる</button></div>
+    <p class="mute small" style="text-align:center;margin:12px 0 0">データはこの端末の中だけに保存され、外には送られません。<a href="#/terms" style="color:inherit;text-decoration:underline">利用規約とプライバシー</a></p>
   </section>`;
 
 /* ホーム: 今日やることだけ（今日の復習・項目の復習・締切が近い課題） */
@@ -1543,7 +1544,7 @@ function home() {
       : !tasks().length ? startCard()
       : taskHomeCard() || `<section class="card empty"><h2>進行中の課題はありません</h2>
           <div class="row center"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div></section>`}`;
-  render({ title: 'Orbit', tab: 'home', body });
+  render({ title: 'Moon Orbit', tab: 'home', body });
 }
 
 /* 教材タブ: 勉強の全体（数字・直近7日・教材の一覧） */
@@ -2009,7 +2010,7 @@ function manageView() {
 /* ---------- AIでまとめて作る ----------
    プロンプトをコピー → AIアプリにPDFと一緒に送る → 返ってきたJSONを貼り付けて、教材・範囲マップ・紐づけを一括作成。
    PDFはこのアプリからAIへは送らない（ユーザーが自分でAIアプリに添付する）。 */
-const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を手伝います。
+const AI_PROMPT = `あなたは学習アプリ「Moon Orbit」のデータ作成を手伝います。
 添付したPDF（参考書・テキスト、問題集・プリント・過去問など）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
 
 ## 形式
@@ -2086,7 +2087,7 @@ const AI_PROMPT = `あなたは学習アプリ「Orbit」のデータ作成を�
 - 推測で内容を作らない。PDFに書かれていることだけを使う。読み取れない問題の数や見出しを、推測で埋めない。
 - 出力はJSONのコードブロック1つだけにする。`;
 
-const AI_DECK_PROMPT = `あなたは学習アプリ「Orbit」の一問一答カード作成を手伝います。
+const AI_DECK_PROMPT = `あなたは学習アプリ「Moon Orbit」の一問一答カード作成を手伝います。
 添付した画像・PDF（単語帳・用語集・一問一答集・ノートなど）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
 
 ## 形式
@@ -2294,7 +2295,7 @@ const SPEECH = typeof window !== 'undefined' && 'speechSynthesis' in window && '
 const matLang = (m) => !!m && (typeof m.lang === 'boolean' ? m.lang : !!m.tts);
 // 語学の言語。読み上げの音声と、単語ストックのプロンプトに使う。教材ごとに m.langCode で持つ（なければ英語）
 const LANGS = [
-  { code: 'en-US', name: '英語', ex: 'resilient', sample: 'Orbit is ready. Let us study English.', out: 'photosynthesis｜光合成\nrun out of｜〜を使い果たす\nresilient｜（形）回復力のある、立ち直りの早い', extra: '' },
+  { code: 'en-US', name: '英語', ex: 'resilient', sample: 'Moon Orbit is ready. Let us study English.', out: 'photosynthesis｜光合成\nrun out of｜〜を使い果たす\nresilient｜（形）回復力のある、立ち直りの早い', extra: '' },
   { code: 'zh-CN', name: '中国語', ex: '谢谢', sample: '你好，我们开始学习吧。', out: '谢谢｜xièxie、ありがとう\n图书馆｜túshūguǎn、図書館\n方便｜fāngbiàn、（形）便利な、都合がよい', extra: '- 意味の前に、ピンイン（声調記号つき）を書き、「、」で区切る。簡体字・繁体字は、書かれたままにする。' },
   { code: 'ko-KR', name: '韓国語', ex: '감사합니다', sample: '안녕하세요. 공부를 시작해요.', out: '감사합니다｜ありがとうございます\n도서관｜図書館\n편리하다｜（形）便利だ', extra: '' },
   { code: 'fr-FR', name: 'フランス語', ex: 'bonjour', sample: 'Bonjour, commençons à étudier.', out: 'bonjour｜こんにちは\nbibliothèque｜（女）図書館\ncommode｜（形）便利な', extra: '- 名詞には、性（男）（女）を先頭につける。' },
@@ -2327,7 +2328,7 @@ const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] |
 let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order, c1, c2, res, judged, rounds }
 ui.dk = { scope: 'next', size: 15 };
 
-const CARD_PROMPT = `あなたは学習アプリ「Orbit」の一問一答カード作成を手伝います。
+const CARD_PROMPT = `あなたは学習アプリ「Moon Orbit」の一問一答カード作成を手伝います。
 添付した画像（単語帳・用語集・問題集・ノートのスクショなど）を読み取り、1問を1つのカードとして、次のJSONだけを出力してください。説明文は不要です。
 
 {"cards":[{"q":"問い","a":"答え"}]}
@@ -2553,7 +2554,7 @@ function deckView(mid) {
    例題一覧や目次の写真をAIに送り、問題番号ごとの見出しだけを返してもらって、今の教材に足す。
    問題数・範囲マップ・判定の記録には触らない。章ごとに何回に分けて足してもよい。 */
 ui.tt = { mid: null, text: '', rows: null, out: 0 };
-const titlesPrompt = (m) => `あなたは学習アプリ「Orbit」の、問題の見出しづくりを手伝います。
+const titlesPrompt = (m) => `あなたは学習アプリ「Moon Orbit」の、問題の見出しづくりを手伝います。
 添付した画像・PDF（例題一覧・目次・問題のページなど）を読み、問題番号ごとの見出しを、次の形のJSONだけで出力してください。説明文は不要です。
 
 {"questions":[{"n":1,"title":"二項展開式"},{"n":2,"title":"二項展開式とその係数"}]}
@@ -2647,7 +2648,7 @@ const wordLang = () => LANGS.find((l) => l.code === state.wordLang) || LANGS.fin
 const wordExample = (L) => JSON.stringify({ cards: L.out.split('\n').map((l) => { const [q, a] = l.split('｜'); return { q, a }; }) });
 const wordPromptFull = () => {
   const L = wordLang();
-  return `あなたは語学学習アプリ「Orbit」の単語帳づくりを手伝います。
+  return `あなたは語学学習アプリ「Moon Orbit」の単語帳づくりを手伝います。
 下の「単語」の${L.name}の単語・表現それぞれに日本語の意味を付けて、次のJSONだけを出力してください。説明文は不要です。
 
 {"cards":[{"q":"単語","a":"日本語の意味"}]}
@@ -3123,8 +3124,42 @@ function settingsView() {
       <a class="btn" href="#/tasks">課題を使う</a></details>`}
     ${guideCard()}
     <button class="btn danger block" data-act="reset-all">すべてのデータを削除</button>
-    <p class="mute small" style="text-align:center;margin:4px 0 0"><b>Orbit</b> ─ 勉強も課題も、次が回ってくる<br>バージョン ${APP_VERSION}</p>`;
+    <p class="mute small" style="text-align:center;margin:4px 0 0"><b>Moon Orbit</b> ─ 勉強も課題も、次が回ってくる<br>バージョン ${APP_VERSION}<br><a href="#/terms" style="color:inherit;text-decoration:underline">利用規約とプライバシー</a></p>`;
   render({ title: '設定', tab: 'settings', body });
+}
+
+/* ---------- 利用規約とプライバシー ----------
+   設定のいちばん下から開く。公開ページの #/terms で、アプリを入れていない人にも見せられる。 */
+const TERMS_DATE = '2026年12月11日';
+function termsView() {
+  const sec = (h, ...ps) => `<section class="card"><h2 style="font-size:15px;margin:0 0 6px">${h}</h2>${ps.map((t) => `<p class="small" style="margin:6px 0 0;line-height:1.75">${t}</p>`).join('')}</section>`;
+  const body = `<p class="mute small" style="margin:0 2px">Moon Orbit（以下「このアプリ」）を使うときの約束ごとと、データの扱いをまとめたものです。このアプリを使った時点で、この内容に同意したものとします。<br>制定日：${TERMS_DATE}</p>
+    ${sec('1. このアプリについて', 'このアプリは、個人が作った無料の勉強アプリです。ブラウザで動き、アカウントの登録はいりません。')}
+    ${sec('2. 料金', 'すべての機能を無料で使えます。広告もありません。')}
+    ${sec('3. データの保存（プライバシー）',
+      '教材・判定の記録・メモ・課題・PDF・写真・音声・録音など、このアプリに入れたものは、<b>すべてお使いの端末のブラウザの中にだけ</b>保存されます。',
+      'このアプリにはサーバーがなく、入れたデータを開発者や第三者に送ることはありません。開発者が内容を見ることもできません。',
+      '利用状況を調べるための解析ツールや、広告のための追跡（Cookie など）も使っていません。',
+      'このアプリのファイルは GitHub Pages から配信しています。ページを開くときに、GitHub がアクセスの記録（IPアドレスなど）を残すことがあります。詳しくは GitHub のプライバシーに関する説明をご確認ください。')}
+    ${sec('4. データが消えることについて',
+      'データは端末の中にしかないため、ブラウザのデータの消去、機種変更、アプリの削除、端末の容量不足、OSの判断などで消えることがあります。iPhone では、ホーム画面に追加せずに Safari で使っていると、しばらく開かないあいだにデータが消されることがあります。',
+      '大切なデータは、設定の「バックアップ」でこまめに書き出してください。消えたデータを開発者が元に戻すことはできません。')}
+    ${sec('5. AIの利用について',
+      '「AIでまとめて作る」などの機能では、このアプリが用意した文章（プロンプト）を、利用者が自分でコピーして、自分で選んだAIサービスに送ります。このアプリが利用者のデータをAIサービスへ直接送ることはありません。',
+      'AIサービスに何を送るか、またそのサービスの利用規約やデータの扱いは、利用者ご自身で確認してください。',
+      'AIが作った内容（教材の構成・カード・見出しなど）が正しいとは限りません。使う前に確かめてください。')}
+    ${sec('6. 教材の著作権について',
+      '取り込むPDF・写真・音声などは、自分の勉強のため（私的な利用）の範囲で使ってください。教科書・問題集などの内容を、このアプリを通じて他の人に配ったり公開したりしないでください。',
+      '取り込んだ教材の扱いについての責任は、利用者にあります。')}
+    ${sec('7. してはいけないこと', '法令に反する使い方、他の人の権利（著作権・プライバシーなど）を侵害する使い方、このアプリや配信先への攻撃・改ざんはしないでください。')}
+    ${sec('8. 保証と責任',
+      'このアプリは、そのままの状態で提供しています。不具合がないこと、特定の目的に合うこと、勉強の成果が出ることは保証できません。',
+      'このアプリを使ったこと、または使えなかったことによって生じた損害（データの消失を含みます）について、開発者に故意または重大な過失がある場合を除き、開発者は責任を負いません。')}
+    ${sec('9. 変更と終了',
+      'このアプリの機能は、予告なく変更・追加・終了することがあります。',
+      'この規約を変えるときは、このページで新しい内容をお知らせします。変更後に使った時点で、新しい内容に同意したものとします。')}
+    ${sec('10. お問い合わせ', '不具合の報告やご意見は、<a href="https://github.com/usagi-binky/inu-io/issues" target="_blank" rel="noopener" style="text-decoration:underline">GitHub の Issues</a> からお送りください（GitHub のアカウントが必要です）。')}`;
+  render({ title: '利用規約とプライバシー', back: '/settings', body });
 }
 
 /* ---------- 課題モード ----------
@@ -3673,6 +3708,7 @@ function route() {
   if (p[0] === 'notes') return notesView();
   if (p[0] === 'recs') return recsView();
   if (p[0] === 'settings') return settingsView();
+  if (p[0] === 'terms') return termsView();
   if (p[0] === 'tasks') return p[1] === 'new' ? taskForm() : p[1] === 'ai' ? taskAiView() : tasksView();
   if (p[0] === 't' && p[1]) { const t = findTask(p[1]); return t ? taskView(t) : go('/tasks'); }
   go('/');
