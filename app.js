@@ -2123,7 +2123,7 @@ function deckSetup(m) {
       <div class="chips" style="margin-top:8px">${opts.map(chip).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">1画面の数</div>
       <div class="chips" style="margin-top:8px">${DK_SIZES.map((s) => `<button class="chip ${u.size === s ? 'on' : ''}" data-act="dk-size" data-v="${s}">${s}問</button>`).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。一度「分かる」にした問題は、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。初めてのカードと間違えたカードは、同じ日のうちに1分後・10分後にもう一度出ます。そのあとは、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : u.scope === 'next' ? '今日の分はおしまいです' : '対象のカードがありません'}</button></div>
     </section>
     <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
