@@ -713,3 +713,10 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .plan-ph > input:first-child { flex: 1; }
 .plan-roles { margin-top: 8px; }
 .plan-roles ul { margin: 6px 0 0; padding-left: 1.2em; }
+.plan-notes { margin: 8px 0 0; padding-left: 1.2em; }
+.plan-notes li { margin-top: 2px; }
+.pv-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; }
+.pv-row .badge { flex: none; margin-top: 2px; }
+.pv-main { display: flex; flex-direction: column; min-width: 0; }
+.pv-main b { font-size: 14px; font-weight: 600; }
+.pv-row.ph .pv-main b { color: var(--mute); }
