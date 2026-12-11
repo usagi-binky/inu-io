@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-88';
+const APP_VERSION = '2026.12.10-89';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -790,9 +790,14 @@ function schedule(q, status) {
 
 function judge(m, n, picked, memo) {
   const q = getQ(m, n);
-  const r = schedule(q, picked);
+  let r = schedule(q, picked), keepDue = false;
+  // 一問一答: 短期記憶のまま自動化にならないように、できた回数は「復習日が来てから」だけ進める
+  if (m.deck && picked === 'ok') {
+    if (q.status === 'auto') r = { status: 'auto', streak: Math.max(q.streak || 0, 3), days: 30 }; // 卒業したカードは、できたら卒業のまま
+    else if (q.status === 'ok' && q.due && q.due > today()) { r = { status: 'ok', streak: q.streak || 1, days: 0 }; keepDue = true; } // 復習日の前の解き直しは、進めない（間違えたときだけ落とす）
+  }
   m.questions[n] = {
-    ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
+    ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : keepDue ? q.due : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
     last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
   };
   state.days = state.days || {};
@@ -1120,6 +1125,9 @@ function guideCard() {
     <p class="mute small" style="margin:4px 0 0">スピーキングや面接の練習は、教材の設定で「演習で自分の答えを録音する」をオンにすると、演習画面に録音ボタンが出ます。問題ごとに何回でも録れて、前の録音と聞き比べられます。つまずきノートの「録音を聞き返す」で、録音をまとめて聞き返し、気づいたことをメモできます。本番モードでも録音でき、ほかの問題に移ると止まって保存されます。終わったあとの振り返りで、その回の録音を聞きながら判定できます。</p>
     <p class="mute small" style="margin:6px 0 0"><b>放置したときの扱い：</b>紙で解いている間に画面がロックされても止まらないように、タイマーはアプリを閉じても動き続けます。席を外すときはタイマーをタップして一時停止してください。置きっぱなしの時間が混ざらないよう、次の時間は記録しません。<br>・90分を超えた時間（1回目が45分を超える長い問題は「1回目の2倍」、1回目は3時間まで記録）<br>・判定せずにスキップした問題や、途中で終了した演習の時間<br>・3秒未満の時間<br>本番モードは止められませんが、制限時間を過ぎた分は記録されません。</p>
     <p class="mute small" style="margin:10px 0 0">自動化から「理解」に落ちたら、あと2回理解で再び自動化になります。自動化を直接選んでも30日後に出題されます。</p>
+    <div class="guide-sub">一問一答の卒業</div>
+    <p class="mute small" style="margin:4px 0 0">テストで「分かる」を、<b>復習日が来てから</b>3回連続で付けたカードは、自動化（卒業）になります。復習日の前にやり直して「分かる」を付けても、連続回数は進みません。短期記憶のまま卒業してしまわないための決まりです。間違えたときは、いつでも未理解に戻ります。</p>
+    <p class="mute small" style="margin:4px 0 0">テストの範囲は「続き・今日の復習・未着手・未理解・理解・自動化・全部」から選べます。卒業したカードも「自動化」や「全部」でテストでき、できれば卒業のままです。</p>
     <p class="mute small" style="margin:8px 0 0">データ（判定・メモ・PDF）はこの端末の中だけに保存され、外部には送信されません。PDFは自分が使う権利のあるものを入れてください。</p>
   </details>`;
 }
@@ -1991,6 +1999,8 @@ function deckScope(m, scope) {
   if (scope === 'next') { const t = today(); return all.filter((n) => { const q = getQ(m, n); return q.status === 'new' || (q.due && q.due <= t); }); } // まだ出ていない問題と、復習日が来た問題だけ
   if (scope === 'new') return all.filter((n) => getQ(m, n).status === 'new');
   if (scope === 'weak') return all.filter((n) => getQ(m, n).status === 'weak');
+  if (scope === 'ok') return all.filter((n) => getQ(m, n).status === 'ok');
+  if (scope === 'auto') return all.filter((n) => getQ(m, n).status === 'auto');
   return all;
 }
 const shuffle = (a) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
@@ -2006,7 +2016,7 @@ function dkBatch() {
 
 function deckSetup(m) {
   const u = ui.dk;
-  const opts = [['next', '続き'], ['due', '今日の復習'], ['new', '未着手'], ['weak', '未理解'], ['all', '全部']];
+  const opts = [['next', '続き'], ['due', '今日の復習'], ['new', '未着手'], ['weak', '未理解'], ['ok', '理解'], ['auto', '自動化'], ['all', '全部']];
   const chip = ([k, label]) => `<button class="chip ${u.scope === k ? 'on' : ''}" data-act="dk-scope" data-v="${k}">${label} ${deckScope(m, k).length}</button>`;
   const n = deckScope(m, u.scope).length;
   const c = counts(m, allNums(m));
@@ -2017,7 +2027,7 @@ function deckSetup(m) {
       <div class="chips" style="margin-top:8px">${opts.map(chip).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">1画面の数</div>
       <div class="chips" style="margin-top:8px">${DK_SIZES.map((s) => `<button class="chip ${u.size === s ? 'on' : ''}" data-act="dk-size" data-v="${s}">${s}問</button>`).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。一度「分かる」にした問題は、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。一度「分かる」にした問題は、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : u.scope === 'next' ? '今日の分はおしまいです' : '対象のカードがありません'}</button></div>
     </section>
     <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
@@ -2025,7 +2035,7 @@ function deckSetup(m) {
         <li>問いだけが並ぶ。答えを頭の中で言ってから、右のボタンで色を付ける（押すたびに 分かる → 曖昧 → 分からない → 未）</li>
         <li>全部付けたら「答えを見る」。答えが出るので、合っていたかで色を付け直す</li>
         <li>最後に色ごとに振り返る。最初に「分かる」にしたのに外れたものは「過信」として別に出る</li>
-        <li>「分かる」を3回連続で付けたカードは卒業。もう復習に出ません（「全部」を選ぶと、また出せます）</li>
+        <li>復習日が来てから「分かる」を3回連続で付けたカードは卒業。もう復習に出ません（「自動化」や「全部」を選ぶと、また出せます）。復習日の前にやり直して「分かる」を付けても、連続回数は進みません。短期記憶のまま卒業しないための決まりです（間違えたときは、いつでも未理解に戻ります）</li>
       </ol></section>`;
   render({ title: m.name, back: `/m/${m.id}`, body });
 }
