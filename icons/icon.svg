@@ -1,8 +1,12 @@
 <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
 <defs>
- <linearGradient id="bgW" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#FFF8DE"/></linearGradient>
- <filter id="raiseY" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-3" dy="-3" stdDeviation="3" flood-color="#fff" flood-opacity="1"/><feDropShadow dx="4" dy="5" stdDeviation="4" flood-color="#E2C474" flood-opacity=".5"/></filter>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#E6E9F4"/></linearGradient>
+ <linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#46548F"/><stop offset="1" stop-color="#26305E"/></linearGradient>
+ <filter id="raise" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-3" dy="-3" stdDeviation="3" flood-color="#fff" flood-opacity="0.9"/><feDropShadow dx="4" dy="5" stdDeviation="4" flood-color="#9aa3c4" flood-opacity=".5"/></filter>
+ <mask id="rg"><rect width="120" height="120" fill="#fff"/><circle cx="80.5" cy="39.5" r="14" fill="#000"/></mask>
+ <mask id="m"><rect width="120" height="120" fill="#fff"/><circle cx="85" cy="35.6" r="9.5" fill="#000"/></mask>
 </defs>
-<rect width="120" height="120" fill="url(#bgW)"/><circle cx="60" cy="60" r="40" fill="#fff" filter="url(#raiseY)"/>
-<circle cx="60" cy="60" r="27" fill="none" stroke="#E3AE2B" stroke-width="3.5"/><circle cx="79.1" cy="40.9" r="9" fill="#E3AE2B"/>
+<rect width="120" height="120" fill="url(#bg)"/><circle cx="60" cy="60" r="40" fill="#fff" filter="url(#raise)"/>
+<circle cx="60" cy="60" r="28" fill="url(#fg)" mask="url(#rg)"/>
+<circle cx="80.5" cy="39.5" r="9.5" fill="#E3AE2B" mask="url(#m)"/>
 </svg>
