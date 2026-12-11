@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.10-89';
+const APP_VERSION = '2026.12.11-97';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -70,13 +70,33 @@ const HUES = [
   { id: 'pink', name: 'ピンク', h: 340 },
   { id: 'peach', name: 'ピーチ', h: 18 },
   { id: 'lemon', name: 'レモン', h: 46 },
-  { id: 'mint', name: 'ミント', h: 160 },
+  { id: 'mint', name: 'リーフ', h: 88, k: 0.42 },
   { id: 'sky', name: 'ブルー', h: 212 },
   { id: 'lavender', name: 'ラベンダー', h: 268 },
+  /* 2色パレット：sw＝丸の表示色（右上／左下）、btn＝ボタンや強調、text＝文字や濃い部分、soft＝背景のやさしい色、weak＝「分からない」の色（省略可）。
+     2行目＝パキッとした6色、3・4行目＝やわらかい12色 */
+  { id: 'hotpink-black', name: 'ホットピンク×ブラック', sw: ['#FF2E93', '#111111'], btn: '#F0208A', text: '#111111', soft: '#FBE4EE', weak: '#FF9CC6' },
+  { id: 'purple-pink', name: 'パープル×ピンク', sw: ['#F25C9A', '#6A2FD6'], btn: '#6A2FD6', text: '#2B1263', soft: '#F3E8FA', weak: '#F7A3C4' },
+  { id: 'ultramarine-pink', name: 'ウルトラマリン×ホットピンク', sw: ['#FF4FA3', '#2B3BFF'], btn: '#2B3BFF', text: '#141C80', soft: '#E8EAFF', weak: '#FF8CC4' },
+  { id: 'cyan-navy', name: 'シアン×ネイビー', sw: ['#00A6D6', '#0B1F4B'], btn: '#0096C7', text: '#0B1F4B', soft: '#DDF2FA', weak: '#7FD0EA' },
+  { id: 'orange-black', name: 'オレンジ×ブラック', sw: ['#F26A1B', '#111111'], btn: '#E0601A', text: '#111111', soft: '#FBE6D8', weak: '#F7B38A' },
+  { id: 'black-red', name: 'ブラック×レッド', sw: ['#E02D2D', '#111111'], btn: '#E02D2D', text: '#111111', soft: '#F3E3E3', weak: '#F2A0A0' },
+  { id: 'rose-olive', name: 'ローズ×オリーブ', sw: ['#BA7D7D', '#595528'], btn: '#BA7D7D', text: '#595528', soft: '#F5EDD9' },
+  { id: 'blueberry-choco', name: 'ブルーベリー×チョコ', sw: ['#A0BEDA', '#34211B'], btn: '#6288B5', text: '#34211B', soft: '#DCE8F3' },
+  { id: 'blue-cream', name: 'ブルー×クリーム', sw: ['#6A97C0', '#F3EED8'], btn: '#6A97C0', text: '#1B3D59', soft: '#F3EED8' },
+  { id: 'fig-mauve', name: 'フィグ×モーヴ', sw: ['#66705A', '#A8898C'], btn: '#66705A', text: '#3B4233', soft: '#E9DEDF' },
+  { id: 'pink-navy', name: 'ピンク×ネイビー', sw: ['#EB9CA9', '#1B3D59'], btn: '#E27389', text: '#1B3D59', soft: '#FBE6EA' },
+  { id: 'mono', name: 'モノクロ', sw: ['#B0B0B0', '#3B3B3B'], btn: '#6E6E6E', text: '#2B2B2B', soft: '#E6E6E6' },
+  { id: 'terracotta-teal', name: 'テラコッタ×ティール', sw: ['#D98A6C', '#2F6F6B'], btn: '#C97B5B', text: '#1F4A47', soft: '#F6E3DA' },
+  { id: 'mustard-navy', name: 'マスタード×ネイビー', sw: ['#D9B24C', '#1F2F4F'], btn: '#AB8630', text: '#1F2F4F', soft: '#F4EAD0' },
+  { id: 'lavender-sage', name: 'ラベンダー×セージ', sw: ['#B7A6D6', '#6E8B6A'], btn: '#8E7BBB', text: '#3A4F38', soft: '#E8E1F3' },
+  { id: 'coral-slate', name: 'コーラル×スレート', sw: ['#EE8A7A', '#3E4A5C'], btn: '#D86B5A', text: '#2F3A4A', soft: '#FBE3DE' },
+  { id: 'champagne-wine', name: 'シャンパン×ワイン', sw: ['#E8D5B5', '#7A2E45'], btn: '#7A2E45', text: '#4A1A2A', soft: '#F3E6CF' },
+  { id: 'mint-plum', name: 'ミント×プラム', sw: ['#A8D8C3', '#5B3A5E'], btn: '#5AA384', text: '#4A2B4D', soft: '#E4F3EC' },
 ];
 const FONTS = [
   { id: 'system', name: '標準', note: 'ゴシック体（端末の標準）', css: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif' },
-  { id: 'round', name: 'まるい', note: '丸ゴシック体', css: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif' },
+  { id: 'round', name: 'まるい', note: '丸ゴシック体', css: '"Hiragino Maru Gothic ProN", "Hiragino Maru Gothic Pro", ui-rounded, "SF Pro Rounded", "Yu Gothic", "Noto Sans JP", sans-serif' },
   { id: 'mincho', name: '明朝', note: '明朝体', css: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif' },
   { id: 'mono', name: '等幅', note: '数字がそろって見やすい', css: 'ui-monospace, "SF Mono", Menlo, "Hiragino Sans", "Noto Sans JP", monospace' },
 ];
@@ -96,18 +116,49 @@ function hsl(h, s, l) {
 }
 const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
 const lum = (rgb) => 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-const hueColor = (id) => hex(hsl((HUES.find((x) => x.id === id) || HUES[0]).h, 75, 62));
+/* 色相ごとに見た目の明るさがバラバラ（黄・オレンジ・ミントはまぶしい）ので、
+   ピンク／ブルーと同じ明るさ（LUMA_CAP）を超える色だけ、明度を下げて揃える */
+const LUMA_CAP = 138;
+function capLuma(h, s, l, cap = LUMA_CAP) {
+  let rgb = hsl(h, s, l);
+  while (lum(rgb) > cap && l > 20) { l -= 0.5; rgb = hsl(h, s, l); }
+  return rgb;
+}
+const hueBtn = (h, k = 1) => capLuma(h, 75 * k, 62);
+const hexToRgb = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v * (1 - t) + b[i] * t)); // aからbへtだけ近づける
+const hueBg = (id) => {
+  const a = HUES.find((x) => x.id === id) || HUES[0];
+  return a.sw ? `linear-gradient(45deg, ${a.sw[1]} 50%, ${a.sw[0]} 50%)` : hueColor(id);
+};
+const hueColor = (id) => { const a = HUES.find((x) => x.id === id) || HUES[0]; return hex(hueBtn(a.h, a.k || 1)); };
 function applyTheme() {
-  const h = (HUES.find((x) => x.id === theme.hue) || HUES[0]).h;
+  const hue = HUES.find((x) => x.id === theme.hue) || HUES[0];
+  const h = hue.h || 0, k = hue.k || 1; // k：彩度の倍率（1より小さいほどくすんだ色）
   const font = (FONTS.find((f) => f.id === theme.font) || FONTS[0]).css;
-  const btn = hsl(h, 75, 62);
-  const v = {
-    '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70, 96)),
-    '--hi': '#ffffff', '--lo': hex(hsl(h, 35, 90)), '--line': `rgba(${hsl(h, 35, 70).join(',')}, .35)`,
-    '--text': hex(hsl(h, 50, 22)), '--mute': hex(hsl(h, 20, 50)),
-    '--weak': hex(hsl(h, 85, 78)), '--ok': hex(btn), '--auto': hex(hsl(h, 70, 40)), '--deep': hex(hsl(h, 70, 40)),
-    '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50, 22)) : '#fff',
-    '--bar': 'rgba(255,255,255,.9)', '--inp': '#ffffff', '--overlay': `rgba(${hsl(h, 50, 22).join(',')}, .32)`,
+  let btn = hueBtn(h, k);
+  let v;
+  if (hue.btn) {
+    const W = [255, 255, 255];
+    btn = hexToRgb(hue.btn);
+    const text = hexToRgb(hue.text), soft = hexToRgb(hue.soft), bg = mix(soft, W, 0.72);
+    v = {
+      '--bg': hex(bg), '--panel': hex(bg), '--panel2': hex(mix(soft, W, 0.4)),
+      '--hi': '#ffffff', '--lo': hex(mix(soft, W, 0.1)), '--line': `rgba(${mix(soft, text, 0.3).join(',')}, .35)`,
+      '--text': hex(text), '--mute': hex(mix(text, W, 0.45)),
+      '--weak': hue.weak ? hue.weak : hex(lum(soft) > 205 ? mix(soft, btn, 0.35) : soft), '--ok': hex(btn),
+      '--auto': hex(mix(text, btn, 0.25)), '--deep': hex(mix(text, btn, 0.25)),
+      '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(text) : '#fff',
+      '--bar': `rgba(${bg.join(',')}, .9)`, '--inp': hex(bg), '--overlay': `rgba(${text.join(',')}, .32)`,
+      '--font': font,
+    };
+  } else v = {
+    '--bg': '#ffffff', '--panel': '#ffffff', '--panel2': hex(hsl(h, 70 * k, 96)),
+    '--hi': '#ffffff', '--lo': hex(hsl(h, 35 * k, 90)), '--line': `rgba(${hsl(h, 35 * k, 70).join(',')}, .35)`,
+    '--text': hex(hsl(h, 50 * k, 22)), '--mute': hex(hsl(h, 20 * k, 50)),
+    '--weak': hex(capLuma(h, 85 * k, 78, 205)), '--ok': hex(btn), '--auto': hex(hsl(h, 70 * k, 40)), '--deep': hex(hsl(h, 70 * k, 40)),
+    '--btn': hex(btn), '--on-btn': lum(btn) > 170 ? hex(hsl(h, 50 * k, 22)) : '#fff',
+    '--bar': 'rgba(255,255,255,.9)', '--inp': '#ffffff', '--overlay': `rgba(${hsl(h, 50 * k, 22).join(',')}, .32)`,
     '--font': font,
   };
   const r = document.documentElement;
@@ -2664,7 +2715,7 @@ function settingsView() {
     <details class="card fold" ${keepFold('look')}>
       <summary class="panel-title" style="font-size:15px">表示</summary>
       <label>カラー（同じ色の濃さ違いで統一されます）</label>
-      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueColor(a.id)}"></button>`).join('')}</div>
+      <div class="swatches">${HUES.map((a) => `<button class="sw ${theme.hue === a.id ? 'on' : ''}" data-act="theme" data-k="hue" data-v="${a.id}" aria-label="${a.name}" title="${a.name}" style="background:${hueBg(a.id)}"></button>`).join('')}</div>
       <label>フォント</label>
       ${FONTS.map((f) => `<button class="fontopt ${theme.font === f.id ? 'on' : ''}" data-act="theme" data-k="font" data-v="${f.id}" style="font-family:${f.css.replace(/"/g, "'")}">${f.name}　あいうえお ABC 123<small>${f.note}</small></button>`).join('')}
       <p class="mute small" style="margin:10px 0 0">端末に入っているフォントを使います。機種によって見え方が少し変わります。</p>
@@ -4069,3 +4120,24 @@ document.addEventListener('submit', async (e) => {
 });
 
 route();
+
+/* ---------- 自動アップデート確認 ----------
+   ホーム画面に追加したアプリは、古いindex.htmlを持ったままになりやすい。
+   起動したときと、アプリに戻ってきたときに、最新のバージョンがあるかを確かめて、あれば読み込み直す。
+   （データはこの端末の保存領域にあるので、読み込み直しても消えない） */
+async function checkUpdate() {
+  try {
+    const r = await fetch(`index.html?_=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return;
+    const m = (await r.text()).match(/app\.js\?v=([\w.-]+)/);
+    if (!m || m[1] === APP_VERSION) return;
+    let tried = '';
+    try { tried = sessionStorage.getItem('orbit-update-tried') || ''; } catch (e) { /* ignore */ }
+    if (tried === m[1]) return; // 同じ版への読み込み直しは1回だけ（無限ループ防止）
+    try { sessionStorage.setItem('orbit-update-tried', m[1]); } catch (e) { /* ignore */ }
+    toast('新しいバージョンに更新します');
+    setTimeout(() => location.replace(`${location.pathname}?v=${m[1]}${location.hash}`), 1200);
+  } catch (e) { /* オフラインなどのときは何もしない */ }
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
