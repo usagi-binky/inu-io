@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.11-107';
+const APP_VERSION = '2026.12.12-108';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -2253,7 +2253,8 @@ function aiView() {
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② AIに送る</div>
-      <p class="mute small" style="margin:4px 0 0">AIアプリで、参考書やプリントのPDFを添付して、コピーしたプロンプトを貼り付けて送信します。参考書と問題のPDFを一緒に送ると、項目と問題番号の紐づけまで作られます。</p>
+      <p class="mute small" style="margin:4px 0 0">AIアプリで、PDFや写真を添付して、コピーしたプロンプトを貼り付けて送信します。</p>
+      <ul class="mute small" style="margin:6px 0 0;padding-left:1.2em"><li>参考書・問題集は、全ページでなくて大丈夫です。<b>目次</b>と、問題番号が分かるページ（例題一覧など）を送ります。</li><li>プリントは、1枚を1問と数えるので、全部の枚数を送ります。</li><li>参考書と問題集の目次を一緒に送ると、項目と問題番号の紐づけまで作られます。</li></ul><p class="mute small" style="margin:0"></p>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">③ AIの返答を貼り付け</div>
