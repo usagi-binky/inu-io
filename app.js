@@ -2389,7 +2389,7 @@ const spkBtn = (m, n, side) => (speechOn(m, side) && String(dkCard(m, n)[side] |
   ? `<button class="spk" type="button" data-act="speak" data-n="${n}" data-side="${side}" aria-label="読み上げる">▶︎</button>` : '');
 
 let dk = null; // { mid, phase: 'setup'|'ask'|'ans'|'sum', ids, size, bi, order, c1, c2, res, judged, rounds }
-ui.dk = { scope: 'next', size: 15 };
+ui.dk = { scope: 'next', size: 15, order: 'random' };
 
 const CARD_PROMPT = `あなたは学習アプリ「Moon Orbit」の一問一答カード作成を手伝います。
 添付した画像（単語帳・用語集・問題集・ノートのスクショなど）を読み取り、1問を1つのカードとして、次のJSONだけを出力してください。説明文は不要です。
@@ -2456,7 +2456,10 @@ function deckScope(m, scope) {
 const shuffle = (a) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
 function dkStart(m, ids, size) {
-  dk = { mid: m.id, phase: 'ask', ids: shuffle(ids), size, bi: 0, pos: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set(), pend: new Map(), back: new Map() };
+  // 並び順: 'random' がデフォルト。'seq' はカード番号順（初めて通しで読むとき用）。
+  // 判定・FSRS・卒業の決まりは順番に依存しないため、ここでは出る順番だけを変える。
+  const orderMode = ui.dk.order === 'seq' ? 'seq' : 'random';
+  dk = { mid: m.id, phase: 'ask', orderMode, ids: orderMode === 'seq' ? [...ids].sort((a, b) => a - b) : shuffle(ids), size, bi: 0, pos: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set(), pend: new Map(), back: new Map() };
   dkBatch();
 }
 function dkBatch() {
@@ -2464,7 +2467,7 @@ function dkBatch() {
   // 前の画面で、もう一度出すことになったカード（短期ステップ中）を、この画面の先頭に差し込む（dk.ids には同じカードが2回入ることがある）
   const ready = srsTake(dk.pend, dk.back).map((x) => x.n);
   if (ready.length) dk.ids.splice(start, 0, ...ready);
-  dk.order = shuffle(dk.ids.slice(start, start + dk.size));
+  dk.order = dk.orderMode === 'seq' ? dk.ids.slice(start, start + dk.size) : shuffle(dk.ids.slice(start, start + dk.size));
   dk.c1 = {}; dk.c2 = {}; dk.phase = 'ask';
 }
 // この画面のカードが、答え合わせの色のとおりに記録したら次の画面にもう一度出るか（dkCommit と同じ決まりで見積もる）
@@ -2499,9 +2502,11 @@ function deckSetup(m) {
     <section class="card">
       <div class="panel-title" style="font-size:15px">範囲</div>
       <div class="chips" style="margin-top:8px">${opts.map(chip).join('')}</div>
+      <div class="panel-title" style="font-size:15px;margin-top:14px">並び順</div>
+      <div class="chips" style="margin-top:8px">${[['random', 'ランダム'], ['seq', '順番']].map(([k, label]) => `<button class="chip ${(u.order || 'random') === k ? 'on' : ''}" data-act="dk-order" data-v="${k}">${label}</button>`).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">1画面の数</div>
       <div class="chips" style="margin-top:8px">${DK_SIZES.map((s) => `<button class="chip ${u.size === s ? 'on' : ''}" data-act="dk-size" data-v="${s}">${s}問</button>`).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。間違えたカードは、次の画面にもう一度出ます（初めてのカードは「曖昧」「分からない」で合っていたときも）。そのあとは、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">${u.scope === 'next' ? '「続き」は、まだ出ていない問題と、復習日が来た問題だけです。間違えたカードは、次の画面にもう一度出ます（初めてのカードは「曖昧」「分からない」で合っていたときも）。そのあとは、復習日まで出ません。' : u.scope === 'all' ? '「全部」は、解いたことのある問題もすべて出します。' : u.scope === 'ok' ? '「理解」は、いま理解になっているカードです。復習日の前にやり直しても、連続回数は進みません（間違えたときだけ未理解に戻ります）。' : u.scope === 'auto' ? '「自動化」は、卒業したカードです。もう一度できても卒業のままで、間違えたときだけ未理解に戻ります。' : ''}長い文章の問いは10問がおすすめです。${(u.order || 'random') === 'seq' ? '「順番」はカード番号順です。初めて通しで読むときに使います。間違えたカードが次の画面に戻るときだけ、そのカードが先頭に出ます。' : ''}${n ? `${n}問を${Math.ceil(n / u.size)}画面に分けます。` : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="dk-go" ${n ? '' : 'disabled'}>${n ? `${n}問でテストを始める` : u.scope === 'next' ? '今日の分はおしまいです' : '対象のカードがありません'}</button></div>
     </section>
     <section class="card"><div class="panel-title" style="font-size:15px">進め方</div>
@@ -4598,6 +4603,7 @@ const acts = {
   },
   'deck-reveal'(el) { const a = document.getElementById('deck-ans'); if (a) a.hidden = false; el.hidden = true; },
   'dk-scope'(el) { ui.dk.scope = el.dataset.v; route(); },
+  'dk-order'(el) { ui.dk.order = el.dataset.v === 'seq' ? 'seq' : 'random'; route(); },
   'dk-size'(el) { ui.dk.size = +el.dataset.v; route(); },
   'dk-go'() {
     const m = find(location.hash.split('/')[2]); if (!m) return;
