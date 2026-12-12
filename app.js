@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-118';
+const APP_VERSION = '2026.12.12-119';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3319,7 +3319,7 @@ function planStat(p, it) {
   const nums = m ? (it.range ? parseRange(it.range, m.count) : allNums(m)) : [];
   const total = m ? nums.length : +it.count || 0;
   const t = today();
-  const r = { m, total, done: 0, auto: 0, todayN: 0, left: [], phase: 'wait', perDay: 0, until: it.to, nums: [] };
+  const r = { m, total, done: 0, auto: 0, todayN: 0, know: 0, left: [], phase: 'wait', perDay: 0, until: it.to, nums: [] };
   if (!m) return r;
   for (const n of nums) {
     const q = getQ(m, n);
@@ -3327,6 +3327,7 @@ function planStat(p, it) {
     r.done++;
     if (q.status === 'auto') r.auto++;
     if (q.last === t && (q.n || 0) <= 1) r.todayN++; // 今日はじめて解いた
+    if (q.last === t && (q.status === 'ok' || q.status === 'auto')) r.know++; // 今日「分かる」を付けた（一問一答）
   }
   const remain = total - r.done;
   if (!remain && !r.todayN) { r.phase = 'finished'; return r; }
@@ -3340,6 +3341,13 @@ function planStat(p, it) {
   const days = dBetween(t, r.until) + 1;
   r.perDay = Math.ceil((remain + r.todayN) / Math.max(1, days));
   r.nums = r.left.slice(0, Math.max(0, r.perDay - r.todayN));
+  // 一問一答は、テストの枚数（10・15・20）にそろえて5枚単位に切り上げ（最低10枚）、
+  // その日に「分かる」を付けた枚数がそこまで届いたら、今日の分は完了
+  if (m.deck) {
+    r.goal = Math.min(Math.max(10, Math.ceil(r.perDay / 5) * 5), remain + r.know);
+    r.perDay = r.goal;
+    r.nums = r.left.slice(0, Math.max(0, r.goal - r.know));
+  }
   if (!remain) r.phase = 'finished';
   return r;
 }
@@ -3463,7 +3471,7 @@ function planTodayRows(p, stats) {
   return p.items.map((it, i) => ({ it, s: stats[i] })).filter(({ s }) => s.phase === 'now' || s.phase === 'redo').map(({ it, s }) => {
     const unit = s.m.deck ? '枚' : '問';
     const left = s.nums.length;
-    const where = left ? `${s.m.deck ? 'カード' : '問'}${rangesText(s.nums)}${!s.m.deck && chapterOf(s.m, s.nums[0]) ? `（${esc(chapterOf(s.m, s.nums[0]))}）` : ''}` : '今日の分は済みました';
+    const where = left && s.m.deck ? `「分かる」あと${left}枚（今日 ${s.know}/${s.goal}）` : left ? `${s.m.deck ? 'カード' : '問'}${rangesText(s.nums)}${!s.m.deck && chapterOf(s.m, s.nums[0]) ? `（${esc(chapterOf(s.m, s.nums[0]))}）` : ''}` : '今日の分は済みました';
     return `<a class="qrow ${left ? '' : 'alt'}" href="#/${s.m.deck ? 'deck' : 'm'}/${s.m.id}">
       <span class="dotp"><i class="dot ${left ? 'new' : 'auto'}"></i></span>
       <span class="qmain"><b>${esc(s.m.name)}</b><small>${where}</small></span>
