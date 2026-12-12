@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-124';
+const APP_VERSION = '2026.12.12-125';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3328,10 +3328,11 @@ function planStat(p, it) {
     const firstToday = q.first === t || (q.last === t && (q.n || 0) <= 1);
     if (firstToday) r.todayN++; // 今日はじめて解いた（未理解でも、今日の分には数える）
     // 「やった」は理解・自動化まで行った分。未理解は残りに入れたまま（復習で理解になったら、やったに入る）
+    // 1回目をまちがえても、同じ日のやり直しで「分かる」（答え合わせの色 c2）になれば数える
+    if (q.first === t && q.last === t && (q.status === 'ok' || q.status === 'auto' || q.c2 === 'g')) r.know++; // 今日はじめて出会って「分かる」まで行った（一問一答。復習のカードは数えない）
     if (q.status === 'weak') { if (firstToday) r.todayWeak++; continue; }
     r.done++;
     if (q.status === 'auto') r.auto++;
-    if (q.first === t && q.last === t && (q.status === 'ok' || q.status === 'auto')) r.know++; // 今日はじめて出会って「分かる」まで行った（一問一答。復習のカードは数えない）
   }
   const remain = total - r.done;
   if (!remain && !r.todayN) { r.phase = 'finished'; return r; }
