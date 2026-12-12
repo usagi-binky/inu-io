@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-117';
+const APP_VERSION = '2026.12.12-118';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1449,7 +1449,7 @@ function totals() {
   return t;
 }
 // ホーム: 今日の復習（メーター）と今日のキュー。side は広い画面で右の列に並べるカード
-function dashToday(due, side = '') {
+function dashToday(due, side = '', plan = '') {
   const topDue = due.slice(0, 4).map((x) => {
     const m = find(x.mid), q = getQ(m, x.n);
     return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-queue" data-m="${m.id}" data-n="${x.n}">
@@ -1464,6 +1464,7 @@ function dashToday(due, side = '') {
         <div class="dash-msg">${due.length ? `${due.length}問が待っています` : '今日の復習は完了です'}</div>
         <button class="btn primary" data-act="practice-due" ${due.length ? '' : 'disabled'}>はじめる</button></div>
     </section>
+    ${plan ? plan.replace('class="card', 'class="span-all card') : ''}
     ${due.length ? `<section class="card dash-queue ${side ? '' : 'span-all'}"><div class="dash-h"><b>今日のキュー</b><span class="mute small">上位${Math.min(4, due.length)}件</span></div>${topDue}</section>` : ''}
     ${side ? side.replace('class="card', `class="${due.length ? '' : 'span-all '}card`) : ''}
   </div>`;
@@ -1552,7 +1553,7 @@ function home() {
   const bk = needBackup();
   const body = `${bk ? `<section class="card bk-remind"><div><b>${bk}</b><span class="mute small">PDFも含めて書き出しておくと、機種変更しても元通りにできます。</span></div>
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="backup-later">あとで</button><a class="btn sm primary" href="#/settings">バックアップ</a></div></section>` : ''}
-    ${state.materials.length ? `${planHomeCard()}${dashToday(dueList(), taskHomeCard())}`
+    ${state.materials.length ? `${dashToday(dueList(), taskHomeCard(), planHomeCard())}`
       : !tasks().length ? startCard()
       : taskHomeCard() || `<section class="card empty"><h2>進行中の課題はありません</h2>
           <div class="row center"><a class="btn primary" href="#/tasks/ai">AIでまとめて追加</a><a class="btn" href="#/tasks/new">1件ずつ追加</a></div></section>`}`;
