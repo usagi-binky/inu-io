@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-119';
+const APP_VERSION = '2026.12.12-120';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -975,6 +975,7 @@ function judge(m, n, picked, memo, opt = {}) {
     ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : keepDue ? q.due : sr ? sr.due : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
     ...(sr ? { fsrs: sr.fsrs } : {}),
     last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
+    first: q.first || (q.last && q.status !== 'new' ? q.last : today()), // はじめて判定した日（以前の版のデータは、前回の日で代わりにする）
   };
   state.days = state.days || {};
   state.days[today()] = (state.days[today()] || 0) + 1; // 日ごとの演習数（連続日数用。一問一答も含む）
@@ -3327,7 +3328,7 @@ function planStat(p, it) {
     r.done++;
     if (q.status === 'auto') r.auto++;
     if (q.last === t && (q.n || 0) <= 1) r.todayN++; // 今日はじめて解いた
-    if (q.last === t && (q.status === 'ok' || q.status === 'auto')) r.know++; // 今日「分かる」を付けた（一問一答）
+    if (q.first === t && q.last === t && (q.status === 'ok' || q.status === 'auto')) r.know++; // 今日はじめて出会って「分かる」まで行った（一問一答。復習のカードは数えない）
   }
   const remain = total - r.done;
   if (!remain && !r.todayN) { r.phase = 'finished'; return r; }
