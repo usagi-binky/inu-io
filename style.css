@@ -755,3 +755,25 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .tl-legend .lg-todo { background: var(--weak); opacity: .35; }
 .tl-legend .lg-ph { border: 1px dashed var(--mute); }
 .tl-legend .lg-today { width: 0; height: 12px; border-left: 1.5px dashed var(--deep); border-radius: 0; }
+/* ロードマップの編集 */
+.re { position: relative; user-select: none; -webkit-user-select: none; }
+.re-head { position: relative; height: 18px; font-size: 11px; color: var(--mute); }
+.re-head span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.re-body { position: relative; padding-bottom: 6px; }
+.re-tick { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line); }
+.re-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--deep); z-index: 1; pointer-events: none; }
+.re-buf { position: absolute; top: 0; bottom: 0; right: 0; background: var(--weak); opacity: .12; border-radius: 6px; }
+.re-subj { position: relative; font-weight: 700; font-size: 13px; padding: 10px 0 2px; }
+.re-row { position: relative; height: 40px; }
+.re-bar { position: absolute; top: 3px; height: 34px; min-width: 14px; border-radius: 10px; background: color-mix(in srgb, var(--weak) 35%, var(--card)); border: 1px solid color-mix(in srgb, var(--weak) 60%, transparent); touch-action: none; cursor: grab; z-index: 2; box-sizing: border-box; }
+.re-bar.ph { background: var(--card); border: 1.5px dashed var(--mute); }
+.re-bar.fixed { border-color: var(--deep); }
+.re-bar.drag { cursor: grabbing; box-shadow: 0 4px 14px rgba(0,0,0,.15); z-index: 3; }
+.re-t { position: absolute; left: 12px; top: 3px; display: flex; flex-direction: column; line-height: 1.2; white-space: nowrap; pointer-events: none; }
+.re-t b { font-size: 12.5px; }
+.re-t small { font-size: 10.5px; color: var(--mute); }
+.re-h { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.re-h.l { left: -2px; } .re-h.r { right: -2px; }
+.re-h::after { content: ''; position: absolute; top: 9px; bottom: 9px; left: 5px; width: 2px; border-radius: 1px; background: var(--deep); opacity: .45; }
+.re { overflow: hidden; }
+.re-bar.end .re-t { left: auto; right: 12px; align-items: flex-end; }

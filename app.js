@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-116';
+const APP_VERSION = '2026.12.12-117';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3280,9 +3280,15 @@ function planCounts(it) {
 function planLayout(p) {
   // 計画を作った（つないだ）ときに、もう解いてあった数を覚えておく。「今日の目安」は、そこから先の分で比べる
   for (const it of p.items) if (it.base == null && it.mid) it.base = planCounts(it).done;
-  for (const it of p.items) if (roleOf(it).par) { it.from = maxD(p.start, it.begin); it.to = planEnd(p, it); if (it.to < it.from) it.to = it.from; }
+  // ロードマップの編集画面で手で動かしたバー（fixed）は、その日付のまま。試験日からはみ出したぶんだけ詰める
+  for (const it of p.items) if (it.fixed) {
+    if (!it.from || it.from < p.start) it.from = p.start;
+    if (!it.to || it.to > examOf(p, it)) it.to = examOf(p, it);
+    if (it.from > it.to) it.from = it.to;
+  }
+  for (const it of p.items) if (roleOf(it).par && !it.fixed) { it.from = maxD(p.start, it.begin); it.to = planEnd(p, it); if (it.to < it.from) it.to = it.from; }
   for (const subj of planSubjs(p)) {
-    const seq = p.items.filter((it) => (it.subj || '') === subj && !roleOf(it).par).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
+    const seq = p.items.filter((it) => (it.subj || '') === subj && !roleOf(it).par && !it.fixed).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
     if (!seq.length) continue;
     // 教科の始まり: 教材に「この日から」があれば、いちばん早いもの（なければ計画の開始日）
     const begins = seq.map((it) => it.begin).filter(Boolean).sort();
@@ -3511,7 +3517,7 @@ function planView(id) {
     ${todayRows ? `<section class="card dash-queue"><div class="dash-h"><b>今日の新しい問題</b><span class="mute small">復習はホームから</span></div>${todayRows}</section>` : ''}
     ${p.notes && p.notes.length ? `<details class="card plan-memo"><summary class="small"><b>AIのメモ</b><span class="mute">（${p.notes.length}）</span></summary><ul class="plan-notes mute small">${p.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <section class="card"><div class="dash-h"><b>試験日に満月へ</b><span class="mute small">月ごとの予定の進み具合</span></div>${planMoons(p, stats)}</section>
-    <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdY(p.start)}〜${mdY(p.date)}</span></div>${planTimeline(p, stats)}
+    <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdY(p.start)}〜${mdY(p.date)}　<a class="link-sm" href="#/plan/road/${p.id}">編集</a></span></div>${planTimeline(p, stats)}
       <div class="tl-legend mute small"><span><i class="lg-done"></i>やった</span><span><i class="lg-todo"></i>これから</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span><i class="lg-today"></i>今日</span></div>
       <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線の枠は、まだアプリに入れていない教材（過去問など）です。教材を入れたら、下の教科のカードで「つなぐ」を押すと、ふつうのバーになります。</p></details></section>
     ${planAdvice(p, stats)}
@@ -3561,13 +3567,13 @@ function planSubmit(f, d) {
   for (const m of state.materials) {
     if (!d[`use_${m.id}`]) continue;
     const ex = old && old.items.find((x) => x.mid === m.id);
-    items.push({ ...(ex ? { wt: ex.wt, begin: ex.begin, date: ex.date, range: ex.range, base: ex.base } : {}), id: ex ? ex.id : uid(), mid: m.id, name: m.name, count: m.count, subj: clip(d[`subj_${m.id}`], 20), role: d[`role_${m.id}`] || guessRole(m) });
+    items.push({ ...(ex ? { wt: ex.wt, begin: ex.begin, date: ex.date, range: ex.range, base: ex.base, fixed: ex.fixed, from: ex.from, to: ex.to } : {}), id: ex ? ex.id : uid(), mid: m.id, name: m.name, count: m.count, subj: clip(d[`subj_${m.id}`], 20), role: d[`role_${m.id}`] || guessRole(m) });
   }
   for (let i = 0; d[`ph_name_${i}`] !== undefined; i++) {
     const name = clip(d[`ph_name_${i}`], 60);
     if (!name) continue;
     const ex = old && old.items.find((x) => !x.mid && x.name === name);
-    items.push({ ...(ex ? { wt: ex.wt, begin: ex.begin, date: ex.date } : {}), id: ex ? ex.id : uid(), mid: null, name, count: Math.max(1, +d[`ph_count_${i}`] || 1), subj: clip(d[`ph_subj_${i}`], 20), role: d[`ph_role_${i}`] || 'drill' });
+    items.push({ ...(ex ? { wt: ex.wt, begin: ex.begin, date: ex.date, fixed: ex.fixed, from: ex.from, to: ex.to } : {}), id: ex ? ex.id : uid(), mid: null, name, count: Math.max(1, +d[`ph_count_${i}`] || 1), subj: clip(d[`ph_subj_${i}`], 20), role: d[`ph_role_${i}`] || 'drill' });
   }
   if (!items.length) { toast('教材を1つ以上選んでください'); return; }
   const p = old || { id: uid() };
@@ -3767,6 +3773,89 @@ Object.assign(planActs, {
     go(`/plan/${r.plan.id}`);
   },
 });
+
+/* ロードマップの編集: バーをスライドして期間を動かす。両はしをつまむと長さが変わる。
+   動かしたバーは fixed になり、計画を直しても自動の割り振りで上書きしない */
+function planRoadView(p) {
+  if (!p) return planView();
+  const span = Math.max(1, dBetween(p.start, p.date) + 1);
+  const pct = (d) => (Math.min(span, Math.max(0, dBetween(p.start, d))) / span) * 100;
+  const ticks = [];
+  const d = dOf(p.start); d.setDate(1); d.setMonth(d.getMonth() + 1);
+  while (ymd(d) < p.date) { ticks.push(ymd(d)); d.setMonth(d.getMonth() + 1); }
+  const t = today(), pe = planEnd(p);
+  const rows = planSubjs(p).map((subj) => `<div class="re-subj">${esc(subj || 'そのほか')}</div>${p.items.map((it) => {
+    if ((it.subj || '') !== subj) return '';
+    const m = it.mid ? find(it.mid) : null;
+    return `<div class="re-row"><div class="re-bar ${m ? '' : 'ph'} ${it.fixed ? 'fixed' : ''} ${pct(it.from) > 55 ? 'end' : ''}" data-i="${it.id}" style="left:${pct(it.from)}%;width:${pct(dPlus(it.to, 1)) - pct(it.from)}%">
+      <i class="re-h l" data-h="l"></i><span class="re-t"><b>${esc(m ? m.name : it.name)}</b><small>${mdText(it.from)}〜${mdText(it.to)}</small></span><i class="re-h r" data-h="r"></i></div></div>`;
+  }).join('')}`).join('');
+  const body = `<section class="card">
+    <p class="mute small" style="margin:0 0 10px">バーを左右に<b>スライド</b>すると、期間がずれます。バーの<b>両はし</b>をつまむと、長さが変わります。動かしたバーは、計画を直しても自動では変わりません。</p>
+    <div class="re" data-p="${p.id}" data-start="${p.start}" data-end="${p.date}">
+      <div class="re-head">${ticks.map((s) => `<span style="left:${pct(s)}%">${+s.slice(5, 7)}月</span>`).join('')}</div>
+      <div class="re-body">
+        <div class="re-buf" style="left:${pct(pe)}%"></div>
+        ${ticks.map((s) => `<i class="re-tick" style="left:${pct(s)}%"></i>`).join('')}
+        ${t >= p.start && t <= p.date ? `<i class="re-today" style="left:${pct(t)}%"></i>` : ''}
+        ${rows}
+      </div>
+    </div>
+    <div class="tl-legend mute small"><span><i class="lg-today"></i>今日</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span>右の帯は仕上げ期間</span></div>
+  </section>
+  <div class="row" style="margin-top:4px"><a class="btn primary" href="#/plan/${p.id}">完了</a><button class="btn" data-act="plan-road-reset" data-p="${p.id}">自動の割り振りに戻す</button></div>`;
+  render({ title: 'ロードマップを編集', back: `/plan/${p.id}`, tab: 'plan', body });
+}
+Object.assign(planActs, {
+  async 'plan-road-reset'(el) {
+    const p = findPlan(el.dataset.p);
+    if (!p || !(await ask('手で動かした期間を、自動の割り振りに戻しますか？', '戻す'))) return;
+    for (const it of p.items) delete it.fixed;
+    planLayout(p); save(); toast('自動の割り振りに戻しました'); route();
+  },
+});
+let roadDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const bar = e.target.closest && e.target.closest('.re-bar');
+  if (!bar) return;
+  const box = bar.closest('.re'), p = findPlan(box.dataset.p), it = p && p.items.find((x) => x.id === bar.dataset.i);
+  if (!it) return;
+  e.preventDefault();
+  bar.setPointerCapture(e.pointerId);
+  const span = Math.max(1, dBetween(p.start, p.date) + 1);
+  roadDrag = { bar, p, it, mode: e.target.dataset.h || 'move', x0: e.clientX, w: box.querySelector('.re-body').getBoundingClientRect().width, span, from: it.from, to: it.to };
+  bar.classList.add('drag');
+});
+document.addEventListener('pointermove', (e) => {
+  const r = roadDrag;
+  if (!r) return;
+  const dd = Math.round(((e.clientX - r.x0) / r.w) * r.span);
+  const lo = r.p.start, hi = examOf(r.p, r.it);
+  let from = r.from, to = r.to;
+  if (r.mode === 'move') {
+    const len = dBetween(r.from, r.to);
+    from = dPlus(r.from, dd); if (from < lo) from = lo;
+    to = dPlus(from, len); if (to > hi) { to = hi; from = dPlus(hi, -len); if (from < lo) from = lo; }
+  } else if (r.mode === 'l') { from = dPlus(r.from, dd); if (from < lo) from = lo; if (from > to) from = to; }
+  else { to = dPlus(r.to, dd); if (to > hi) to = hi; if (to < from) to = from; }
+  r.nf = from; r.nt = to;
+  const pct = (d) => (Math.min(r.span, Math.max(0, dBetween(r.p.start, d))) / r.span) * 100;
+  r.bar.style.left = `${pct(from)}%`; r.bar.style.width = `${pct(dPlus(to, 1)) - pct(from)}%`;
+  r.bar.classList.toggle('end', pct(from) > 55); // 右寄りのバーは、名前を左へ伸ばして画面からはみ出さないようにする
+  r.bar.querySelector('small').textContent = `${mdText(from)}〜${mdText(to)}`;
+});
+const roadUp = () => {
+  const r = roadDrag;
+  if (!r) return;
+  roadDrag = null;
+  r.bar.classList.remove('drag');
+  if (!r.nf || (r.nf === r.it.from && r.nt === r.it.to)) return;
+  r.it.from = r.nf; r.it.to = r.nt; r.it.fixed = true;
+  r.bar.classList.add('fixed');
+  save();
+};
+document.addEventListener('pointerup', roadUp);
+document.addEventListener('pointercancel', roadUp);
 
 /* ---------- 課題モード ----------
    大学の課題（レポート・小論文・発表・プリントなど）を、締切から逆算して進める。
@@ -4315,7 +4404,7 @@ function route() {
   if (p[0] === 'recs') return recsView();
   if (p[0] === 'settings') return settingsView();
   if (p[0] === 'terms') return termsView();
-  if (p[0] === 'plan') return p[1] === 'new' ? planAiView() : p[1] === 'manual' ? planForm(null) : p[1] === 'edit' ? planForm(findPlan(p[2])) : planView(p[1]);
+  if (p[0] === 'plan') return p[1] === 'new' ? planAiView() : p[1] === 'manual' ? planForm(null) : p[1] === 'edit' ? planForm(findPlan(p[2])) : p[1] === 'road' ? planRoadView(findPlan(p[2])) : planView(p[1]);
   if (p[0] === 'tasks') return p[1] === 'new' ? taskForm() : p[1] === 'ai' ? taskAiView() : tasksView();
   if (p[0] === 't' && p[1]) { const t = findTask(p[1]); return t ? taskView(t) : go('/tasks'); }
   go('/');
