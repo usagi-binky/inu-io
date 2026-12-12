@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-121';
+const APP_VERSION = '2026.12.12-122';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3659,7 +3659,7 @@ ${planMats().map((m, i) => { const c = counts(m, allNums(m)); return `${i + 1}. 
 
 ## 決まり
 - type: 大学受験は exam、資格・検定は license、定期テストは term、そのほかは other。
-- plan.date: 試験日（科目ごとにちがうときは、いちばん遅い日）。plan.start: 始める日（指定がなければ今日）。年も必ず書く。
+- plan.date: 仕上げたい日。試験日が科目ごとにちがうときは、いちばん早い日（最初の試験日までに全部仕上げたいため）。plan.start: 始める日（指定がなければ今日）。年も必ず書く。
 - material: 一覧の番号。一覧にない教材は material を null にして、name と count（だいたいの問題数）を書く。使わない教材は items に入れない。
 - subj: 教科（英語・数学・国語・理科・社会など）。資格では分野の名前。
 - role: daily（単語・用語・漢字・一問一答など、毎日少しずつ最後まで）、base（基礎・入門）、drill（演習・標準）、adv（応用・難しめ）、past（過去問・模試・長文など、1回やりきるもの）。
