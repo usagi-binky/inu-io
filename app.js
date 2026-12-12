@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-122';
+const APP_VERSION = '2026.12.12-123';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3276,7 +3276,7 @@ function planCounts(it) {
   if (!m) return { total: +it.count || 0, done: 0 };
   const nums = it.range ? parseRange(it.range, m.count) : allNums(m);
   let done = 0;
-  for (const n of nums) if (getQ(m, n).status !== 'new') done++;
+  for (const n of nums) { const st = getQ(m, n).status; if (st === 'ok' || st === 'auto') done++; } // 「やった」は理解・自動化まで行った分（未理解は入れない）
   return { total: nums.length, done };
 }
 function planLayout(p) {
@@ -3320,14 +3320,17 @@ function planStat(p, it) {
   const nums = m ? (it.range ? parseRange(it.range, m.count) : allNums(m)) : [];
   const total = m ? nums.length : +it.count || 0;
   const t = today();
-  const r = { m, total, done: 0, auto: 0, todayN: 0, know: 0, left: [], phase: 'wait', perDay: 0, until: it.to, nums: [] };
+  const r = { m, total, done: 0, auto: 0, todayN: 0, todayWeak: 0, know: 0, left: [], phase: 'wait', perDay: 0, until: it.to, nums: [] };
   if (!m) return r;
   for (const n of nums) {
     const q = getQ(m, n);
     if (q.status === 'new') { r.left.push(n); continue; }
+    const firstToday = q.first === t || (q.last === t && (q.n || 0) <= 1);
+    if (firstToday) r.todayN++; // 今日はじめて解いた（未理解でも、今日の分には数える）
+    // 「やった」は理解・自動化まで行った分。未理解は残りに入れたまま（復習で理解になったら、やったに入る）
+    if (q.status === 'weak') { if (firstToday) r.todayWeak++; continue; }
     r.done++;
     if (q.status === 'auto') r.auto++;
-    if (q.last === t && (q.n || 0) <= 1) r.todayN++; // 今日はじめて解いた
     if (q.first === t && q.last === t && (q.status === 'ok' || q.status === 'auto')) r.know++; // 今日はじめて出会って「分かる」まで行った（一問一答。復習のカードは数えない）
   }
   const remain = total - r.done;
@@ -3340,7 +3343,7 @@ function planStat(p, it) {
     r.phase = 'redo';
   }
   const days = dBetween(t, r.until) + 1;
-  r.perDay = Math.ceil((remain + r.todayN) / Math.max(1, days));
+  r.perDay = Math.ceil((remain - r.todayWeak + r.todayN) / Math.max(1, days)); // 今日はじめて解いて未理解の分は、残りと今日の分の両方に入っているので1回だけ数える
   r.nums = r.left.slice(0, Math.max(0, r.perDay - r.todayN));
   // 一問一答は、テストの枚数（10・15・20）にそろえて5枚単位に切り上げ（最低10枚）、
   // その日に「分かる」を付けた枚数がそこまで届いたら、今日の分は完了
@@ -3504,6 +3507,8 @@ function planView(id) {
       <p class="mute small">試験日と使う教材を選ぶと、教材ごとのやる期間を割り振って、毎日「今日の新しい問題」を出します。復習はこれまでどおり自動で回ります。</p>
       <div class="row center"><a class="btn primary" href="#/plan/new">AIで作る</a><a class="btn" href="#/plan/manual">自分で入力する</a></div></section>` });
   }
+  // 以前の版は未理解も「やった」に数えていたので、覚えておいた数（base）が今の「やった」より多ければ合わせる
+  for (const it of p.items) if (it.mid && it.base > planCounts(it).done) it.base = planCounts(it).done;
   const stats = p.items.map((it) => planStat(p, it));
   const t = today(), left = dBetween(t, p.date);
   const sum = stats.reduce((a, s) => a + s.total, 0) || 1;
@@ -3529,7 +3534,7 @@ function planView(id) {
     <section class="card"><div class="dash-h"><b>試験日に満月へ</b><span class="mute small">月ごとの予定の進み具合</span></div>${planMoons(p, stats)}</section>
     <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdY(p.start)}〜${mdY(p.date)}　<a class="link-sm" href="#/plan/road/${p.id}">編集</a></span></div>${planTimeline(p, stats)}
       <div class="tl-legend mute small"><span><i class="lg-done"></i>やった</span><span><i class="lg-todo"></i>これから</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span><i class="lg-today"></i>今日</span></div>
-      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線の枠は、まだアプリに入れていない教材（過去問など）です。教材を入れたら、下の教科のカードで「つなぐ」を押すと、ふつうのバーになります。</p></details></section>
+      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分（理解・自動化まで行った分。未理解は入りません）です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線の枠は、まだアプリに入れていない教材（過去問など）です。教材を入れたら、下の教科のカードで「つなぐ」を押すと、ふつうのバーになります。</p></details></section>
     ${planAdvice(p, stats)}
     <div class="section-head"><span class="section-title">教材ごと</span><a class="link-sm" href="#/plan/edit/${p.id}">計画を直す</a></div>
     ${planSubjs(p).map((subj) => `<section class="card plan-list"><div class="dash-h"><b>${esc(subj || 'そのほか')}</b></div>${p.items.map((it, i) => ((it.subj || '') === subj ? planItemRow(p, it, stats[i]) : '')).join('')}</section>`).join('')}
@@ -3643,7 +3648,7 @@ const planPrompt = () => `あなたは学習アプリ「Moon Orbit」で、試�
 6. ほかに伝えたい事情はありますか？（例：部活が8月まで、夏休みに集中したい）
 
 ## 教材の一覧（アプリに入っているもの）
-${planMats().map((m, i) => { const c = counts(m, allNums(m)); return `${i + 1}. ${m.name}（${m.count}${m.deck ? '枚・一問一答' : `問・${m.kind}`}・やった${m.count - c.new}・自動化${c.auto}）`; }).join('\n') || '（まだありません）'}
+${planMats().map((m, i) => { const c = counts(m, allNums(m)); return `${i + 1}. ${m.name}（${m.count}${m.deck ? '枚・一問一答' : `問・${m.kind}`}・やった${c.ok + c.auto}・自動化${c.auto}）`; }).join('\n') || '（まだありません）'}
 
 ## JSONの形式
 \`\`\`json
@@ -3668,7 +3673,7 @@ ${planMats().map((m, i) => { const c = counts(m, allNums(m)); return `${i + 1}. 
 - date: その科目の試験日が plan.date とちがうときだけ（定期テストなど）。ふだんは空。
 - range: 教材の一部だけが範囲のときだけ、問題番号で（例: "1-30"）。定期テストの範囲など。ふだんは空。
 - 同じ教科・同じ範囲・同じ役割の教材が何冊もあるときは、1冊を仕上げるほうがよいと notes で伝える（数学IAと数学IIIC、上巻と下巻のように範囲がちがう教材は別。年度ちがいの過去問は何冊あってもよい）。
-- 一覧の「やった」は1回以上解いた数、「自動化」は身についた数。ほとんど終わっている教材は、次の役割の教材に時間を回すなど、進み具合も考える（期間はアプリが残りの量から計算する）。
+- 一覧の「やった」は理解か自動化まで行った数（未理解は入れない）、「自動化」は身についた数。ほとんど終わっている教材は、次の役割の教材に時間を回すなど、進み具合も考える（期間はアプリが残りの量から計算する）。
 - notes: 計画で工夫したことを、短く3つまで。
 - 出力はJSONのコードブロック1つだけにする。`;
 
