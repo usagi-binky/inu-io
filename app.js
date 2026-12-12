@@ -3787,7 +3787,7 @@ function planRoadView(p) {
   const rows = planSubjs(p).map((subj) => `<div class="re-subj">${esc(subj || 'そのほか')}</div>${p.items.map((it) => {
     if ((it.subj || '') !== subj) return '';
     const m = it.mid ? find(it.mid) : null;
-    return `<div class="re-row"><div class="re-bar ${m ? '' : 'ph'} ${it.fixed ? 'fixed' : ''} ${pct(it.from) > 55 ? 'end' : ''}" data-i="${it.id}" style="left:${pct(it.from)}%;width:${pct(dPlus(it.to, 1)) - pct(it.from)}%">
+    return `<div class="re-row"><div class="re-bar ${m ? '' : 'ph'} ${it.fixed ? 'fixed' : ''}" data-i="${it.id}" style="left:${pct(it.from)}%;width:${pct(dPlus(it.to, 1)) - pct(it.from)}%">
       <i class="re-h l" data-h="l"></i><span class="re-t"><b>${esc(m ? m.name : it.name)}</b><small>${mdText(it.from)}〜${mdText(it.to)}</small></span><i class="re-h r" data-h="r"></i></div></div>`;
   }).join('')}`).join('');
   const body = `<section class="card">
@@ -3841,7 +3841,6 @@ document.addEventListener('pointermove', (e) => {
   r.nf = from; r.nt = to;
   const pct = (d) => (Math.min(r.span, Math.max(0, dBetween(r.p.start, d))) / r.span) * 100;
   r.bar.style.left = `${pct(from)}%`; r.bar.style.width = `${pct(dPlus(to, 1)) - pct(from)}%`;
-  r.bar.classList.toggle('end', pct(from) > 55); // 右寄りのバーは、名前を左へ伸ばして画面からはみ出さないようにする
   r.bar.querySelector('small').textContent = `${mdText(from)}〜${mdText(to)}`;
 });
 const roadUp = () => {
