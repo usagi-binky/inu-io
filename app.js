@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-115';
+const APP_VERSION = '2026.12.12-116';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3474,7 +3474,8 @@ function planAdvice(p, stats) {
   const by = {};
   // 「数学IA」と「数学IIIC」、「上巻」と「下巻」のように範囲がちがう教材は、同じ役割でも別ものとして数える
   p.items.forEach((it, i) => { const k = `${it.subj || ''}|${it.role}|${planPart((stats[i] && stats[i].m) ? stats[i].m.name : it.name)}`; (by[k] = by[k] || []).push(it); });
-  for (const k in by) if (by[k].length > 1) { const it = by[k][0]; out.push(`${it.subj ? `${esc(it.subj)}の` : ''}「${roleOf(it).short}」の教材が${by[k].length}冊あります。1冊を仕上げるほうが、力になりやすいです。`); }
+  // 過去問は年度ごとに何冊あってもよいので数えない
+  for (const k in by) if (by[k].length > 1 && by[k][0].role !== 'past') { const it = by[k][0]; out.push(`${it.subj ? `${esc(it.subj)}の` : ''}「${roleOf(it).short}」の教材が${by[k].length}冊あります。1冊を仕上げるほうが、力になりやすいです。`); }
   const q = stats.reduce((a, s) => a + (s.m && !s.m.deck ? s.perDay : 0), 0);
   if (q > 40) out.push(`問題は1日 ${q}問のペースです。教材を絞ると、1冊ずつ仕上げられます。`);
   return out.map((x) => `<div class="warn" style="margin:0">${x}</div>`).join('');
@@ -3650,7 +3651,7 @@ ${planMats().map((m, i) => { const c = counts(m, allNums(m)); return `${i + 1}. 
 - begin: その教材を始めるのを遅らせたいときだけ、始める日（例: 部活が終わる日の翌日）。ふだんは空。
 - date: その科目の試験日が plan.date とちがうときだけ（定期テストなど）。ふだんは空。
 - range: 教材の一部だけが範囲のときだけ、問題番号で（例: "1-30"）。定期テストの範囲など。ふだんは空。
-- 同じ教科・同じ範囲・同じ役割の教材が何冊もあるときは、1冊を仕上げるほうがよいと notes で伝える（数学IAと数学IIIC、上巻と下巻のように範囲がちがう教材は別）。
+- 同じ教科・同じ範囲・同じ役割の教材が何冊もあるときは、1冊を仕上げるほうがよいと notes で伝える（数学IAと数学IIIC、上巻と下巻のように範囲がちがう教材は別。年度ちがいの過去問は何冊あってもよい）。
 - 一覧の「やった」は1回以上解いた数、「自動化」は身についた数。ほとんど終わっている教材は、次の役割の教材に時間を回すなど、進み具合も考える（期間はアプリが残りの量から計算する）。
 - notes: 計画で工夫したことを、短く3つまで。
 - 出力はJSONのコードブロック1つだけにする。`;
