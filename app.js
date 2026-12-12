@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-120';
+const APP_VERSION = '2026.12.12-121';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3519,7 +3519,7 @@ function planView(id) {
     <section class="card dash-hero plan-hero">
       <div class="knob"><div class="knob-in"><b>${Math.max(0, left)}</b><span>${left > 0 ? '日後が試験' : '今日が試験'}</span></div></div>
       <div class="dash-side"><div class="mute small plan-name">${esc(p.name)}</div><div class="mute small">試験 ${mdY(p.date)}</div>
-        <div class="dash-msg">${inBuf ? '仕上げの期間です。復習を回しましょう' : t < p.start ? `${mdY(p.start)} から始まります` : `${mdY(planEnd(p))} までに1周`}</div>
+        <div class="dash-msg">${inBuf ? '仕上げの期間です。復習を回しましょう' : t < p.start ? `${mdY(p.start)} から始まります` : `${mdY(p.date)} までに自動化`}</div>
         <div class="prow"><span class="mute small">やった</span><div class="pbar"><i class="done" style="width:${(done / sum) * 100}%"></i><u style="left:${aim * 100}%" title="今日の目安"></u></div><span class="small">${Math.round((done / sum) * 100)}%</span></div>
         <div class="prow"><span class="mute small">自動化</span>${miniBar(auto, autoSum, 'auto')}<span class="small">${Math.round((auto / autoSum) * 100)}%</span></div>
       </div>
