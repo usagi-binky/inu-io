@@ -776,3 +776,14 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .re-h.l { left: -2px; } .re-h.r { right: -2px; }
 .re-h::after { content: ''; position: absolute; top: 9px; bottom: 9px; left: 5px; width: 2px; border-radius: 1px; background: var(--deep); opacity: .45; }
 .re { overflow: hidden; }
+
+/* 数式表示（KaTeX）: 長い式はカードの中で横スクロールし、画面からはみ出さない */
+.dk-q .katex, .dk-a .katex { font-size: 1.02em; }
+.dk-q, .dk-a { overflow-x: auto; }
+.dk-q .katex-display, .dk-a .katex-display { margin: 0.4em 0; overflow-x: auto; overflow-y: hidden; }
+
+.book-head { margin-top: 14px; padding: 8px 2px 6px; font-weight: 700; font-size: 15px; border-bottom: 2px solid var(--line); }
+.book-head:first-child { margin-top: 2px; }
+.sel-book, .sel-ch { display: flex; align-items: center; gap: 8px; padding: 6px 2px; cursor: pointer; }
+.sel-ch { padding-left: 24px; }
+.sel-book input, .sel-ch input { width: 18px; height: 18px; flex: none; accent-color: var(--btn); }

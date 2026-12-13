@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.13-127';
+const APP_VERSION = '2026.12.13-130';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -176,6 +176,21 @@ applyTheme();
 /* ---------- utils ---------- */
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* ---------- 数式表示（KaTeX） ----------
+   カードの $...$（文中）・$$...$$（別行）を KaTeX で表示する。KaTeX は vendor/katex/ に
+   ローカルに入れてあり、外のサイトや API にはつながらない。設定の「表示」で切ると、
+   以前と同じただの文字になる。$ の外の文字は esc() で逃がすので、HTML は入らない。 */
+const mathOn = () => theme.math !== 'off' && typeof window !== 'undefined' && !!window.katex;
+function mathHtml(s) {
+  const text = String(s ?? '');
+  if (!mathOn() || !/\$/.test(text)) return esc(text);
+  return text.split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g).map((p) => {
+    const m = p.match(/^\$\$([\s\S]+?)\$\$$/) || p.match(/^\$([^$\n]+?)\$$/);
+    if (!m) return esc(p);
+    try { return window.katex.renderToString(m[1], { throwOnError: false, displayMode: p.startsWith('$$') }); }
+    catch (e) { return esc(p); }
+  }).join('');
+}
 const uid = () => Math.random().toString(36).slice(2, 9);
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -541,8 +556,8 @@ function syncDock() {
   if (t.mode === 'practice') {
     const q = getQ(t.m, t.n);
     const has = q.at != null;
-    btns = `<button class="btn sm" data-act="au-jump" ${has ? '' : 'disabled'}>問${t.n}の頭へ${has ? `（${fmtSec(q.at)}）` : ''}</button>
-      <button class="btn sm" data-act="au-reg">今の位置を問${t.n}の頭に登録</button>`;
+    btns = `<button class="btn sm" data-act="au-jump" ${has ? '' : 'disabled'}>問${dispNum(t.m, t.n)}の頭へ${has ? `（${fmtSec(q.at)}）` : ''}</button>
+      <button class="btn sm" data-act="au-reg">今の位置を問${dispNum(t.m, t.n)}の頭に登録</button>`;
     // 問題が変わったら止めて、その問題の頭へ移る
     const key = `${session.sid}:${session.i}`;
     if (au.qkey !== key) { au.qkey = key; au.el.pause(); if (has) seekAudio(q.at); }
@@ -940,6 +955,101 @@ function parseRange(str, max) {
       for (let i = Math.max(1, a); i <= Math.min(max, b); i++) set.add(i);
     });
   return [...set].sort((x, y) => x - y);
+}
+
+/* 表示用の問題番号。章がある教材では「章-章内番号」（例：2-1）で出し、
+   章に book がある教材では「本-本内番号」（例：A-1）で出す。
+   章がない教材や、どの章の範囲にも入らない番号は通し番号のまま出す。
+   表示だけの関数で、保存・判定・復習のキー（通し番号 n）には触らない。 */
+const _dispCache = new WeakMap(); // 教材オブジェクト -> {fp, segs}
+function dispSegs(m) {
+  const chs = (m && m.chapters) || [];
+  let fp = (m ? m.count : 0) + '|';
+  for (const c of chs) {
+    fp += (c.book || '') + '/' + (c.name || '') + '/';
+    for (const it of c.items || []) fp += (it.range || '') + ',';
+    fp += ';';
+  }
+  const hit = _dispCache.get(m);
+  if (hit && hit.fp === fp) return hit.segs;
+  const segs = [];
+  for (let ci = 0; ci < chs.length; ci++) {
+    const set = new Set();
+    for (const it of chs[ci].items || []) for (const n of parseRange(it.range, m.count)) set.add(n);
+    if (!set.size) continue;
+    segs.push({ ci, set, lo: Math.min(...set) });
+  }
+  const bookMin = {};
+  for (const s of segs) {
+    const b = chs[s.ci].book;
+    if (!b) continue;
+    if (bookMin[b] === undefined || s.lo < bookMin[b]) bookMin[b] = s.lo;
+  }
+  for (const s of segs) {
+    const b = chs[s.ci].book || '';
+    s.book = b;
+    s.base = b ? bookMin[b] : s.lo;
+    s.short = b ? (String(b).replace(/^数学/, '') || String(b)) : '';
+  }
+  _dispCache.set(m, { fp, segs });
+  return segs;
+}
+function dispNum(m, n) {
+  n = +n;
+  for (const s of dispSegs(m)) {
+    if (s.set.has(n)) return s.book ? `${s.short}-${n - s.base + 1}` : `${s.ci + 1}-${n - s.lo + 1}`;
+  }
+  return String(n);
+}
+
+/* ---------- 本・章の選択（まとめた教材用） ---------- */
+// 章を本ごとにまとめる（連続する同じ book を1グループに）。book のない章は1章ずつ。
+function bookGroups(m) {
+  const groups = [];
+  (m.chapters || []).forEach((c, ci) => {
+    const b = c.book || '';
+    const last = groups[groups.length - 1];
+    if (b && last && last.book === b) last.chapters.push(ci);
+    else groups.push({ book: b, chapters: [ci] });
+  });
+  return groups;
+}
+// 章に含まれる問題番号の一覧
+function chapterNums(m, ci) {
+  const c = (m.chapters || [])[ci];
+  if (!c) return [];
+  const set = new Set();
+  for (const it of c.items || []) for (const n of parseRange(it.range, m.count)) set.add(n);
+  return [...set].sort((a, b) => a - b);
+}
+// 選ばれている章の index 一覧。未設定（m.selCh が配列でない）＝全て選択。
+function selChapters(m) {
+  const chs = m.chapters || [];
+  if (!Array.isArray(m.selCh)) return chs.map((_, i) => i);
+  return [...new Set(m.selCh.filter((i) => Number.isInteger(i) && i >= 0 && i < chs.length))].sort((a, b) => a - b);
+}
+// 選ばれている章に含まれる問題番号の一覧（ソート済み・重複なし）
+function selNums(m) {
+  const set = new Set();
+  for (const ci of selChapters(m)) for (const n of chapterNums(m, ci)) set.add(n);
+  return [...set].sort((a, b) => a - b);
+}
+// 問題番号→章 index の対応表（どの章にも属さない番号は入らない）
+function numChapterMap(m) {
+  const map = new Map();
+  (m.chapters || []).forEach((c, ci) => { for (const n of chapterNums(m, ci)) if (!map.has(n)) map.set(n, ci); });
+  return map;
+}
+// 本のチェックボックスの半選択（indeterminate）状態を合わせる
+function syncSelBookState() {
+  document.querySelectorAll('input[data-selbook]').forEach((cb) => {
+    const m = find(cb.dataset.m); if (!m) return;
+    const g = bookGroups(m).find((x) => x.book === cb.dataset.selbook);
+    if (!g) return;
+    const sel = selChapters(m);
+    const n = g.chapters.filter((ci) => sel.includes(ci)).length;
+    cb.indeterminate = n > 0 && n < g.chapters.length;
+  });
 }
 
 /* 判定の分類（未理解／理解／自動化）と連続回数
@@ -1413,6 +1523,7 @@ function render({ title, back, tab, body, actions = '' }) {
   recGuard();
   syncDock();
   mountRecs($app);
+  syncSelBookState();
 }
 function tabbar(cur) {
   // 下のタブ: 教材・課題・計画は、設定の「出す・出さない」だけで決める。出すにすれば、何も入っていなくてもタブに出る
@@ -1464,7 +1575,7 @@ function dashToday(due, side = '', plan = '') {
     const m = find(x.mid), q = getQ(m, x.n);
     return `<button class="qrow ${q.status === 'weak' ? '' : 'alt'}" data-act="practice-queue" data-m="${m.id}" data-n="${x.n}">
       <span class="dotp"><i class="dot ${q.status}"></i></span>
-      <span class="qmain"><b>${esc(m.name)} 問${x.n}</b><small>${esc(q.title || '') || STATUS[q.status]}</small></span>
+      <span class="qmain"><b>${esc(m.name)} 問${dispNum(m, x.n)}</b><small>${esc(q.title || '') || STATUS[q.status]}</small></span>
       <span class="badge s-${q.status}">${STATUS[q.status]}</span></button>`;
   }).join('');
   return `<div class="dash">
@@ -1629,12 +1740,44 @@ function detail(m, tab) {
     </div>
     ${examOn(m) ? `<a class="btn block" href="#/exam/${m.id}">本番モードで解く${m.examMin ? `（${m.examMin}分）` : ''}</a>` : ''}` : ''}
     ${matLang(m) && !m.deck ? `<a class="btn block" href="#/words/${langOf(m).code}"><span style="display:block;text-align:center">単語ストック${wordCount(m) ? ` ${wordCount(m)}語` : ''}<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">勉強中に拾った単語を溜めて、AIで意味をつける</span></span></a>` : ''}
+    ${selSection(m)}
     ${m.deck ? (m.count ? '' : questionsView(m, u, c)) : tab === 'q' ? questionsView(m, u, c) : mapView(m, u)}
     ${m.deck ? deckEditor(m) : ''}`;
   render({
     title: m.name, back: '/mats', body,
     actions: `<a class="icon-btn" href="#/m/${m.id}/edit" aria-label="教材の設定">⚙</a>`,
   });
+}
+
+/* 本・章を選んで演習する欄（まとめた教材用）。2章以上ある教材だけに出す。 */
+function selSection(m) {
+  const chs = m.chapters || [];
+  if (m.deck || !m.count || chs.length < 2) return '';
+  const sel = selChapters(m);
+  const selSet = new Set(sel);
+  const total = selNums(m).length;
+  const rows = bookGroups(m).map((g) => {
+    const bookRow = g.book ? (() => {
+      const cnt = g.chapters.reduce((a, ci) => a + chapterNums(m, ci).length, 0);
+      const all = g.chapters.every((ci) => selSet.has(ci));
+      return `<label class="sel-book"><input type="checkbox" data-m="${m.id}" data-selbook="${esc(g.book)}" ${all ? 'checked' : ''}><b>${esc(g.book)}</b><span class="mute small">${cnt}問</span></label>`;
+    })() : '';
+    const chRows = g.chapters.map((ci) => {
+      const ch = chs[ci];
+      return `<label class="sel-ch"><input type="checkbox" data-m="${m.id}" data-selch="${ci}" ${selSet.has(ci) ? 'checked' : ''}><span>${esc(ch.name)}</span><span class="mute small">${chapterNums(m, ci).length}問</span></label>`;
+    }).join('');
+    return bookRow + chRows;
+  }).join('');
+  return `<section class="card">
+    <div class="panel-title" style="font-size:15px">本・章を選んで演習</div>
+    <div class="mute small">チェックした本・章だけが演習の対象になります。選んでいない章の問題は一覧で薄く表示されます。</div>
+    <div style="margin-top:8px">${rows}</div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" data-act="practice-sel" data-m="${m.id}" ${total ? '' : 'disabled'}>選んだ範囲で演習（${total}問）</button>
+      <button class="btn" data-act="sel-all" data-m="${m.id}">すべて選択</button>
+      <button class="btn" data-act="sel-clear" data-m="${m.id}">選択をクリア</button>
+    </div>
+  </section>`;
 }
 
 function questionsView(m, u, c) {
@@ -1650,13 +1793,17 @@ function questionsView(m, u, c) {
   }
   const t = today();
   const chip = (s, label, n) => `<button class="chip ${u.filter === s ? 'on' : ''}" data-act="filter" data-m="${m.id}" data-s="${s}"><i class="dot ${s}"></i>${label} ${n}</button>`;
+  const hasSel = (m.chapters || []).length >= 2;
+  const numCh = hasSel ? numChapterMap(m) : null;
+  const selSet = hasSel ? new Set(selChapters(m)) : null;
   const cells = allNums(m).map((n) => {
     const q = getQ(m, n);
     const cls = ['cell', 's-' + q.status];
     if (u.filter && u.filter !== q.status) cls.push('dim');
+    if (hasSel && numCh.has(n) && !selSet.has(numCh.get(n))) cls.push('dim');
     if (u.sel === n) cls.push('sel');
     if (q.due && q.due <= t) cls.push('due');
-    return `<button class="${cls.join(' ')}" data-act="pick-q" data-m="${m.id}" data-n="${n}">${n}</button>`;
+    return `<button class="${cls.join(' ')}" data-act="pick-q" data-m="${m.id}" data-n="${n}">${dispNum(m, n)}</button>`;
   }).join('');
   return `
     <div class="chips">${chip('weak', '未理解', c.weak)}${chip('ok', '理解', c.ok)}${chip('auto', '自動化', c.auto)}${chip('new', '未着手', c.new)}</div>
@@ -1678,8 +1825,8 @@ function questionPanel(m, n) {
   const hasPdf = m.pdf && (m.pdf.q || m.pdf.a);
   return `<section class="card" data-qpanel>
     <div class="mute small">選択中</div>
-    <div class="panel-title">問${n} ${q.title ? esc(q.title) : ''}</div>
-    ${m.deck ? `<div class="small" style="margin-bottom:6px">答え: <b>${esc(dkCard(m, n).a) || '—'}</b></div>
+    <div class="panel-title">問${dispNum(m, n)} ${q.title ? esc(q.title) : ''}</div>
+    ${m.deck ? `<div class="small" style="margin-bottom:6px">答え: <b>${mathHtml(dkCard(m, n).a) || '—'}</b></div>
       ${q.c1 ? `<div class="mute small" style="margin-bottom:6px">前回のテスト: 答える前 ${DK[q.c1].name} → 答えを見て ${DK[q.c2].name}${q.over ? ` ・ 過信 ${q.over}回` : ''}</div>` : ''}` : ''}
     <div class="meta"><span>${esc(STATUS[q.status])}</span><span>最終演習 ${agoText(q.last)}</span><span>次回 ${q.due ? dueText(q.due) : '—'}</span><span>演習 ${q.n || 0}回</span><span>連続理解 ${q.streak || 0}</span></div>
     ${timerOn(m) ? timeInfo(q, m, n) : ''}
@@ -1781,7 +1928,9 @@ function mapView(m, u) {
     : `<section class="card empty"><h2>範囲マップはまだ空です</h2>
         <p>章と項目を作って、演習PDFなどの問題を紐づけると、項目ごとの自動化の進み具合が見えて、演習中に該当項目のページへすぐ戻れます。</p></section>`;
 
-  const tree = chs.map((ch) => `
+  const tree = bookGroups(m).map((g) => {
+    const head = g.book ? `<div class="book-head"><span>${esc(g.book)}</span></div>` : '';
+    return head + g.chapters.map((ci) => { const ch = chs[ci]; return `
     <div class="chapter">
       <div class="chapter-head"><span>${esc(ch.name)}</span><button data-act="del-chapter" data-m="${m.id}" data-c="${ch.id}">章を削除</button></div>
       ${ch.items.map((it) => {
@@ -1795,7 +1944,8 @@ function mapView(m, u) {
             <span class="sub">${total ? `問題${total}` : '問題なし'}</span>
             ${pct === null ? '' : `<span class="sub">自動化${pct}%</span>`}</span></span></button>`;
       }).join('')}
-    </div>`).join('');
+    </div>`; }).join('');
+  }).join('');
 
   const panel = sel ? itemPanel(m, sel) : '';
   const chapterOptions = chs.map((c) => `<option value="${esc(c.name)}"></option>`).join('');
@@ -1821,7 +1971,7 @@ function itemQGrid(m, it) {
   const t = today();
   const rows = itemTargets(m, it).map(({ m: lm, nums }) => `<div class="mute small" style="margin:8px 0 4px">${esc(lm.name)}</div>
     <div class="grid">${nums.map((n) => { const q = getQ(lm, n);
-      return `<button class="cell s-${q.status}${q.due && q.due <= t ? ' due' : ''}" data-act="goto-q" data-m="${lm.id}" data-n="${n}">${n}</button>`; }).join('')}</div>`).join('');
+      return `<button class="cell s-${q.status}${q.due && q.due <= t ? ' due' : ''}" data-act="goto-q" data-m="${lm.id}" data-n="${n}">${dispNum(lm, n)}</button>`; }).join('')}</div>`).join('');
   return rows ? `<label>この項目の問題（タップで問題の詳細へ）</label>${rows}` : '';
 }
 
@@ -2223,7 +2373,7 @@ function parseAi(text) {
       : (count ? '問題集' : '参考書');
     const name = clip(x.name, 80) || `教材${i + 1}`;
     const chapters = (Array.isArray(x.chapters) ? x.chapters : []).slice(0, 200).map((c) => ({
-      id: uid(), name: clip(c.name, 80) || '未分類',
+      id: uid(), name: clip(c.name, 80) || '未分類', book: clip(c.book, 20),
       items: (Array.isArray(c.items) ? c.items : []).slice(0, 300).map((it) => ({
         id: uid(), name: clip(it.name, 120) || '項目',
         range: count ? clip(it.range, 200) : '',
@@ -2300,7 +2450,7 @@ function aiView() {
         return `<div class="ai-mat"><div class="mat-name">${esc(m.name)}</div>
           <div class="mute small">${m.deck ? `一問一答 ・ ${m.count}枚` : `${esc(m.kind)}${m.count ? ` ・ ${m.count}問` : ''}`}${m.chapters.length ? ` ・ ${m.chapters.length}章 ${items}項目` : ''}</div>
           ${m.chapters.length ? `<details><summary class="mute small">範囲マップを見る</summary><div class="ai-toc">${m.chapters.map((c) => `<b>${esc(c.name)}</b>${c.items.map((it) => `<div>・${esc(it.name)}${it.links.length ? ' <span class="badge s-ok">紐づけあり</span>' : ''}</div>`).join('')}`).join('')}</div></details>` : ''}
-          ${m.deck ? `<details><summary class="mute small">カードを見る</summary><div class="ai-toc">${m.cards.slice(0, 30).map((c) => `<div>・${esc(c.q)} → ${esc(c.a) || '（空）'}</div>`).join('')}${m.cards.length > 30 ? `<div class="mute">ほか${m.cards.length - 30}枚</div>` : ''}</div></details>` : state.materials.some((x) => !x.deck) ? target : ''}
+          ${m.deck ? `<details><summary class="mute small">カードを見る</summary><div class="ai-toc">${m.cards.slice(0, 30).map((c) => `<div>・${mathHtml(c.q)} → ${mathHtml(c.a) || '（空）'}</div>`).join('')}${m.cards.length > 30 ? `<div class="mute">ほか${m.cards.length - 30}枚</div>` : ''}</div></details>` : state.materials.some((x) => !x.deck) ? target : ''}
           ${m.deck || !m.count ? '' : `<label>もう解いた問題（任意）</label><input class="inp" name="aisolved_${i}" placeholder="例: 1-120, 135">
             <p class="mute small" style="margin:2px 0 0">このアプリを使う前に解いた問題は、最初から「理解」になります（まだ判定していない問題だけ。復習日は2週間に散らします）。</p>`}
           ${m.deck ? '' : m.count ? `<label>問題PDF（任意）</label><input class="inp" type="file" name="aipdf_${i}_q" accept="application/pdf">
@@ -2551,9 +2701,9 @@ function deckRun(m) {
   const rows = dk.order.map((n) => {
     const c = dkCard(m, n);
     return asking
-      ? `<div ${dkRowAttr(n, cs[n])}>${spkBtn(m, n, 'q')}<div class="dk-q">${esc(c.q)}</div>${dkBtn(cs[n])}</div>`
+      ? `<div ${dkRowAttr(n, cs[n])}>${spkBtn(m, n, 'q')}<div class="dk-q">${mathHtml(c.q)}</div>${dkBtn(cs[n])}</div>`
       : `<div ${dkRowAttr(n, cs[n])}>${spkBtn(m, n, 'a') || spkBtn(m, n, 'q')}<i class="dk-dot c-${dk.c1[n]}" title="答える前: ${DK[dk.c1[n]].name}"></i>
-          <div class="dk-q"><div class="dk-a">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${esc(c.q)}</div></div>${dkBtn(cs[n])}</div>`;
+          <div class="dk-q"><div class="dk-a">${c.a ? mathHtml(c.a) : '<span class="mute">（答えが空です）</span>'}</div><div class="dk-sub">${mathHtml(c.q)}</div></div>${dkBtn(cs[n])}</div>`;
   }).join('');
   const speakAll = speechOn(m, 'q') || (speechOn(m, 'a') && !asking)
     ? `<div class="row" style="justify-content:center"><button class="chip" data-act="dk-speak-all">▶︎ 全部読み上げる</button></div>` : '';
@@ -2599,7 +2749,7 @@ function dkSum(m) {
   const by = (c) => ns.filter((n) => dk.res[n] && dk.res[n].c2 === c);
   const over = ns.filter((n) => dk.res[n] && dk.res[n].c1 === 'g' && dk.res[n].c2 !== 'g');
   const row = (n, tag) => { const c = dkCard(m, n); return `<div class="dk-srow" data-act="dk-peek">
-      <div class="dk-q">${esc(c.q)}</div><div class="dk-a dk-hide">${c.a ? esc(c.a) : '<span class="mute">（答えが空です）</span>'}</div>${tag || ''}</div>`; };
+      <div class="dk-q">${mathHtml(c.q)}</div><div class="dk-a dk-hide">${c.a ? mathHtml(c.a) : '<span class="mute">（答えが空です）</span>'}</div>${tag || ''}</div>`; };
   const sec = (c) => { const l = by(c); return l.length ? `<section class="card"><div class="dk-sh"><span><i class="dk-dot c-${c}"></i><b>${DK[c].name}</b> ${l.length}問</span>
       ${c === 'g' ? '' : `<button class="btn sm" data-act="dk-retest" data-c="${c}">この色だけテスト</button>`}</div>${l.map((n) => row(n)).join('')}</section>` : ''; };
   const hide = ui.dk.hide !== false;
@@ -2681,10 +2831,10 @@ function titlesView(m) {
   const rows = u.rows;
   const preview = rows ? (rows.length ? `<section class="card"><form data-form="titles-apply" data-m="${m.id}">
       <div class="panel-title" style="font-size:15px">③ 確認して入れる</div>
-      <p class="mute small" style="margin:4px 0 8px">${rows.length}問（問${rows[0].n}〜${rows[rows.length - 1].n}）。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。${u.out ? `<br>問題数（${m.count}問）の範囲にない番号が${u.out}件あったので、外しました。` : ''}</p>
+      <p class="mute small" style="margin:4px 0 8px">${rows.length}問（問${dispNum(m, rows[0].n)}〜${dispNum(m, rows[rows.length - 1].n)}）。読み取り間違いはここで直せます。いらない行は「外す」にチェックしてください。${u.out ? `<br>問題数（${m.count}問）の範囲にない番号が${u.out}件あったので、外しました。` : ''}</p>
       <div class="dk-prev">${rows.map((r) => { const old = (getQ(m, r.n).title || '').trim(); return `<div class="dk-prow">
-        <div class="small"><b>問${r.n}</b>${old && old !== r.title ? ` <span class="mute">今: ${esc(old)}</span>` : ''}</div>
-        <input class="inp" name="t_${r.n}" value="${esc(r.title)}" maxlength="60" aria-label="問${r.n}の見出し">
+        <div class="small"><b>問${dispNum(m, r.n)}</b>${old && old !== r.title ? ` <span class="mute">今: ${esc(old)}</span>` : ''}</div>
+        <input class="inp" name="t_${r.n}" value="${esc(r.title)}" maxlength="60" aria-label="問${dispNum(m, r.n)}の見出し">
         <label class="check dk-skip"><input type="checkbox" name="x_${r.n}" value="1"> 外す</label></div>`; }).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">見出しを入れる</button></div>
     </form></section>` : '<div class="warn">読み取れませんでした。AIが出したJSONを、そのまま貼り付けてください（「63｜確率変数の期待値」の行でも読めます）。</div>') : '';
@@ -2891,15 +3041,15 @@ function examRun(m) {
   const n = exam.cur;
   const q = getQ(m, n);
   const hasQ = !!(m.pdf && m.pdf.q);
-  const nav = allNums(m).map((k) => `<button class="cell ${k === n ? 'sel' : ''} ${exam.times[k] ? 's-ok' : 's-new'}" data-act="exam-go" data-n="${k}">${k}</button>`).join('');
+  const nav = allNums(m).map((k) => `<button class="cell ${k === n ? 'sel' : ''} ${exam.times[k] ? 's-ok' : 's-new'}" data-act="exam-go" data-n="${k}">${dispNum(m, k)}</button>`).join('');
   render({
     title: '本番モード',
     actions: '<button class="icon-btn" data-act="exam-quit" aria-label="中断">×</button>',
     body: `<div class="timer exam-clock" id="exam-clock"><span class="tm-main"></span><span class="tm-sub"></span><i class="tm-bar"><b></b></i></div>
       <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-        <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>
+        <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${dispNum(m, n)} ${q.title ? esc(q.title) : ''}</div></div>
         <span class="mute small" id="exam-q"></span></div></section>
-      ${hasQ ? viewerHtml('q', '問題PDF', true, m) : '<section class="card q-card"><div class="q-num">問' + n + '</div><div class="mute small">紙やKindleで解いてください</div></section>'}
+      ${hasQ ? viewerHtml('q', '問題PDF', true, m) : '<section class="card q-card"><div class="q-num">問' + dispNum(m, n) + '</div><div class="mute small">紙やKindleで解いてください</div></section>'}
       ${m.rec ? `<section class="card" id="rec-card">${recCardInner(m, n)}</section>` : ''}
       <div class="row grow"><button class="btn" data-act="exam-go" data-n="${n - 1}" ${n > 1 ? '' : 'disabled'}>‹ 前の問題</button><button class="btn" data-act="exam-go" data-n="${n + 1}" ${n < m.count ? '' : 'disabled'}>次の問題 ›</button></div>
       <details class="card fold"><summary class="mute small">問題を選ぶ（色付き＝開いた問題）</summary><div class="grid" style="margin-top:8px">${nav}</div></details>
@@ -2941,7 +3091,7 @@ function examReview(m) {
     const pick = exam.picks[n];
     const btn = (s) => `<button class="${pick === s ? 'on' : ''}" data-act="exam-pick" data-n="${n}" data-s="${s}">${STATUS[s]}</button>`;
     return `<div class="ex-row">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>問${n}${q.title ? ` <span class="mute small">${esc(q.title)}</span>` : ''}</b>
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>問${dispNum(m, n)}${q.title ? ` <span class="mute small">${esc(q.title)}</span>` : ''}</b>
         <span class="small ${over ? 'ex-over' : 'mute'}">${!t ? '開いてない' : hide ? (g ? (over ? '目安より長い' : '目安以内') : '記録') : `${fmtSec(t)}${g ? ` ／ 目安 ${fmtSec(g)}` : ''}`}</span></div>
       ${hide ? '' : `<i class="ex-bar ${over ? 'over' : ''}"><b style="width:${(t / max) * 100}%"></b></i>`}
       ${recList(m, n, since)}
@@ -2989,15 +3139,15 @@ function practice() {
   const head = hasQ
     ? `<section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between">
         <div><div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
-        <div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>${prev}</div></section>
+        <div class="panel-title" style="margin:0">問${dispNum(m, n)} ${q.title ? esc(q.title) : ''}</div></div>${prev}</div></section>
       ${viewerHtml('q', '問題PDF', false, m)}`
     : `<section class="card q-card">
         <div class="mute small">${esc(m.name)}${q.loc ? ' ・ ' + esc(q.loc) : ''}</div>
-        <div class="q-num">問${n}</div>
-        <div>${m.deck ? `${esc(dkCard(m, n).q)} ${spkBtn(m, n, 'q')}` : q.title ? esc(q.title) : '&nbsp;'}</div>
+        <div class="q-num">問${dispNum(m, n)}</div>
+        <div>${m.deck ? `${mathHtml(dkCard(m, n).q)} ${spkBtn(m, n, 'q')}` : q.title ? esc(q.title) : '&nbsp;'}</div>
         <div class="row center" style="margin-top:8px">${prev}</div></section>
       ${m.deck ? `<button class="btn block" data-act="deck-reveal">答えを見る</button>
-        <section class="card q-card" id="deck-ans" hidden><div class="dk-a">${esc(dkCard(m, n).a) || '<span class="mute">（答えが空です）</span>'} ${spkBtn(m, n, 'a')}</div></section>`
+        <section class="card q-card" id="deck-ans" hidden><div class="dk-a">${mathHtml(dkCard(m, n).a) || '<span class="mute">（答えが空です）</span>'} ${spkBtn(m, n, 'a')}</div></section>`
       : '<div class="mute small" style="text-align:center">紙やKindleで解いてから判定を選んでください</div>'}`;
   const body = `
     <div class="progress"><i style="width:${pct}%"></i></div>
@@ -3095,7 +3245,7 @@ function notesView() {
   f.sel = f.sel.filter((k) => keys.includes(k));
 
   const copyText = rows.filter((r) => f.sel.includes(r.key))
-    .map((r) => `【問${r.n}】${r.q.title ? '要約: ' + r.q.title : r.m.name}\n→ 自分のメモ：${r.q.memo || '（メモなし）'}`).join('\n\n');
+    .map((r) => `【問${dispNum(r.m, r.n)}】${r.q.title ? '要約: ' + r.q.title : r.m.name}\n→ 自分のメモ：${r.q.memo || '（メモなし）'}`).join('\n\n');
 
   const chip = (act, k, v, label) => `<button class="chip ${f[k] === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${esc(label)}</button>`;
   const nRec = state.materials.reduce((a, m) => a + recCount(m), 0);
@@ -3107,7 +3257,7 @@ function notesView() {
     <section class="card">
       ${rows.length ? rows.map((r) => `<label class="note-item" style="margin:0;color:inherit;font-size:inherit">
           <input type="checkbox" data-act="nsel" data-k="${r.key}" ${f.sel.includes(r.key) ? 'checked' : ''}>
-          <div><div class="t">問${r.n} ${r.q.title ? esc(r.q.title) : ''} <span class="badge s-${r.q.status}">${STATUS[r.q.status]}</span></div>
+          <div><div class="t">問${dispNum(r.m, r.n)} ${r.q.title ? esc(r.q.title) : ''} <span class="badge s-${r.q.status}">${STATUS[r.q.status]}</span></div>
           <div class="m">${r.q.memo ? esc(r.q.memo) : '（メモなし）'}</div>
           <div class="mute small">${esc(r.m.name)} ・ ${agoText(r.q.last)}</div></div></label>`).join('')
         : '<div class="mute" style="text-align:center;padding:14px 0">該当する問題はありません</div>'}
@@ -3145,7 +3295,7 @@ function recsView() {
     <div class="chips"><span class="mute small" style="align-self:center">期間</span>${chip('rf-p', 'p', 'today', '今日')}${chip('rf-p', 'p', 'week', '今週')}${chip('rf-p', 'p', 'all', 'すべて')}</div>
     ${groups.length ? groups.map(({ m, n, q }) => `<section class="card">
         <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-          <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${n} ${q.title ? esc(q.title) : ''}</div></div>
+          <div><div class="mute small">${esc(m.name)}</div><div class="panel-title" style="margin:0">問${dispNum(m, n)} ${q.title ? esc(q.title) : ''}</div></div>
           <span class="badge s-${q.status}">${STATUS[q.status]}</span></div>
         ${q.memo ? `<div class="small" style="margin-top:6px">つまずきメモ：${esc(q.memo)}</div>` : ''}
         ${recList(m, n)}
@@ -3203,6 +3353,10 @@ function settingsView() {
       <button class="fontopt ${theme.tabTasks === 'off' ? 'on' : ''}" data-act="theme" data-k="tabTasks" data-v="off">課題を出さない</button>
       <button class="fontopt ${theme.tabPlan !== 'off' ? 'on' : ''}" data-act="theme" data-k="tabPlan" data-v="">計画を出す</button>
       <button class="fontopt ${theme.tabPlan === 'off' ? 'on' : ''}" data-act="theme" data-k="tabPlan" data-v="off">計画を出さない</button>
+      <label>数式</label>
+      <p class="mute small" style="margin:2px 0 6px">$...$ と書いた数式を、分数や積分の形で表示します。切ると、書いたままの文字で出ます。</p>
+      <button class="fontopt ${theme.math !== 'off' ? 'on' : ''}" data-act="theme" data-k="math" data-v="">数式を表示する</button>
+      <button class="fontopt ${theme.math === 'off' ? 'on' : ''}" data-act="theme" data-k="math" data-v="off">数式を表示しない</button>
     </details>
     ${guideCard()}
     <a class="btn block" href="${FEEDBACK_URL}" target="_blank" rel="noopener">ご意見・不具合を送る</a>
@@ -4680,6 +4834,9 @@ const acts = {
     startPractice([...pick('weak'), ...pick('ok')], `/m/${m.id}`);
   },
   'practice-all'(el) { const m = find(el.dataset.m); startPractice(allNums(m).map((n) => ({ mid: m.id, n })), `/m/${m.id}`); },
+  'practice-sel'(el) { const m = find(el.dataset.m); if (!m) return; startPractice(selNums(m).map((n) => ({ mid: m.id, n })), `/m/${m.id}`); },
+  'sel-all'(el) { const m = find(el.dataset.m); if (!m) return; m.selCh = undefined; save(); rerender(); },
+  'sel-clear'(el) { const m = find(el.dataset.m); if (!m) return; m.selCh = []; save(); rerender(); },
   // 問題一覧から: 選んだ問題から、同じ教材の番号順に最後まで
   // 間違えて開いた時などに、1回目・前回・自己ベストをまとめて消す（手で決めた目安と理解度は残す）
   // 間違えて開いた時の1回分だけ取り消す。記録前の値(tu)があればそれに戻す。
@@ -4694,7 +4851,7 @@ const acts = {
   },
   async 'time-reset'(el) {
     const m = find(el.dataset.m), n = +el.dataset.n;
-    if (!(await ask(`問${n}の時間の記録を全部（1回目・前回・自己ベスト）消しますか？\n理解度と手で決めた目安時間は残ります。`, '消す'))) return;
+    if (!(await ask(`問${dispNum(m, n)}の時間の記録を全部（1回目・前回・自己ベスト）消しますか？\n理解度と手で決めた目安時間は残ります。`, '消す'))) return;
     setQ(m, n, { t1: null, tl: null, tp: null, tb: null, tu: null });
     rerender(); toast('時間の記録を消しました');
   },
@@ -4716,7 +4873,7 @@ const acts = {
   look(el) {
     const back = location.hash.slice(1) || '/';
     const n = el.dataset.n;
-    ui.look = { back, label: n ? `問${n}に戻る` : back.endsWith('/map') ? '範囲マップに戻る' : '戻る', paused: false };
+    ui.look = { back, label: n ? `問${dispNum(find(el.dataset.m), n)}に戻る` : back.endsWith('/map') ? '範囲マップに戻る' : '戻る', paused: false };
     if (back === '/practice' && session && session.timer && !session.timer.pausedAt) {
       keepMemo();
       const t = session.timer; t.acc += Date.now() - t.start; t.pausedAt = Date.now(); ui.look.paused = true;
@@ -4829,7 +4986,7 @@ const acts = {
     if (!au.url) return toast('音声を読み込み中です');
     const { mid, n } = session.queue[session.i];
     const at = Math.max(0, Math.floor(au.el.currentTime));
-    setQ(find(mid), n, { at }); syncDock(); toast(`問${n}の頭を ${fmtSec(at)} に登録しました`);
+    setQ(find(mid), n, { at }); syncDock(); toast(`問${dispNum(find(mid), n)}の頭を ${fmtSec(at)} に登録しました`);
   },
   'au-back'(el) { if (au.url) au.el.currentTime = Math.max(0, au.el.currentTime - +el.dataset.s); },
   async 'pdf-del'(el) {
@@ -4843,7 +5000,7 @@ const acts = {
     const m = find(el.dataset.m); const n = +el.dataset.n; const s = el.dataset.s;
     if (s === 'new') { setQ(m, n, { status: 'new', streak: 0, due: null, last: null }); delete m.questions[n].fsrs; save(); } // 未着手に戻すときは、FSRS の状態も捨てて新しいカードからやり直す
     else judge(m, n, s);
-    toast(`問${n}を「${STATUS[s]}」にしました`); route();
+    toast(`問${dispNum(m, n)}を「${STATUS[s]}」にしました`); route();
   },
   'pick-item'(el) { const u = mui(find(el.dataset.m)); u.item = u.item === el.dataset.id ? null : el.dataset.id; route(); },
   'save-item'(el) {
@@ -5082,7 +5239,7 @@ function saveField(el) {
     const key = el.dataset.q;
     const val = key === 'page' || key === 'apage' ? (parseInt(el.value, 10) || null) : key === 'goal' ? parseDur(el.value) : key === 'title' ? clip(el.value, 60) : el.value;
     setQ(m, +el.dataset.n, { [key]: val });
-    if (key === 'title') { const t = el.closest('[data-qpanel]')?.querySelector('.panel-title'); if (t) t.textContent = `問${el.dataset.n} ${val}`; }
+    if (key === 'title') { const t = el.closest('[data-qpanel]')?.querySelector('.panel-title'); if (t) t.textContent = `問${dispNum(m, +el.dataset.n)} ${val}`; }
   } else if (el.dataset.ck) {
     const m = find(el.dataset.m); const c = m && (m.cards || [])[+el.dataset.ci]; if (!c) return;
     c[el.dataset.ck] = clip(el.value, 300);
@@ -5123,6 +5280,22 @@ document.addEventListener('change', (e) => {
     return;
   }
   if (el.dataset.act === 'nsel') return acts.nsel(el);
+  if (el.dataset.selch !== undefined || el.dataset.selbook !== undefined) {
+    const m = find(el.dataset.m); if (!m) return;
+    const chs = m.chapters || [];
+    let sel = selChapters(m);
+    if (el.dataset.selch !== undefined) {
+      const ci = +el.dataset.selch;
+      sel = el.checked ? [...new Set([...sel, ci])] : sel.filter((i) => i !== ci);
+    } else {
+      const g = bookGroups(m).find((x) => x.book === el.dataset.selbook);
+      if (g) sel = el.checked ? [...new Set([...sel, ...g.chapters])] : sel.filter((i) => !g.chapters.includes(i));
+    }
+    sel = [...new Set(sel)].filter((i) => i >= 0 && i < chs.length).sort((a, b) => a - b);
+    m.selCh = sel.length === chs.length ? undefined : sel;
+    save(); rerender();
+    return;
+  }
   if (el.dataset.tf) { clearTimeout(typingTimer); saveTaskField(el); if (el.dataset.rr) rerender(); return; }
   if (el.id === 'import') {
     const file = el.files[0]; if (!file) return;
