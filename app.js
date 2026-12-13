@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.13-131';
+const APP_VERSION = '2026.12.13-132';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3523,10 +3523,9 @@ function planStat(p, it) {
   const days = dBetween(t, r.until) + 1;
   r.perDay = Math.ceil((remain - r.todayWeak + r.todayN) / Math.max(1, days)); // 今日はじめて解いて未理解の分は、残りと今日の分の両方に入っているので1回だけ数える
   r.nums = r.left.slice(0, Math.max(0, r.perDay - r.todayN));
-  // 一問一答は、テストの枚数（10・15・20）にそろえて5枚単位に切り上げ（最低10枚）、
-  // その日に「分かる」を付けた枚数がそこまで届いたら、今日の分は完了
+  // 一問一答は、その日に「分かる」を付けた枚数が1日のペース（切り上げや最低枚数はなし）に届いたら、今日の分は完了
   if (m.deck) {
-    r.goal = Math.min(Math.max(10, Math.ceil(r.perDay / 5) * 5), remain + r.know);
+    r.goal = Math.min(r.perDay, remain + r.know);
     r.perDay = r.goal;
     r.nums = r.left.slice(0, Math.max(0, r.goal - r.know));
   }
