@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.12-125';
+const APP_VERSION = '2026.12.13-126';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1415,7 +1415,16 @@ function render({ title, back, tab, body, actions = '' }) {
   mountRecs($app);
 }
 function tabbar(cur) {
-  const t = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ['tasks', '/tasks', '課題'], ['plan', '/plan', '計画'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  // 下のタブ: 教材・課題・計画は、設定で「出さない」にしたものと、何も入っていないものは出さない
+  // 今いる画面のタブだけは、その場では出す（戻れるように）
+  const all = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ['tasks', '/tasks', '課題'], ['plan', '/plan', '計画'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
+  const t = all.filter(([k]) => {
+    if (k === cur) return true;
+    if (k === 'mats') return theme.tabMats !== 'off' && state.materials.length;
+    if (k === 'tasks') return theme.tabTasks !== 'off' && tasks().length;
+    if (k === 'plan') return theme.tabPlan !== 'off' && plans().length;
+    return true;
+  });
   return `<nav class="tabbar ${t.length > 5 ? 'many' : ''}">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 const bar = (c, total) => `<div class="bar">
@@ -3186,6 +3195,14 @@ function settingsView() {
       <label>タイマー</label>
       <button class="fontopt ${theme.timerHide === 'on' ? '' : 'on'}" data-act="theme" data-k="timerHide" data-v="">数字を出す<small>経過時間と目安時間を表示</small></button>
       <button class="fontopt ${theme.timerHide === 'on' ? 'on' : ''}" data-act="theme" data-k="timerHide" data-v="on">数字を隠す<small>「目安まで余裕あり」「前より速い」のように言葉だけで表示</small></button>
+      <label>下のタブ</label>
+      <p class="mute small" style="margin:2px 0 6px">画面の1番下に出るタブを、出す・出さないで選べます。何も入っていないものは、出すにしていてもタブに出ません。</p>
+      <button class="fontopt ${theme.tabMats !== 'off' ? 'on' : ''}" data-act="theme" data-k="tabMats" data-v="">教材を出す</button>
+      <button class="fontopt ${theme.tabMats === 'off' ? 'on' : ''}" data-act="theme" data-k="tabMats" data-v="off">教材を出さない</button>
+      <button class="fontopt ${theme.tabTasks !== 'off' ? 'on' : ''}" data-act="theme" data-k="tabTasks" data-v="">課題を出す</button>
+      <button class="fontopt ${theme.tabTasks === 'off' ? 'on' : ''}" data-act="theme" data-k="tabTasks" data-v="off">課題を出さない</button>
+      <button class="fontopt ${theme.tabPlan !== 'off' ? 'on' : ''}" data-act="theme" data-k="tabPlan" data-v="">計画を出す</button>
+      <button class="fontopt ${theme.tabPlan === 'off' ? 'on' : ''}" data-act="theme" data-k="tabPlan" data-v="off">計画を出さない</button>
     </details>
     ${guideCard()}
     <a class="btn block" href="${FEEDBACK_URL}" target="_blank" rel="noopener">ご意見・不具合を送る</a>
