@@ -12,10 +12,11 @@
 
 const RD_TYPES = ['choice', 'multi', 'short', 'tf'];
 /* 読解の kind。「英文読解」は、本文を読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の段落ごとの教材（type は 'para'） */
-const rdIsRead = (x) => !!x && ['読解', '英文読解'].includes(rdClip(x.kind, 20));
-const rdUnit = (r) => (r.eng ? '段落' : '問');
-const rdKindName = (r) => (r.eng ? '英文読解' : '読解');
-const rdWorkName = (r) => (r.eng ? '長文' : '作品');
+const rdIsRead = (x) => !!x && ['読解', '英文読解', '英作文'].includes(rdClip(x.kind, 20));
+/* 「英作文」は、英文読解と同じ形のデータ（text=英文、model=和訳）で、和訳を見て自分で英文を書き、本物の英文と比べる（r.write） */
+const rdUnit = (r) => (r.eng && !r.write ? '段落' : '問');
+const rdKindName = (r) => (r.write ? '英作文' : r.eng ? '英文読解' : '読解');
+const rdWorkName = (r) => (r.write ? '長文' : r.eng ? '長文' : '作品');
 const rdReads = () => (state.reads = Array.isArray(state.reads) ? state.reads : []);
 const rdFind = (id) => rdReads().find((r) => r.id === id);
 const rdHash = (s) => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
@@ -33,6 +34,7 @@ const rdShuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i
 /* AIや自作JSONの materials のうち、kind が「読解」のものを読解教材にする */
 /* 英文読解: passages[].paras[]（text=英文、model=模範のイメージ、exp=任意の解説）を、段落1つ=1問にする */
 function engFromJson(x, i) {
+  const write = rdClip(x.kind, 20) === '英作文';
   const used = new Set();
   const sets = (Array.isArray(x.passages) ? x.passages : []).slice(0, 50).map((ps, pi) => {
     const title = rdClip(ps && ps.title, 40) || `長文${pi + 1}`;
@@ -40,22 +42,24 @@ function engFromJson(x, i) {
     const qs = [];
     (Array.isArray(ps && ps.paras) ? ps.paras : []).slice(0, 100).forEach((pa) => {
       const text = rdClip(pa && pa.text, 2000);
-      if (!text) return;
+      if (!text || (write && !rdClip(pa.model, 1500))) return; // 英作文は、和訳（model）がないと問題にならない
       let id = rdHash(`${title}|${text}`), k = 1;
       while (used.has(id)) id = rdHash(`${title}|${text}|${k++}`);
       used.add(id);
       const n = qs.length + 1;
-      qs.push({ id, type: 'para', q: text, a: rdClip(pa.model, 1500), wrong: [], correct: [], ref: [base, `第${n}段落`].filter(Boolean).join('、'), exp: rdClip(pa.exp, 600) });
+      const ref = [base, write ? `${n}問目` : `第${n}段落`].filter(Boolean).join('、');
+      // 英作文: 問題は和訳、答えは英文。英文読解: 問題は英文、答えは模範の訳
+      qs.push({ id, type: 'para', q: write ? rdClip(pa.model, 1500) : text, a: write ? text : rdClip(pa.model, 1500), wrong: [], correct: [], ref, exp: rdClip(pa.exp, 600) });
     });
     return qs.length ? { id: `s${rdHash(title)}`, title, pages: base, qs } : null;
   }).filter(Boolean);
   if (!sets.length) return null;
-  return { id: uid(), name: rdClip(x.name, 80) || `英文読解${i + 1}`, eng: true, sets, res: {} };
+  return { id: uid(), name: rdClip(x.name, 80) || `${write ? '英作文' : '英文読解'}${i + 1}`, eng: true, ...(write ? { write: true } : {}), sets, res: {} };
 }
 
 function readsFromJson(mats) {
   return (Array.isArray(mats) ? mats : []).filter(rdIsRead).slice(0, 10).map((x, i) => {
-    if (rdClip(x.kind, 20) === '英文読解') return engFromJson(x, i);
+    if (['英文読解', '英作文'].includes(rdClip(x.kind, 20))) return engFromJson(x, i);
     const used = new Set();
     const works = new Map();
     (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).forEach((c, idx) => {
@@ -102,7 +106,7 @@ function readsAdd(list) {
     const ex = rdReads().find((x) => x.name.trim() === r.name.trim());
     if (ex) {
       const ids = new Set(r.sets.flatMap((s) => s.qs.map((q) => q.id)));
-      ex.sets = r.sets; ex.eng = !!r.eng;
+      ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write;
       ex.res = Object.fromEntries(Object.entries(ex.res || {}).filter(([k]) => ids.has(k)));
       updated++;
     } else { rdReads().push(r); added++; }
@@ -154,7 +158,7 @@ function readHome(r) {
         <span class="mute small">${k.ok}/${k.total}</span></div>
       ${bar({ auto: k.ok, ok: 0, weak: k.ng }, k.total)}
       <div class="row grow" style="margin-top:10px">
-        <a class="btn primary" href="#/read/${r.id}/${s.id}">${r.eng ? '読む' : '解く'}</a>
+        <a class="btn primary" href="#/read/${r.id}/${s.id}">${r.eng && !r.write ? '読む' : '解く'}</a>
         ${k.ng ? `<a class="btn" href="#/read/${r.id}/${s.id}/ng">間違い ${k.ng}問</a>` : ''}
       </div></section>`;
   };
@@ -163,9 +167,9 @@ function readHome(r) {
       <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">${rdKindName(r)} ・ ${c.total}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}</div></div></div>
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
-      <p class="mute small" style="margin:10px 0 0">${r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
+      <p class="mute small" style="margin:10px 0 0">${r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
       <div class="row grow" style="margin-top:10px">
-        <a class="btn primary" href="#/read/${r.id}/all">${r.eng ? '全部を通しで読む' : '全部を通しで解く'}</a>
+        <a class="btn primary" href="#/read/${r.id}/all">${r.eng && !r.write ? '全部を通しで読む' : '全部を通しで解く'}</a>
         ${c.ng ? `<a class="btn" href="#/read/${r.id}/all/ng">間違いだけ ${c.ng}問</a>` : ''}
       </div></section>
     ${r.sets.map(setCard).join('')}
@@ -278,9 +282,39 @@ function readRun(r) {
   }
 }
 
+/* 英作文: ① 和訳を見て、英文を書く → ② 本物の英文と並べて比べる（ズレのメモ・自己判定は英文読解と同じ） */
+function readWrite(r) {
+  const run = rdRun, q = run.qs[run.i];
+  const step = run.stage === 'self' ? 2 : 1;
+  const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
+    <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div><div class="mute small">${esc(q.work)}</div><div class="rd-ref">📖 ${esc(q.ref)}</div></div>
+      <span class="badge s-new">${step === 1 ? '書く' : '比べる'}</span></div></section>
+    <section class="card"><div style="text-align:left;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere">${esc(q.q)}</div></section>`;
+  const body = step === 1
+    ? `${head}<div class="mute small" style="margin:2px 0 6px">この和訳を、自分で英語にしてみよう（模範の英文は答えを見るまで出ません）</div>
+      <textarea id="rd-in" rows="5" lang="en" spellcheck="false" autocapitalize="none" placeholder="英語で書く">${esc(run.typed)}</textarea>
+      <button class="btn primary block" style="margin-top:10px" data-act="rd-para-show">答えを見る</button>`
+    : `${head}
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">あなたの英文</div><div class="rd-mine" style="padding:2px 0 0;line-height:1.7">${esc(run.typed) || '（未入力）'}</div></section>
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">模範の英文</div>
+        <div class="rd-en" style="margin-top:2px">${esc(q.a)}</div>
+        ${q.exp ? `<div class="small" style="margin-top:10px">${esc(q.exp)}</div>` : ''}</section>
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">どこがズレてた？（メモ）</div>
+        <textarea id="rd-memo" class="rd-memo" rows="3" placeholder="例: 時制を間違えた、冠詞を落とした">${esc(((r.res || {})[q.id] || {}).memo || '')}</textarea></section>
+      <p class="mute small" style="margin:6px 0 8px;text-align:center">自分の英文はどうだった？</p>
+      <div class="row grow"><button class="btn" data-act="rd-grade" data-v="ng">ずれていた</button><button class="btn" data-act="rd-grade" data-v="near">惜しい</button><button class="btn primary" data-act="rd-grade" data-v="ok">合っていた</button></div>`;
+  render({ title: `英作文 ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  if (step === 1) {
+    const el = document.getElementById('rd-in');
+    if (el) el.addEventListener('input', () => { run.typed = el.value; });
+  }
+}
+
 /* 英文読解: ① 読む → ② イメージを書く → ③ 模範と比べる（ズレのメモを書いて、自分で判定する） */
 function readPara(r) {
   const run = rdRun, q = run.qs[run.i];
+  if (r.write) return readWrite(r);
   const step = run.stage === 'self' ? 3 : run.rd ? 2 : 1;
   const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
     <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
