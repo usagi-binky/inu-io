@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.15-141';
+const APP_VERSION = '2026.12.15-143';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -4551,7 +4551,7 @@ function keepTaskAiEdits() {
 function route() {
   const p = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
-  if (p[0] !== 'read' || !p[2]) rdRun = null; // 読解を解いている途中の状態は、画面を離れたら終わり（記録は1問ごとに保存済み）
+  if (p[0] !== 'read' || !p[2]) { rdRun = null; rdSet = null; } // 読解を解いている途中の状態は、画面を離れたら終わり（記録は1問ごとに保存済み）
   if (p[0] !== 'deck') dk = null; // 一問一答のテストは、画面を離れたら終わり（判定は1画面ごとに記録済み）
   speakStop(); // 画面が変わったら、読み上げは止める
   // 参考書を見ているあいだ止めていた演習のタイマーを、参考書から離れたら再開する
