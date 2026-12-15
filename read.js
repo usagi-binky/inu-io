@@ -182,22 +182,58 @@ function readHome(r) {
   render({ title: r.name, back: '/mats', body });
 }
 
-/* ---------- 解く画面 ---------- */
-let rdRun = null;
+/* ---------- 解く前の設定（範囲・並び順・続けて解く数）と、解く画面 ---------- */
+let rdRun = null, rdSet = null;
+const RD_COUNTS = [5, 10, 20, 'all'];
+function rdBaseQs(r, sid) {
+  const sets = sid === 'all' ? r.sets : r.sets.filter((s) => s.id === sid);
+  return sets.flatMap((s) => s.qs.map((q) => ({ ...q, work: s.title })));
+}
+/* 範囲: next=続き（まだ解いていない＋間違い）／fresh=未回答／ng=間違い／all=全部 */
+function rdScope(r, qs, k) {
+  const res = r.res || {};
+  if (k === 'all') return qs;
+  return qs.filter((q) => { const e = res[q.id]; return k === 'next' ? !e || !e.ok : k === 'fresh' ? !e : !!e && !e.ok; });
+}
 function readView(p) {
   const r = rdFind(p[1]);
   if (!r) return go('/mats');
   if (!p[2]) return readHome(r);
   const key = p.slice(1).join('/');
-  if (!rdRun || rdRun.key !== key) {
-    const ngOnly = p[3] === 'ng';
-    const sets = p[2] === 'all' ? r.sets : r.sets.filter((s) => s.id === p[2]);
-    let qs = sets.flatMap((s) => s.qs.map((q) => ({ ...q, work: s.title })));
-    if (ngOnly) qs = qs.filter((q) => { const e = (r.res || {})[q.id]; return e && !e.ok; });
-    if (!qs.length) { toast(ngOnly ? '間違いはありません' : '問題がありません'); return go(`/read/${r.id}`); }
-    rdRun = { key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, ngOnly };
-  }
+  if (!rdRun || rdRun.key !== key) return readSetup(r, p, key);
   return readRun(r);
+}
+
+function readSetup(r, p, key) {
+  if (!rdSet || rdSet.key !== key) {
+    const all = rdBaseQs(r, p[2]);
+    // 並べ替えだけの教材は、ランダムが初期値。ほかは、ページ・行の順
+    rdSet = { key, rid: r.id, p, range: p[3] === 'ng' ? 'ng' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
+    if (rdSet.range === 'next' && !rdScope(r, all, 'next').length) rdSet.range = 'all';
+  }
+  const u = rdSet, unit = rdUnit(r);
+  const all = rdBaseQs(r, p[2]);
+  const sets = p[2] === 'all' ? r.sets : r.sets.filter((s) => s.id === p[2]);
+  const c = readCounts(r, sets);
+  const n = rdScope(r, all, u.range).length;
+  const size = u.count === 'all' ? n : u.count;
+  const rounds = size ? Math.ceil(n / size) : 0;
+  const chip = (k, v, label) => `<button class="chip ${u[k] === v ? 'on' : ''}" data-act="rd-set" data-k="${k}" data-v="${v}">${label}</button>`;
+  const ranges = [['next', '続き'], ['fresh', '未回答'], ['ng', '間違い'], ['all', '全部']];
+  const body = `
+    <section class="card">${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
+      <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div></section>
+    <section class="card">
+      <div class="panel-title" style="font-size:15px">範囲</div>
+      <div class="chips" style="margin-top:8px">${ranges.map(([k, label]) => chip('range', k, `${label} ${rdScope(r, all, k).length}`)).join('')}</div>
+      <div class="panel-title" style="font-size:15px;margin-top:14px">並び順</div>
+      <div class="chips" style="margin-top:8px">${chip('order', 'seq', '順番')}${chip('order', 'random', 'ランダム')}</div>
+      <div class="panel-title" style="font-size:15px;margin-top:14px">続けて解く数</div>
+      <div class="chips" style="margin-top:8px">${RD_COUNTS.map((v) => chip('count', v, v === 'all' ? '全部' : `${v}${unit}`)).join('')}</div>
+      <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。${n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="rd-start" ${n ? '' : 'disabled'}>${n ? `${n}${unit}で始める` : u.range === 'next' ? '解くものはおしまいです' : '対象がありません'}</button></div>
+    </section>`;
+  render({ title: r.name, back: `/read/${r.id}`, body });
 }
 
 function rdOpts(q) {
@@ -210,6 +246,7 @@ function readRun(r) {
   const run = rdRun;
   const back = `/read/${r.id}`;
   if (run.i >= run.qs.length) return readDone(r);
+  if (run.bn && run.i >= run.bs + run.bn) return readBatch(r); // 続けて解く数に着いたら、いったん結果を出す
   const q = run.qs[run.i];
   if (q.type === 'para') return readPara(r);
   if (q.type === 'order') return readOrder(r);
@@ -451,16 +488,36 @@ function readPara(r) {
   }
 }
 
+/* 間違えた問題の一覧（結果の画面で使う） */
+function rdMiss(r, run, ng) {
+  if (!ng.length) return '';
+  const qOf = (id) => run.qs.find((q) => q.id === id);
+  return `<section class="card"><div class="panel-title" style="font-size:15px">間違えた問題</div>
+      ${ng.map((x) => { const q = qOf(x.id), para = q.type === 'para', memo = ((r.res || {})[x.id] || {}).memo; return `<div class="rd-miss"><div class="mute small">${esc(q.work)} ・ ${esc(q.ref)}</div><div>${esc(para && q.q.length > 80 ? `${q.q.slice(0, 80)}…` : q.q)}</div><div class="small" style="margin-top:4px">${para ? '模範' : '正解'}：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div>${memo ? `<div class="small" style="margin-top:4px">メモ：${esc(memo)}</div>` : ''}</div>`; }).join('')}</section>`;
+}
+
+/* 続けて解く数ぶん解いたときの、途中の結果 */
+function readBatch(r) {
+  const run = rdRun, unit = rdUnit(r);
+  const log = run.log.slice(run.bLog);
+  const ng = log.filter((x) => !x.ok);
+  const left = run.qs.length - run.i;
+  const body = `
+    <section class="card empty"><h2>${log.length - ng.length} / ${log.length} ${unit} 正解</h2>
+      <p>${ng.length ? `間違い ${ng.length}${unit}。` : 'ぜんぶ正解でした。'}残り ${left}${unit}です。</p>
+      <div class="row center"><button class="btn primary" data-act="rd-batch-next">続きの${Math.min(run.bn, left)}${unit}へ</button><a class="btn" href="#/read/${r.id}">ここでやめる</a></div></section>
+    ${rdMiss(r, run, ng)}`;
+  render({ title: '途中の結果', back: `/read/${r.id}`, body });
+}
+
 function readDone(r) {
   const run = rdRun;
   const ng = run.log.filter((x) => !x.ok);
-  const qOf = (id) => run.qs.find((q) => q.id === id);
   const body = `
     <section class="card empty"><h2>${run.okN} / ${run.qs.length} ${rdUnit(r)} 正解</h2>
       <p>${ng.length ? `間違い ${ng.length}${rdUnit(r)}は、下から続けてやり直せます。` : 'ぜんぶ正解でした。'}</p>
       <div class="row center">${ng.length ? '<button class="btn primary" data-act="rd-retry">間違いをやり直す</button>' : ''}<a class="btn" href="#/read/${r.id}">教材に戻る</a></div></section>
-    ${ng.length ? `<section class="card"><div class="panel-title" style="font-size:15px">間違えた問題</div>
-      ${ng.map((x) => { const q = qOf(x.id), para = q.type === 'para', memo = ((r.res || {})[x.id] || {}).memo; return `<div class="rd-miss"><div class="mute small">${esc(q.work)} ・ ${esc(q.ref)}</div><div>${esc(para && q.q.length > 80 ? `${q.q.slice(0, 80)}…` : q.q)}</div><div class="small" style="margin-top:4px">${para ? '模範' : '正解'}：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div>${memo ? `<div class="small" style="margin-top:4px">メモ：${esc(memo)}</div>` : ''}</div>`; }).join('')}</section>` : ''}`;
+    ${rdMiss(r, run, ng)}`;
   render({ title: '読解の結果', back: `/read/${r.id}`, body });
 }
 
@@ -521,6 +578,28 @@ const readActs = {
     const run = rdRun; if (!run || run.stage !== 'self') return;
     rdRecord(el.dataset.v === '1');
   },
+  'rd-set'(el) {
+    if (!rdSet) return;
+    const v = el.dataset.v;
+    rdSet[el.dataset.k] = el.dataset.k === 'count' && v !== 'all' ? +v : v;
+    readSetup(rdFind(rdSet.rid), rdSet.p, rdSet.key);
+  },
+  'rd-start'() {
+    const u = rdSet; if (!u) return;
+    const r = rdFind(u.rid); if (!r) return;
+    let qs = rdScope(r, rdBaseQs(r, u.p[2]), u.range);
+    if (!qs.length) return;
+    if (u.order === 'random') qs = rdShuffle(qs);
+    rdRun = { key: u.key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, bn: u.count === 'all' ? 0 : u.count, bs: 0, bLog: 0 };
+    window.scrollTo(0, 0);
+    readRun(r);
+  },
+  'rd-batch-next'() {
+    const run = rdRun; if (!run) return;
+    run.bs = run.i; run.bLog = run.log.length;
+    window.scrollTo(0, 0);
+    readRun(rdFind(run.rid));
+  },
   'rd-ord-check'() {
     const run = rdRun; if (!run || run.stage !== 'ask') return;
     rdRecord(run.perm.every((orig, k) => orig === k));
@@ -556,7 +635,7 @@ const readActs = {
     const ids = new Set(run.log.filter((x) => !x.ok).map((x) => x.id));
     const qs = run.qs.filter((q) => ids.has(q.id));
     if (!qs.length) return;
-    rdRun = { ...run, qs, i: 0, stage: 'ask', rd: false, perm: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
+    rdRun = { ...run, qs, i: 0, bn: 0, bs: 0, bLog: 0, stage: 'ask', rd: false, perm: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
     window.scrollTo(0, 0);
     readRun(rdFind(run.rid));
   },
