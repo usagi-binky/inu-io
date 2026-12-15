@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.15-133';
+const APP_VERSION = '2026.12.15-134';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1686,7 +1686,7 @@ function home() {
 function matsView() {
   if (!state.materials.length && !rdReads().length) return render({ title: '教材', tab: 'mats', body: welcomeCard() });
   if (!state.materials.length) return render({ title: '教材', tab: 'mats', body: `${readsSection()}<div class="add-row"><a class="btn primary" href="#/ai">AIでまとめて作る</a><a class="btn" href="#/new">＋ 1つずつ追加</a></div>` });
-  const hiddenN = state.materials.length - shown().length;
+  const hiddenN = state.materials.length - shown().length + rdReads().filter((r) => r.hidden).length;
   const body = `${dashStats()}
     <div class="section-head"><span class="section-title">教材</span><a class="link-sm" href="#/manage">整理${hiddenN ? `（非表示 ${hiddenN}）` : ''}</a></div>
     <div class="mats">${shown().map(materialCard).join('') || '<div class="mute small" style="text-align:center;padding:12px 0">表示中の教材はありません。「整理」から表示に戻せます。</div>'}</div>
@@ -2175,11 +2175,15 @@ function manageView() {
       <button class="switch ${m.hidden ? '' : 'on'}" role="switch" aria-checked="${!m.hidden}" aria-label="${esc(m.name)}をホームに表示" data-act="toggle-hidden" data-m="${m.id}"><i></i></button>
     </div>`;
   }).join('');
+  const readRows = rdReads().map((r) => `<div class="mg-row ${r.hidden ? 'off' : ''}">
+      <div class="mg-main"><div class="mat-name">${esc(r.name)}</div><div class="mute small">読解 ・ ${readTotal(r)}問</div></div>
+      <button class="switch ${r.hidden ? '' : 'on'}" role="switch" aria-checked="${!r.hidden}" aria-label="${esc(r.name)}を教材タブに表示" data-act="toggle-hidden-read" data-r="${r.id}"><i></i></button>
+    </div>`).join('');
   const body = `
     <section class="card">
       <p class="mute small" style="margin:0 0 6px">オフにした教材は、ホーム・今日の復習・集計に出なくなります。記録やPDFは消えず、いつでも戻せます。</p>
       <div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="show-all">すべて表示</button><button class="btn sm" data-act="hide-all">すべて非表示</button></div>
-      ${rows || '<div class="mute small">教材がありません</div>'}
+      ${rows + readRows || '<div class="mute small">教材がありません</div>'}
     </section>`;
   render({ title: '教材の整理', back: '/mats', body });
 }
@@ -5028,8 +5032,12 @@ const acts = {
     const m = find(el.dataset.m); if (!m) return;
     m.hidden = !m.hidden; save(); route();
   },
-  'show-all'() { state.materials.forEach((m) => { delete m.hidden; }); save(); route(); },
-  'hide-all'() { state.materials.forEach((m) => { m.hidden = true; }); save(); route(); },
+  'toggle-hidden-read'(el) {
+    const r = rdFind(el.dataset.r); if (!r) return;
+    r.hidden = !r.hidden; save(); route();
+  },
+  'show-all'() { state.materials.forEach((m) => { delete m.hidden; }); rdReads().forEach((r) => { delete r.hidden; }); save(); route(); },
+  'hide-all'() { state.materials.forEach((m) => { m.hidden = true; }); rdReads().forEach((r) => { r.hidden = true; }); save(); route(); },
   async wipe(el) {
     const m = find(el.dataset.m);
     const keys = [...$app.querySelectorAll('input.wipe:checked')].map((x) => x.value);
