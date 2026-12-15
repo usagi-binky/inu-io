@@ -231,7 +231,7 @@ function readSetup(r, p, key) {
       <div class="panel-title" style="font-size:15px;margin-top:14px">続けて解く数</div>
       <div class="chips" style="margin-top:8px">${RD_COUNTS.map((v) => chip('count', v, v === 'all' ? '全部' : `${v}${unit}`)).join('')}</div>
       <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。${n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
-      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="rd-start" ${n ? '' : 'disabled'}>${n ? `${n}${unit}で始める` : u.range === 'next' ? '解くものはおしまいです' : '対象がありません'}</button></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="rd-start" ${n ? '' : 'disabled'}>${n ? '始める' : u.range === 'next' ? '解くものはおしまいです' : '対象がありません'}</button></div>
     </section>`;
   render({ title: r.name, back: `/read/${r.id}`, body });
 }
