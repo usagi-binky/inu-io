@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.13-132';
+const APP_VERSION = '2026.12.15-133';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1526,7 +1526,7 @@ function render({ title, back, tab, body, actions = '' }) {
   syncSelBookState();
 }
 function tabbar(cur) {
-  // 下のタブ: 教材・課題・計画は、設定の「出す・出さない」だけで決める。出すにすれば、何も入っていなくてもタブに出る
+  // 下のタブ: 教材・課題・計画・つまずきは、設定の「出す・出さない」だけで決める。出すにすれば、何も入っていなくてもタブに出る
   // 今いる画面のタブだけは、その場では出す（戻れるように）
   const all = [['home', '/', 'ホーム'], ['mats', '/mats', '教材'], ['tasks', '/tasks', '課題'], ['plan', '/plan', '計画'], ['notes', '/notes', 'つまずき'], ['settings', '/settings', '設定']];
   const t = all.filter(([k]) => {
@@ -1534,6 +1534,7 @@ function tabbar(cur) {
     if (k === 'mats') return theme.tabMats !== 'off';
     if (k === 'tasks') return theme.tabTasks !== 'off';
     if (k === 'plan') return theme.tabPlan !== 'off';
+    if (k === 'notes') return theme.tabNotes !== 'off';
     return true;
   });
   return `<nav class="tabbar ${t.length > 5 ? 'many' : ''}">${t.map(([k, h, l]) => `<a href="#${h}" class="${cur === k ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
@@ -3354,6 +3355,8 @@ function settingsView() {
       <button class="fontopt ${theme.tabTasks === 'off' ? 'on' : ''}" data-act="theme" data-k="tabTasks" data-v="off">課題を出さない</button>
       <button class="fontopt ${theme.tabPlan !== 'off' ? 'on' : ''}" data-act="theme" data-k="tabPlan" data-v="">計画を出す</button>
       <button class="fontopt ${theme.tabPlan === 'off' ? 'on' : ''}" data-act="theme" data-k="tabPlan" data-v="off">計画を出さない</button>
+      <button class="fontopt ${theme.tabNotes !== 'off' ? 'on' : ''}" data-act="theme" data-k="tabNotes" data-v="">つまずきを出す</button>
+      <button class="fontopt ${theme.tabNotes === 'off' ? 'on' : ''}" data-act="theme" data-k="tabNotes" data-v="off">つまずきを出さない</button>
       <label>数式</label>
       <p class="mute small" style="margin:2px 0 6px">$...$ と書いた数式を、分数や積分の形で表示します。切ると、書いたままの文字で出ます。</p>
       <button class="fontopt ${theme.math !== 'off' ? 'on' : ''}" data-act="theme" data-k="math" data-v="">数式を表示する</button>
