@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.15-136';
+const APP_VERSION = '2026.12.15-135';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -2299,52 +2299,6 @@ const AI_DECK_PROMPT = `あなたは学習アプリ「Moon Orbit」の一問一�
 - 数式は、$ で囲んだLaTeX形式で書く（例: $\\int_0^1 x^2\\,dx$、$\\frac{a}{b}$）。数式の中を普通の文字（∫ や x² など）にしない。JSONの文字列の中では、バックスラッシュ（\\）を2つ重ねて書く（例: "$\\\\frac{a}{b}$"）。
 - 出力はJSONのコードブロック1つだけにする。`;
 
-const AI_READ_PROMPT = `あなたは学習アプリ「Moon Orbit」の「読解」教材の作成を手伝います。
-読解は、本文をアプリに入れず、教科書を開いたまま問題だけを1問ずつ解く教材です。
-添付した画像・PDF（教科書の本文、学習の手引き、問題集・プリントの読解問題とその解答・解説など）を読み、下の形式のJSONだけを出力してください。説明文は不要です。
-
-## 形式
-\`\`\`json
-{
-  "materials": [
-    {
-      "name": "教材名（例: 古典（読解））",
-      "kind": "読解",
-      "cards": [
-        {
-          "work": "竹取物語「かぐや姫の昇天」",
-          "type": "choice",
-          "ref": "P36、11行目",
-          "q": "「あふことも……」の歌に込められた気持ちとして最も適切なものは",
-          "a": "正解の選択肢",
-          "wrong": ["誤答1", "誤答2", "誤答3"],
-          "exp": "解説（任意）"
-        }
-      ]
-    }
-  ]
-}
-\`\`\`
-
-## type（問題の種類）
-- "choice": 選択（正解は1つ）。a に正解の選択肢を、wrong に誤答の選択肢をすべて書く。a と wrong の文は、選択肢の記号（ア・イ・①②など）を付けず、中身だけにする。
-- "multi": 複数選択（正解が2つ以上）。correct に正解の配列、wrong に誤答の配列を書く。a には正解を「、」でつないで書く。
-- "tf": 〇×。a は「〇」か「×」だけ。
-- "short": 書いて答える問題（抜き出し・読み・書き下し・現代語訳・説明など）。a に模範解答を書く。wrong は書かない。
-
-## ルール
-- 1回の添付につき、materials を1つ作る。kind は必ず「読解」にする。
-- cards は1問1枚。小問（(1)(2)、問一・問二など）は、それぞれ別の card にする。
-- work は作品（教材の文章）の名前。同じ文章の問題は、work を完全に同じ文字列にそろえる（同じ work が1つのセットになる。40字以内）。
-- ref は、問題の根拠になる教科書の場所。「P36、11行目」のように、ページは「P数字」、行は「数字行目」で書く。ページや行が分からなければ、分かる部分だけ書く（例「P36」）。ref から問題の並び順が決まる。
-- q は問題文。何についての問いか分かるように、必要な語句は問題文に入れる。文章は意味を変えずに写し、短くまとめたり言い換えたりしない。
-- exp は解説。PDFに解説があるときだけ、そのまま写す。なければ省略する（推測で作らない）。
-- 正解が載っていない問題は、自分で解かず、その問題を省く。
-- 画面に書かれていないものを、推測で埋めない。読み取れない文字は、勝手に直さず「？」にする。
-- 古文・漢文は、教科書の表記（歴史的仮名遣い・返り点など）をそのまま写す。
-- 数式は、$ で囲んだLaTeX形式で書く（例: $\\int_0^1 x^2\\,dx$、$\\frac{a}{b}$）。JSONの文字列の中では、バックスラッシュ（\\）を2つ重ねて書く（例: "$\\\\frac{a}{b}$"）。
-- 出力はJSONのコードブロック1つだけにする。`;
-
 /* AIの返答からJSONを取り出す。
    AIがよくやる崩れ（コメント・最後のカンマ・全角の引用符・途中で切れた貼り付け）は、できるだけ直して読む。
    途中で切れていて、読めたところまでで閉じたときは extractJson.cut = true にする */
@@ -2519,15 +2473,12 @@ function aiView() {
       <div class="panel-title" style="font-size:15px">① プロンプトをコピー</div>
       <p class="mute small" style="margin:4px 0 10px">ChatGPT・Claude・GeminiなどのAIアプリで使います。</p>
       <div class="row"><button class="btn primary" data-act="ai-copy">プロンプトをコピー</button>
-        <button class="btn" data-act="ai-copy-deck">一問一答用をコピー</button>
-        <button class="btn" data-act="ai-copy-read">読解用をコピー</button></div>
-      <p class="mute small" style="margin:8px 0 0">参考書・問題集のPDFは左、単語帳・用語集は真ん中、教科書の読解問題（古文・漢文・現代文など）は右のプロンプトを使います。混ぜずに、別々にAIへ送ってください。</p>
+        <button class="btn" data-act="ai-copy-deck">一問一答用をコピー</button></div>
+      <p class="mute small" style="margin:8px 0 0">参考書・問題集のPDFは左、単語帳・用語集は右のプロンプトを使います。混ぜずに、別々にAIへ送ってください。</p>
       <details style="margin-top:10px"><summary class="mute small">プロンプトの中身を見る</summary>
         <textarea id="ai-prompt" class="ai-prompt" readonly>${esc(AI_PROMPT)}</textarea>
         <div class="mute small" style="margin:8px 0 4px">一問一答用</div>
-        <textarea id="ai-prompt-deck" class="ai-prompt" readonly>${esc(AI_DECK_PROMPT)}</textarea>
-        <div class="mute small" style="margin:8px 0 4px">読解用</div>
-        <textarea id="ai-prompt-read" class="ai-prompt" readonly>${esc(AI_READ_PROMPT)}</textarea></details>
+        <textarea id="ai-prompt-deck" class="ai-prompt" readonly>${esc(AI_DECK_PROMPT)}</textarea></details>
     </section>
     <section class="card">
       <div class="panel-title" style="font-size:15px">② AIに送る</div>
@@ -4714,14 +4665,6 @@ const acts = {
     catch (e) {
       const d = document.querySelector('#ai-prompt-deck')?.closest('details'); if (d) d.open = true;
       const t = document.getElementById('ai-prompt-deck'); if (t) { t.focus(); t.select(); }
-      toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
-    }
-  },
-  async 'ai-copy-read'() {
-    try { await navigator.clipboard.writeText(AI_READ_PROMPT); toast('読解用のプロンプトをコピーしました'); }
-    catch (e) {
-      const d = document.querySelector('#ai-prompt-read')?.closest('details'); if (d) d.open = true;
-      const t = document.getElementById('ai-prompt-read'); if (t) { t.focus(); t.select(); }
       toast('自動でコピーできませんでした。表示した文章を選んでコピーしてください');
     }
   },
