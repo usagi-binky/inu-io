@@ -612,6 +612,20 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .rd-opt.miss { border-style: dashed; border-color: var(--weak); background: color-mix(in srgb, var(--weak) 24%, var(--panel)); color: var(--text); }
 .rd-opt:disabled { opacity: 1; cursor: default; }
 .rd-ref { font-weight: 600; font-size: 15px; }
+.rd-num { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px dashed var(--weak); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; color: transparent; }
+.rd-num.on { border: 0; background: var(--btn); color: var(--on-btn); }
+.rd-opt:has(.rd-num), .rd-opt.rd-drag { align-items: center; }
+.rd-drag { user-select: none; -webkit-user-select: none; position: relative; cursor: default; }
+.rd-drag.lift { z-index: 5; box-shadow: 0 8px 18px rgba(92, 29, 54, .22); border-color: var(--btn); background: var(--panel); }
+.rd-grip { flex: none; touch-action: none; cursor: grab; background: none; border: 0; padding: 8px 10px 8px 0; margin: -8px 0; color: var(--mute); font: inherit; font-size: 18px; letter-spacing: -2px; line-height: 1; }
+.rd-drag.lift .rd-grip { cursor: grabbing; }
+.rd-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 8px; }
+.rd-colh { font-size: 12px; font-weight: 700; color: var(--mute); margin: 0 0 -2px 4px; }
+.rd-cols .rd-opt { padding: 9px 10px; gap: 7px; font-size: 13.5px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.rd-cols .rd-num { width: 22px; height: 22px; font-size: 12px; }
+.rd-opt.plain { background: var(--panel); }
+.rd-en { text-align: left; line-height: 1.8; font-family: Georgia, 'Times New Roman', serif; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-memo { width: 100%; border: 0; padding: 0; margin-top: 2px; background: transparent; box-shadow: none; resize: none; line-height: 1.7; font: inherit; color: var(--text); }
 .rd-verdict { font-weight: 700; font-size: 18px; }
 .rd-verdict.ok { color: var(--ok); }
 .rd-verdict.ng { color: var(--weak); }

@@ -10,7 +10,13 @@
    app.js より先に読み込む（関数と readActs を定義するだけ。state などは呼ばれたときに参照する）。
    ============================================================ */
 
-const RD_TYPES = ['choice', 'multi', 'short', 'tf'];
+const RD_TYPES = ['choice', 'multi', 'short', 'tf', 'order']; // order=並べ替え（items を正しい順に書く。表示のときにシャッフルする）
+/* 読解の kind。「英文読解」は、本文を読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の段落ごとの教材（type は 'para'） */
+const rdIsRead = (x) => !!x && ['読解', '英文読解', '英作文', '並べ替え'].includes(rdClip(x.kind, 20));
+/* 「英作文」は、英文読解と同じ形のデータ（text=英文、model=和訳）で、和訳を見て自分で英文を書き、本物の英文と比べる（r.write） */
+const rdUnit = (r) => (r.eng && !r.write ? '段落' : '問');
+const rdKindName = (r) => (r.write ? '英作文' : r.eng ? '英文読解' : r.order ? '並べ替え' : '読解');
+const rdWorkName = (r) => (r.write ? '長文' : r.eng ? '長文' : '作品');
 const rdReads = () => (state.reads = Array.isArray(state.reads) ? state.reads : []);
 const rdFind = (id) => rdReads().find((r) => r.id === id);
 const rdHash = (s) => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
@@ -26,16 +32,46 @@ function rdPos(ref) {
 const rdShuffle = (a) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
 /* AIや自作JSONの materials のうち、kind が「読解」のものを読解教材にする */
+/* 英文読解: passages[].paras[]（text=英文、model=模範のイメージ、exp=任意の解説）を、段落1つ=1問にする */
+function engFromJson(x, i) {
+  const write = rdClip(x.kind, 20) === '英作文';
+  const used = new Set();
+  const sets = (Array.isArray(x.passages) ? x.passages : []).slice(0, 50).map((ps, pi) => {
+    const title = rdClip(ps && ps.title, 40) || `長文${pi + 1}`;
+    const base = rdClip(ps && ps.ref, 60);
+    const qs = [];
+    (Array.isArray(ps && ps.paras) ? ps.paras : []).slice(0, 100).forEach((pa) => {
+      const text = rdClip(pa && pa.text, 2000);
+      if (!text || (write && !rdClip(pa.model, 1500))) return; // 英作文は、和訳（model）がないと問題にならない
+      let id = rdHash(`${title}|${text}`), k = 1;
+      while (used.has(id)) id = rdHash(`${title}|${text}|${k++}`);
+      used.add(id);
+      const n = qs.length + 1;
+      const ref = [base, write ? `${n}問目` : `第${n}段落`].filter(Boolean).join('、');
+      // 英作文: 問題は和訳、答えは英文。英文読解: 問題は英文、答えは模範の訳
+      qs.push({ id, type: 'para', q: write ? rdClip(pa.model, 1500) : text, a: write ? text : rdClip(pa.model, 1500), wrong: [], correct: [], ref, exp: rdClip(pa.exp, 600) });
+    });
+    return qs.length ? { id: `s${rdHash(title)}`, title, pages: base, qs } : null;
+  }).filter(Boolean);
+  if (!sets.length) return null;
+  return { id: uid(), name: rdClip(x.name, 80) || `${write ? '英作文' : '英文読解'}${i + 1}`, eng: true, ...(write ? { write: true } : {}), sets, res: {} };
+}
+
 function readsFromJson(mats) {
-  return (Array.isArray(mats) ? mats : []).filter((x) => x && rdClip(x.kind, 20) === '読解').slice(0, 10).map((x, i) => {
+  return (Array.isArray(mats) ? mats : []).filter(rdIsRead).slice(0, 10).map((x, i) => {
+    if (['英文読解', '英作文'].includes(rdClip(x.kind, 20))) return engFromJson(x, i);
     const used = new Set();
     const works = new Map();
     (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).forEach((c, idx) => {
-      const q = rdClip(c && c.q, 300);
+      // 並べ替え: items は正しい順（何個でもよい。2〜40個）。答えは「A→B→C」にして持つ
+      const isOrder = rdClip(x.kind, 20) === '並べ替え' || (c && c.type === 'order');
+      const items = isOrder ? (Array.isArray(c.items) ? c.items : []).map((w) => rdClip(w, 200)).filter(Boolean).slice(0, 40) : [];
+      if (isOrder && items.length < 2) return;
+      const q = rdClip(c && c.q, 300) || (isOrder ? '正しい順に並べなさい。' : '');
       // 複数選択は correct（正解の配列）だけで書かれることがある（README の書き方）。そのときは correct を答えにする
-      const a = rdClip(c && c.a, 300) || (c && c.type === 'multi' && Array.isArray(c.correct) ? rdClip(c.correct.map((w) => rdClip(w, 300)).filter(Boolean).join('、'), 300) : '');
+      const a = isOrder ? rdClip(items.join('→'), 2000) : rdClip(c && c.a, 300) || (c && c.type === 'multi' && Array.isArray(c.correct) ? rdClip(c.correct.map((w) => rdClip(w, 300)).filter(Boolean).join('、'), 300) : '');
       if (!q || !a) return;
-      let type = RD_TYPES.includes(c.type) ? c.type : 'short';
+      let type = isOrder ? 'order' : RD_TYPES.includes(c.type) && c.type !== 'order' ? c.type : 'short';
       const wrong = (Array.isArray(c.wrong) ? c.wrong : []).map((w) => rdClip(w, 300)).filter(Boolean).slice(0, 8);
       let correct = [];
       if (type === 'multi') correct = (Array.isArray(c.correct) && c.correct.length ? c.correct : a.split('、')).map((w) => rdClip(w, 300)).filter(Boolean).slice(0, 8);
@@ -46,7 +82,7 @@ function readsFromJson(mats) {
       used.add(id);
       const work = rdClip(c.work, 40) || 'その他';
       if (!works.has(work)) works.set(work, []);
-      works.get(work).push({ id, type, q, a, wrong, correct, ref: rdClip(c.ref, 80), exp: rdClip(c.exp, 400), idx });
+      works.get(work).push({ id, type, q, a, wrong, correct, ...(isOrder ? { items } : {}), ref: rdClip(c.ref, 80), exp: rdClip(c.exp, 400), idx });
     });
     const sets = [...works.entries()].map(([title, qs], wi) => {
       qs.sort((p, q) => { const a = rdPos(p.ref), b = rdPos(q.ref); return (a[0] - b[0]) || (a[1] - b[1]) || (p.idx - q.idx); });
@@ -62,7 +98,8 @@ function readsFromJson(mats) {
     sets.sort((a, b) => (a.lo - b.lo) || (a.wi - b.wi));
     sets.forEach((s) => { delete s.lo; delete s.wi; });
     if (!sets.length) return null;
-    return { id: uid(), name: rdClip(x.name, 80) || `読解${i + 1}`, sets, res: {} };
+    const order = rdClip(x.kind, 20) === '並べ替え';
+    return { id: uid(), name: rdClip(x.name, 80) || `${order ? '並べ替え' : '読解'}${i + 1}`, ...(order ? { order: true } : {}), sets, res: {} };
   }).filter(Boolean);
 }
 const readTotal = (r) => r.sets.reduce((n, s) => n + s.qs.length, 0);
@@ -74,7 +111,7 @@ function readsAdd(list) {
     const ex = rdReads().find((x) => x.name.trim() === r.name.trim());
     if (ex) {
       const ids = new Set(r.sets.flatMap((s) => s.qs.map((q) => q.id)));
-      ex.sets = r.sets;
+      ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write; ex.order = !!r.order;
       ex.res = Object.fromEntries(Object.entries(ex.res || {}).filter(([k]) => ids.has(k)));
       updated++;
     } else { rdReads().push(r); added++; }
@@ -102,7 +139,7 @@ function readsSection() {
     <div class="mats">${list.map((r) => {
       const c = readCounts(r);
       return `<a class="card mat" href="#/read/${r.id}">
-        <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">読解 ・ ${c.total}問 ・ ${r.sets.length}作品</div></div>
+        <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">${rdKindName(r)} ・ ${c.total}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}</div></div>
         ${c.ng ? `<span class="pill">間違い ${c.ng}</span>` : ''}</div>
         ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
         <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div></a>`;
@@ -112,7 +149,7 @@ function readsSection() {
 /* 読み込み前の確認用 */
 function readsPreview(list) {
   return list.map((r) => `<div class="ai-mat"><div class="mat-name">${esc(r.name)}</div>
-    <div class="mute small">読解 ・ ${readTotal(r)}問 ・ ${r.sets.length}作品${rdReads().some((x) => x.name.trim() === r.name.trim()) ? ' ・ 同じ名前の読解教材を上書き（解いた記録は残る）' : ''}</div>
+    <div class="mute small">${rdKindName(r)} ・ ${readTotal(r)}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}${rdReads().some((x) => x.name.trim() === r.name.trim()) ? ' ・ 同じ名前の読解教材を上書き（解いた記録は残る）' : ''}</div>
     <details><summary class="mute small">作品とページを見る</summary><div class="ai-toc">${r.sets.map((s) => `<div>・${esc(s.title)} ${esc(s.pages)} （${s.qs.length}問）</div>`).join('')}</div></details></div>`).join('');
 }
 
@@ -122,22 +159,22 @@ function readHome(r) {
   const setCard = (s) => {
     const k = readCounts(r, [s]);
     return `<section class="card">
-      <div class="mat-head"><div><div class="mat-name">${esc(s.title)}</div><div class="mute small">${s.pages ? `教科書 ${esc(s.pages)} ・ ` : ''}${k.total}問</div></div>
+      <div class="mat-head"><div><div class="mat-name">${esc(s.title)}</div><div class="mute small">${s.pages ? `${r.eng ? '' : '教科書 '}${esc(s.pages)} ・ ` : ''}${k.total}${rdUnit(r)}</div></div>
         <span class="mute small">${k.ok}/${k.total}</span></div>
       ${bar({ auto: k.ok, ok: 0, weak: k.ng }, k.total)}
       <div class="row grow" style="margin-top:10px">
-        <a class="btn primary" href="#/read/${r.id}/${s.id}">解く</a>
+        <a class="btn primary" href="#/read/${r.id}/${s.id}">${r.eng && !r.write ? '読む' : '解く'}</a>
         ${k.ng ? `<a class="btn" href="#/read/${r.id}/${s.id}/ng">間違い ${k.ng}問</a>` : ''}
       </div></section>`;
   };
   const body = `
     <section class="card">
-      <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">読解 ・ ${c.total}問 ・ ${r.sets.length}作品</div></div></div>
+      <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">${rdKindName(r)} ・ ${c.total}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}</div></div></div>
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
-      <p class="mute small" style="margin:10px 0 0">本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。</p>
+      <p class="mute small" style="margin:10px 0 0">${r.order ? '項目を動かして、正しい順に並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
       <div class="row grow" style="margin-top:10px">
-        <a class="btn primary" href="#/read/${r.id}/all">全部を通しで解く</a>
+        <a class="btn primary" href="#/read/${r.id}/all">${r.eng && !r.write ? '全部を通しで読む' : '全部を通しで解く'}</a>
         ${c.ng ? `<a class="btn" href="#/read/${r.id}/all/ng">間違いだけ ${c.ng}問</a>` : ''}
       </div></section>
     ${r.sets.map(setCard).join('')}
@@ -174,6 +211,8 @@ function readRun(r) {
   const back = `/read/${r.id}`;
   if (run.i >= run.qs.length) return readDone(r);
   const q = run.qs[run.i];
+  if (q.type === 'para') return readPara(r);
+  if (q.type === 'order') return readOrder(r);
   if (!run.opts) run.opts = rdOpts(q);
   const done = run.stage === 'done';
   const pct = (run.i / run.qs.length) * 100;
@@ -249,30 +288,195 @@ function readRun(r) {
   }
 }
 
+/* 並べ替え: シャッフルされた項目の「⋮⋮」をつかんで、上下に動かして正しい順に並べる。項目はいくつでもよい。
+   つかんだ項目は、斜めにせず真っすぐ上下に動く。画面の端に近づくと、自動でスクロールする。キーボードは、⋮⋮にフォーカスして ↑↓ */
+function readOrder(r) {
+  const run = rdRun, q = run.qs[run.i];
+  const n = q.items.length;
+  if (!run.perm) {
+    const idx = q.items.map((_, i) => i);
+    let p = idx;
+    for (let t = 0; t < 8; t++) { p = rdShuffle(idx); if (p.some((v, i) => v !== i)) break; } // 最初から正しい並びで出さない
+    run.perm = p;
+  }
+  const done = run.stage === 'done';
+  const ref = q.ref ? `教科書 ${esc(q.ref)}` : '教科書の該当ページ';
+  const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
+    <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div><div class="mute small">${esc(q.work)}</div><div class="rd-ref">📖 ${ref}</div></div><span class="badge s-new">並べ替え</span></div></section>
+    <section class="card q-card"><div style="text-align:left;line-height:1.7">${esc(q.q)}</div></section>`;
+  let body;
+  if (!done) {
+    body = `${head}<div class="rd-opts" id="rd-list">${run.perm.map((orig) => `<div class="rd-opt rd-drag" data-o="${orig}"><button type="button" class="rd-grip" aria-label="つかんで動かす（↑↓キーでも動かせます）">⋮⋮</button><span>${esc(q.items[orig])}</span></div>`).join('')}</div>
+      <div class="mute small" style="text-align:center;margin:10px 0">⋮⋮をつかんで動かして、正しい順に並べよう（${n}個）</div>
+      <button class="btn primary block" data-act="rd-ord-check">答え合わせ</button>`;
+  } else {
+    const hit = run.perm.filter((orig, k) => orig === k).length;
+    // 左に「あなた」、右に「正解」を同じ段でそろえて並べる。ずれた段は、あなた側に色を付ける
+    body = `${head}
+      <div class="rd-verdict ${run.lastOk ? 'ok' : 'ng'}" style="margin:4px 2px 8px">${run.lastOk ? '正解' : `不正解（${hit} / ${n} が正しい位置）`}</div>
+      <div class="rd-cols"><div class="rd-colh">あなた</div><div class="rd-colh">正解</div>${run.perm.map((orig, k) => {
+        const ok = orig === k;
+        return `<div class="rd-opt ${ok ? 'right' : 'miss'}"><span class="rd-num on">${k + 1}</span><span>${esc(q.items[orig])}</span></div>
+          <div class="rd-opt ${ok ? 'right' : 'plain'}"><span class="rd-num on">${k + 1}</span><span>${esc(q.items[k])}</span></div>`;
+      }).join('')}</div>
+      ${q.exp ? `<section class="card q-card" style="text-align:left;padding:14px 16px;margin-top:10px"><div class="small">${esc(q.exp)}</div></section>` : ''}
+      <button class="btn primary block" style="margin-top:10px" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
+  }
+  render({ title: `並べ替え ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  if (!done) rdOrderDrag(run);
+}
+
+/* 並べ替えの、つかんで動かす操作（ポインター操作。マウスでも指でも同じ。⋮⋮の上だけ画面スクロールを止める） */
+function rdOrderDrag(run) {
+  const list = document.getElementById('rd-list');
+  if (!list) return;
+  const sync = () => { run.perm = [...list.children].map((el) => +el.dataset.o); };
+  list.querySelectorAll('.rd-grip').forEach((grip) => {
+    const item = grip.closest('.rd-drag');
+    grip.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const other = e.key === 'ArrowUp' ? item.previousElementSibling : item.nextElementSibling;
+      if (!other) return;
+      if (e.key === 'ArrowUp') list.insertBefore(item, other); else list.insertBefore(other, item);
+      sync(); grip.focus();
+    });
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      item.classList.add('lift');
+      let pointerY = e.clientY, startDoc = e.clientY + window.scrollY, raf = 0;
+      const place = () => {
+        item.style.transform = `translateY(${pointerY + window.scrollY - startDoc}px)`; // 真っすぐ上下だけ（斜めにしない）
+        for (let guard = 0; guard < 60; guard++) { // 隣の項目の真ん中を越えたら、入れ替える
+          const box = item.getBoundingClientRect(), mid = box.top + box.height / 2;
+          const next = item.nextElementSibling, prev = item.previousElementSibling;
+          let swap = null;
+          if (next) { const nb = next.getBoundingClientRect(); if (mid > nb.top + nb.height / 2) swap = next; }
+          if (!swap && prev) { const pb = prev.getBoundingClientRect(); if (mid < pb.top + pb.height / 2) swap = prev; }
+          if (!swap) break;
+          const before = item.offsetTop;
+          if (swap === next) list.insertBefore(next, item); else list.insertBefore(prev, item.nextSibling); // つかんでいる項目は動かさず、隣を動かす（動かすとつかみが外れる）
+          startDoc += item.offsetTop - before; // 並びが変わった分、つかんだ位置の基準をずらす
+          item.style.transform = `translateY(${pointerY + window.scrollY - startDoc}px)`;
+        }
+      };
+      const scrollLoop = () => { // 画面の上下の端に近づいたら、自動でスクロール
+        const edge = 90, h = window.innerHeight;
+        const v = pointerY < edge ? -Math.ceil((edge - pointerY) / 6) : pointerY > h - edge ? Math.ceil((pointerY - (h - edge)) / 6) : 0;
+        if (v) { window.scrollBy(0, v); place(); }
+        raf = requestAnimationFrame(scrollLoop);
+      };
+      const move = (ev) => { pointerY = ev.clientY; place(); };
+      const end = () => {
+        cancelAnimationFrame(raf);
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', end);
+        grip.removeEventListener('pointercancel', end);
+        item.classList.remove('lift'); item.style.transform = '';
+        sync();
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', end);
+      grip.addEventListener('pointercancel', end);
+      raf = requestAnimationFrame(scrollLoop);
+    });
+  });
+}
+
+/* 英作文: ① 和訳を見て、英文を書く → ② 本物の英文と並べて比べる（ズレのメモ・自己判定は英文読解と同じ） */
+function readWrite(r) {
+  const run = rdRun, q = run.qs[run.i];
+  const step = run.stage === 'self' ? 2 : 1;
+  const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
+    <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div><div class="mute small">${esc(q.work)}</div><div class="rd-ref">📖 ${esc(q.ref)}</div></div>
+      <span class="badge s-new">${step === 1 ? '書く' : '比べる'}</span></div></section>
+    <section class="card"><div style="text-align:left;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere">${esc(q.q)}</div></section>`;
+  const body = step === 1
+    ? `${head}<div class="mute small" style="margin:2px 0 6px">この和訳を、自分で英語にしてみよう（模範の英文は答えを見るまで出ません）</div>
+      <textarea id="rd-in" rows="5" lang="en" spellcheck="false" autocapitalize="none" placeholder="英語で書く">${esc(run.typed)}</textarea>
+      <button class="btn primary block" style="margin-top:10px" data-act="rd-para-show">答えを見る</button>`
+    : `${head}
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">あなたの英文</div><div class="rd-mine" style="padding:2px 0 0;line-height:1.7">${esc(run.typed) || '（未入力）'}</div></section>
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">模範の英文</div>
+        <div class="rd-en" style="margin-top:2px">${esc(q.a)}</div>
+        ${q.exp ? `<div class="small" style="margin-top:10px">${esc(q.exp)}</div>` : ''}</section>
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">どこがズレてた？（メモ）</div>
+        <textarea id="rd-memo" class="rd-memo" rows="3" placeholder="例: 時制を間違えた、冠詞を落とした">${esc(((r.res || {})[q.id] || {}).memo || '')}</textarea></section>
+      <p class="mute small" style="margin:6px 0 8px;text-align:center">自分の英文はどうだった？</p>
+      <div class="row grow"><button class="btn" data-act="rd-grade" data-v="ng">ずれていた</button><button class="btn" data-act="rd-grade" data-v="near">惜しい</button><button class="btn primary" data-act="rd-grade" data-v="ok">合っていた</button></div>`;
+  render({ title: `英作文 ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  if (step === 1) {
+    const el = document.getElementById('rd-in');
+    if (el) el.addEventListener('input', () => { run.typed = el.value; });
+  }
+}
+
+/* 英文読解: ① 読む → ② イメージを書く → ③ 模範と比べる（ズレのメモを書いて、自分で判定する） */
+function readPara(r) {
+  const run = rdRun, q = run.qs[run.i];
+  if (r.write) return readWrite(r);
+  const step = run.stage === 'self' ? 3 : run.rd ? 2 : 1;
+  const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
+    <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div><div class="mute small">${esc(q.work)}</div><div class="rd-ref">📖 ${esc(q.ref)}</div></div>
+      <span class="badge s-new">${['', '読む', '書く', '比べる'][step]}</span></div></section>
+    <section class="card"><div class="rd-en">${esc(q.q)}</div></section>`;
+  let body;
+  if (step === 1) {
+    body = `${head}<p class="mute small" style="text-align:center;margin:4px 0">読んだら、頭の中で場面を映像にしてみよう</p>
+      <button class="btn primary block" data-act="rd-read">読んだ</button>`;
+  } else if (step === 2) {
+    body = `${head}<div class="mute small" style="margin:2px 0 6px">いま浮かんだ場面を、自分の言葉で書こう（訳は答えを見るまで出ません）</div>
+      <textarea id="rd-in" rows="5" placeholder="自分の言葉で書く">${esc(run.typed)}</textarea>
+      <button class="btn primary block" style="margin-top:10px" data-act="rd-para-show">答えを見る</button>`;
+  } else {
+    body = `${head}
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">あなたの文章</div><div class="rd-mine" style="padding:2px 0 0;line-height:1.7">${esc(run.typed) || '（未入力）'}</div></section>
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">模範のイメージ</div>
+        <div class="dk-a" style="margin-top:2px;white-space:pre-line">${esc(q.a) || '（模範がありません）'}</div>
+        ${q.exp ? `<div class="small" style="margin-top:10px">${esc(q.exp)}</div>` : ''}</section>
+      <section class="card" style="text-align:left;padding:14px 16px"><div class="mute small">どこがズレてた？（メモ）</div>
+        <textarea id="rd-memo" class="rd-memo" rows="3" placeholder="例: it = the plan を取り違えた">${esc(((r.res || {})[q.id] || {}).memo || '')}</textarea></section>
+      <p class="mute small" style="margin:6px 0 8px;text-align:center">自分の文章はどうだった？</p>
+      <div class="row grow"><button class="btn" data-act="rd-grade" data-v="ng">ずれていた</button><button class="btn" data-act="rd-grade" data-v="near">惜しい</button><button class="btn primary" data-act="rd-grade" data-v="ok">合っていた</button></div>`;
+  }
+  render({ title: `英文読解 ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  if (step === 2) {
+    const el = document.getElementById('rd-in');
+    if (el) el.addEventListener('input', () => { run.typed = el.value; });
+  }
+}
+
 function readDone(r) {
   const run = rdRun;
   const ng = run.log.filter((x) => !x.ok);
   const qOf = (id) => run.qs.find((q) => q.id === id);
   const body = `
-    <section class="card empty"><h2>${run.okN} / ${run.qs.length} 問 正解</h2>
-      <p>${ng.length ? `間違い ${ng.length}問は、下から続けてやり直せます。` : 'ぜんぶ正解でした。'}</p>
+    <section class="card empty"><h2>${run.okN} / ${run.qs.length} ${rdUnit(r)} 正解</h2>
+      <p>${ng.length ? `間違い ${ng.length}${rdUnit(r)}は、下から続けてやり直せます。` : 'ぜんぶ正解でした。'}</p>
       <div class="row center">${ng.length ? '<button class="btn primary" data-act="rd-retry">間違いをやり直す</button>' : ''}<a class="btn" href="#/read/${r.id}">教材に戻る</a></div></section>
     ${ng.length ? `<section class="card"><div class="panel-title" style="font-size:15px">間違えた問題</div>
-      ${ng.map((x) => { const q = qOf(x.id); return `<div class="rd-miss"><div class="mute small">${esc(q.work)} ・ ${esc(q.ref)}</div><div>${esc(q.q)}</div><div class="small" style="margin-top:4px">正解：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div></div>`; }).join('')}</section>` : ''}`;
+      ${ng.map((x) => { const q = qOf(x.id), para = q.type === 'para', memo = ((r.res || {})[x.id] || {}).memo; return `<div class="rd-miss"><div class="mute small">${esc(q.work)} ・ ${esc(q.ref)}</div><div>${esc(para && q.q.length > 80 ? `${q.q.slice(0, 80)}…` : q.q)}</div><div class="small" style="margin-top:4px">${para ? '模範' : '正解'}：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div>${memo ? `<div class="small" style="margin-top:4px">メモ：${esc(memo)}</div>` : ''}</div>`; }).join('')}</section>` : ''}`;
   render({ title: '読解の結果', back: `/read/${r.id}`, body });
 }
 
-function rdRecord(ok, picked) {
+function rdRecord(ok, picked, extra) {
   const run = rdRun, r = rdFind(run.rid), q = run.qs[run.i];
   if (!r || run.stage === 'done') return;
   r.res = r.res || {};
   const e = r.res[q.id] || { n: 0, ng: 0 };
   e.n++; if (!ok) e.ng++;
   e.ok = ok; e.last = today();
+  if (extra) Object.assign(e, extra);
   r.res[q.id] = e;
   save();
   run.okN += ok ? 1 : 0;
   run.log.push({ id: q.id, ok });
+  if (extra) return readActs['rd-next'](); // 英文読解は、判定したらそのまま次の段落へ
   run.stage = 'done'; run.lastOk = ok;
   if (picked !== undefined) run.picked = picked;
   readRun(r);
@@ -317,8 +521,32 @@ const readActs = {
     const run = rdRun; if (!run || run.stage !== 'self') return;
     rdRecord(el.dataset.v === '1');
   },
+  'rd-ord-check'() {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    rdRecord(run.perm.every((orig, k) => orig === k));
+  },
+  'rd-read'() {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    run.rd = true; window.scrollTo(0, 0);
+    readRun(rdFind(run.rid));
+  },
+  'rd-para-show'() {
+    const run = rdRun; if (!run || run.stage !== 'ask') return;
+    const el = document.getElementById('rd-in');
+    run.typed = el ? el.value : run.typed;
+    run.stage = 'self';
+    window.scrollTo(0, 0);
+    readRun(rdFind(run.rid));
+  },
+  'rd-grade'(el) {
+    const run = rdRun; if (!run || run.stage !== 'self') return;
+    const m = document.getElementById('rd-memo');
+    const grade = ['ok', 'near', 'ng'].includes(el.dataset.v) ? el.dataset.v : 'ng';
+    rdRecord(grade === 'ok', undefined, { grade, memo: rdClip(m ? m.value : '', 500), mine: rdClip(run.typed, 1500) });
+  },
   'rd-next'() {
     const run = rdRun; if (!run) return;
+    run.rd = false; run.perm = null;
     run.i++; run.stage = 'ask'; run.opts = null; run.sel = []; run.typed = ''; run.picked = undefined; run.lastOk = null;
     window.scrollTo(0, 0);
     readRun(rdFind(run.rid));
@@ -328,7 +556,7 @@ const readActs = {
     const ids = new Set(run.log.filter((x) => !x.ok).map((x) => x.id));
     const qs = run.qs.filter((q) => ids.has(q.id));
     if (!qs.length) return;
-    rdRun = { ...run, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
+    rdRun = { ...run, qs, i: 0, stage: 'ask', rd: false, perm: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
     window.scrollTo(0, 0);
     readRun(rdFind(run.rid));
   },
