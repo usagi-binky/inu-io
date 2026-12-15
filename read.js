@@ -170,9 +170,13 @@ function readHome(r) {
 /* ---------- 解く前の設定（範囲・並び順・続けて解く数）と、解く画面 ---------- */
 let rdRun = null, rdSet = null;
 const RD_COUNTS = [5, 10, 20, 'all'];
+/* 選んだ作品（sid は 'all'・作品のid・作品のidの配列のどれか。何も選んでいなければ全部） */
+function rdSelSets(r, sid) {
+  const ids = sid === 'all' ? [] : [].concat(sid || []);
+  return ids.length ? r.sets.filter((s) => ids.includes(s.id)) : r.sets;
+}
 function rdBaseQs(r, sid) {
-  const sets = sid === 'all' ? r.sets : r.sets.filter((s) => s.id === sid);
-  return sets.flatMap((s) => s.qs.map((q) => ({ ...q, work: s.title })));
+  return rdSelSets(r, sid).flatMap((s) => s.qs.map((q) => ({ ...q, work: s.title })));
 }
 /* 範囲: next=続き（まだ解いていない＋間違い）／fresh=未回答／ng=間違い／all=全部 */
 function rdScope(r, qs, k) {
@@ -193,24 +197,24 @@ function readSetup(r, p, key) {
   if (!rdSet || rdSet.key !== key) {
     const all = rdBaseQs(r, p[2]);
     // 並べ替えだけの教材は、ランダムが初期値。ほかは、ページ・行の順
-    rdSet = { key, rid: r.id, p, sid: p[2], range: p[3] === 'ng' ? 'ng' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
+    rdSet = { key, rid: r.id, p, sids: p[2] === 'all' ? [] : [p[2]], range: p[3] === 'ng' ? 'ng' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
     if (rdSet.range === 'next' && !rdScope(r, all, 'next').length) rdSet.range = 'all';
   }
   const u = rdSet, unit = rdUnit(r);
-  const all = rdBaseQs(r, u.sid);
-  const sets = u.sid === 'all' ? r.sets : r.sets.filter((s) => s.id === u.sid);
-  const c = readCounts(r, sets);
+  const all = rdBaseQs(r, u.sids);
+  const c = readCounts(r, rdSelSets(r, u.sids));
   const n = rdScope(r, all, u.range).length;
   const size = u.count === 'all' ? n : u.count;
   const rounds = size ? Math.ceil(n / size) : 0;
   const chip = (k, v, label) => `<button class="chip ${u[k] === v ? 'on' : ''}" data-act="rd-set" data-k="${k}" data-v="${v}">${label}</button>`;
+  const workChip = (v, label) => `<button class="chip ${v === 'all' ? (u.sids.length ? '' : 'on') : u.sids.includes(v) ? 'on' : ''}" data-act="rd-work" data-v="${v}">${label}</button>`;
   const ranges = [['next', '続き'], ['fresh', '未回答'], ['ng', '間違い'], ['all', '全部']];
   const body = `
     <section class="card">${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div></section>
     <section class="card">
-      ${r.sets.length > 1 ? `<div class="panel-title" style="font-size:15px">${rdWorkName(r)}</div>
-      <div class="chips" style="margin:8px 0 14px">${chip('sid', 'all', `全部 ${readTotal(r)}`)}${r.sets.map((s) => chip('sid', s.id, `${esc(s.title)} ${s.qs.length}`)).join('')}</div>` : ''}
+      ${r.sets.length > 1 ? `<div class="panel-title" style="font-size:15px">${rdWorkName(r)}<span class="mute small" style="font-weight:400;margin-left:8px">いくつでも選べます</span></div>
+      <div class="chips" style="margin:8px 0 14px">${workChip('all', `全部 ${readTotal(r)}`)}${r.sets.map((s) => workChip(s.id, `${esc(s.title)} ${s.qs.length}`)).join('')}</div>` : ''}
       <div class="panel-title" style="font-size:15px">範囲</div>
       <div class="chips" style="margin-top:8px">${ranges.map(([k, label]) => chip('range', k, `${label} ${rdScope(r, all, k).length}`)).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">並び順</div>
@@ -569,13 +573,21 @@ const readActs = {
     if (!rdSet) return;
     const v = el.dataset.v;
     rdSet[el.dataset.k] = el.dataset.k === 'count' && v !== 'all' ? +v : v;
-    if (el.dataset.k === 'sid' && rdSet.range === 'next' && !rdScope(rdFind(rdSet.rid), rdBaseQs(rdFind(rdSet.rid), v), 'next').length) rdSet.range = 'all'; // 続きが無い作品に切り替えたら、全部にする
     readSetup(rdFind(rdSet.rid), rdSet.p, rdSet.key);
+  },
+  'rd-work'(el) { // 作品は何個でも選べる（押すたびに、選ぶ・外すが切り替わる。何も選ばなければ全部）
+    if (!rdSet) return;
+    const r = rdFind(rdSet.rid), v = el.dataset.v;
+    if (v === 'all') rdSet.sids = [];
+    else if (rdSet.sids.includes(v)) rdSet.sids = rdSet.sids.filter((x) => x !== v);
+    else rdSet.sids = [...rdSet.sids, v];
+    if (rdSet.range === 'next' && !rdScope(r, rdBaseQs(r, rdSet.sids), 'next').length) rdSet.range = 'all'; // 続きが無い選び方にしたら、全部にする
+    readSetup(r, rdSet.p, rdSet.key);
   },
   'rd-start'() {
     const u = rdSet; if (!u) return;
     const r = rdFind(u.rid); if (!r) return;
-    let qs = rdScope(r, rdBaseQs(r, u.sid), u.range);
+    let qs = rdScope(r, rdBaseQs(r, u.sids), u.range);
     if (!qs.length) return;
     if (u.order === 'random') qs = rdShuffle(qs);
     rdRun = { key: u.key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, bn: u.count === 'all' ? 0 : u.count, bs: 0, bLog: 0 };
