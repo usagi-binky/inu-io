@@ -612,6 +612,8 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .rd-opt.miss { border-style: dashed; border-color: var(--weak); background: color-mix(in srgb, var(--weak) 24%, var(--panel)); color: var(--text); }
 .rd-opt:disabled { opacity: 1; cursor: default; }
 .rd-ref { font-weight: 600; font-size: 15px; }
+.rd-en { text-align: left; line-height: 1.8; font-family: Georgia, 'Times New Roman', serif; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-memo { width: 100%; border: 0; padding: 0; margin-top: 2px; background: transparent; box-shadow: none; resize: none; line-height: 1.7; font: inherit; color: var(--text); }
 .rd-verdict { font-weight: 700; font-size: 18px; }
 .rd-verdict.ok { color: var(--ok); }
 .rd-verdict.ng { color: var(--weak); }

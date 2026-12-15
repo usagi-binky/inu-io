@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.15-135';
+const APP_VERSION = '2026.12.15-136';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -2359,7 +2359,7 @@ function parseAi(text) {
   const j = extractJson(text);
   if (!j || !Array.isArray(j.materials) || !j.materials.length) return { error: 'JSONを読み取れませんでした。AIの返答をそのまま全部貼り付けてください。' };
   const reads = readsFromJson(j.materials); // kind が「読解」のものは、教科書のページと対応する文章問題として別に作る
-  const mats = j.materials.filter((x) => !(x && clip(x.kind, 20) === '読解')).slice(0, 20).map((x, i) => {
+  const mats = j.materials.filter((x) => !rdIsRead(x)).slice(0, 20).map((x, i) => {
     if (clip(x.kind, 20) === DECK_KIND || (Array.isArray(x.cards) && !Array.isArray(x.chapters))) {
       const dm = createDeck(clip(x.name, 80) || `一問一答${i + 1}`);
       const rows = (Array.isArray(x.cards) ? x.cards : []).slice(0, 3000).map((c) => ({ q: clip(c && c.q, 300), a: clip(c && c.a, 300) })).filter((c) => c.q);
