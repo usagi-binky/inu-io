@@ -135,7 +135,7 @@ function readCounts(r, sets = r.sets) {
 function readsSection() {
   const list = rdReads().filter((r) => !r.hidden); // 非表示にした読解は、教材タブに出さない
   if (!list.length) return '';
-  return `<div class="section-head"><span class="section-title">読解（教科書を開いて解く）</span></div>
+  return `<div class="section-head"><span class="section-title">別枠教材</span></div>
     <div class="mats">${list.map((r) => {
       const c = readCounts(r);
       return `<a class="card mat" href="#/read/${r.id}">
