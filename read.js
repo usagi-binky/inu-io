@@ -312,16 +312,16 @@ function readOrder(r) {
       <button class="btn primary block" data-act="rd-ord-check">答え合わせ</button>`;
   } else {
     const hit = run.perm.filter((orig, k) => orig === k).length;
-    body = `${head}<div class="mute small" style="margin:2px 0 6px">あなたの並べ方</div>
-      <div class="rd-opts">${run.perm.map((orig, k) => {
+    // 左に「あなた」、右に「正解」を同じ段でそろえて並べる。ずれた段は、あなた側に色を付ける
+    body = `${head}
+      <div class="rd-verdict ${run.lastOk ? 'ok' : 'ng'}" style="margin:4px 2px 8px">${run.lastOk ? '正解' : `不正解（${hit} / ${n} が正しい位置）`}</div>
+      <div class="rd-cols"><div class="rd-colh">あなた</div><div class="rd-colh">正解</div>${run.perm.map((orig, k) => {
         const ok = orig === k;
-        return `<div class="rd-opt ${ok ? 'right' : 'miss'}"><span class="rd-num on">${k + 1}</span><span>${esc(q.items[orig])}</span><span class="rd-pos ${ok ? 'ok' : 'ng'}">${ok ? '〇' : `× 正しくは${orig + 1}番目`}</span></div>`;
+        return `<div class="rd-opt ${ok ? 'right' : 'miss'}"><span class="rd-num on">${k + 1}</span><span>${esc(q.items[orig])}</span></div>
+          <div class="rd-opt ${ok ? 'right' : 'plain'}"><span class="rd-num on">${k + 1}</span><span>${esc(q.items[k])}</span></div>`;
       }).join('')}</div>
-      <section class="card q-card" style="text-align:left;padding:14px 16px;margin-top:10px">
-        <div class="rd-verdict ${run.lastOk ? 'ok' : 'ng'}">${run.lastOk ? '正解' : `不正解（${hit} / ${n} が正しい位置）`}</div>
-        ${run.lastOk ? '' : `<div class="mute small" style="margin-top:8px">正しい順</div><div class="dk-a" style="font-size:14.5px;line-height:1.7;white-space:pre-line">${q.items.map((t, k) => `${k + 1}. ${esc(t)}`).join('\n')}</div>`}
-        ${q.exp ? `<div class="small" style="margin-top:6px">${esc(q.exp)}</div>` : ''}</section>
-      <button class="btn primary block" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
+      ${q.exp ? `<section class="card q-card" style="text-align:left;padding:14px 16px;margin-top:10px"><div class="small">${esc(q.exp)}</div></section>` : ''}
+      <button class="btn primary block" style="margin-top:10px" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
   }
   render({ title: `並べ替え ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
   if (!done) rdOrderDrag(run);
