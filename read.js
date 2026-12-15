@@ -156,28 +156,13 @@ function readsPreview(list) {
 /* ---------- 読解教材のトップ ---------- */
 function readHome(r) {
   const c = readCounts(r);
-  const setCard = (s) => {
-    const k = readCounts(r, [s]);
-    return `<section class="card">
-      <div class="mat-head"><div><div class="mat-name">${esc(s.title)}</div><div class="mute small">${s.pages ? `${r.eng ? '' : '教科書 '}${esc(s.pages)} ・ ` : ''}${k.total}${rdUnit(r)}</div></div>
-        <span class="mute small">${k.ok}/${k.total}</span></div>
-      ${bar({ auto: k.ok, ok: 0, weak: k.ng }, k.total)}
-      <div class="row grow" style="margin-top:10px">
-        <a class="btn primary" href="#/read/${r.id}/${s.id}">${r.eng && !r.write ? '読む' : '解く'}</a>
-        ${k.ng ? `<a class="btn" href="#/read/${r.id}/${s.id}/ng">間違い ${k.ng}問</a>` : ''}
-      </div></section>`;
-  };
   const body = `
     <section class="card">
       <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">${rdKindName(r)} ・ ${c.total}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}</div></div></div>
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
       <p class="mute small" style="margin:10px 0 0">${r.order ? '項目を動かして、正しい順に並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
-      <div class="row grow" style="margin-top:10px">
-        <a class="btn primary" href="#/read/${r.id}/all">${r.eng && !r.write ? '全部を通しで読む' : '全部を通しで解く'}</a>
-        ${c.ng ? `<a class="btn" href="#/read/${r.id}/all/ng">間違いだけ ${c.ng}問</a>` : ''}
-      </div></section>
-    ${r.sets.map(setCard).join('')}
+      <div class="row grow" style="margin-top:10px"><a class="btn primary" href="#/read/${r.id}/all">テスト</a></div></section>
     <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">この読解教材を削除</button></div>`;
   render({ title: r.name, back: '/mats', body });
 }
@@ -208,12 +193,12 @@ function readSetup(r, p, key) {
   if (!rdSet || rdSet.key !== key) {
     const all = rdBaseQs(r, p[2]);
     // 並べ替えだけの教材は、ランダムが初期値。ほかは、ページ・行の順
-    rdSet = { key, rid: r.id, p, range: p[3] === 'ng' ? 'ng' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
+    rdSet = { key, rid: r.id, p, sid: p[2], range: p[3] === 'ng' ? 'ng' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
     if (rdSet.range === 'next' && !rdScope(r, all, 'next').length) rdSet.range = 'all';
   }
   const u = rdSet, unit = rdUnit(r);
-  const all = rdBaseQs(r, p[2]);
-  const sets = p[2] === 'all' ? r.sets : r.sets.filter((s) => s.id === p[2]);
+  const all = rdBaseQs(r, u.sid);
+  const sets = u.sid === 'all' ? r.sets : r.sets.filter((s) => s.id === u.sid);
   const c = readCounts(r, sets);
   const n = rdScope(r, all, u.range).length;
   const size = u.count === 'all' ? n : u.count;
@@ -224,6 +209,8 @@ function readSetup(r, p, key) {
     <section class="card">${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div></section>
     <section class="card">
+      ${r.sets.length > 1 ? `<div class="panel-title" style="font-size:15px">${rdWorkName(r)}</div>
+      <div class="chips" style="margin:8px 0 14px">${chip('sid', 'all', `全部 ${readTotal(r)}`)}${r.sets.map((s) => chip('sid', s.id, `${esc(s.title)} ${s.qs.length}`)).join('')}</div>` : ''}
       <div class="panel-title" style="font-size:15px">範囲</div>
       <div class="chips" style="margin-top:8px">${ranges.map(([k, label]) => chip('range', k, `${label} ${rdScope(r, all, k).length}`)).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">並び順</div>
@@ -582,12 +569,13 @@ const readActs = {
     if (!rdSet) return;
     const v = el.dataset.v;
     rdSet[el.dataset.k] = el.dataset.k === 'count' && v !== 'all' ? +v : v;
+    if (el.dataset.k === 'sid' && rdSet.range === 'next' && !rdScope(rdFind(rdSet.rid), rdBaseQs(rdFind(rdSet.rid), v), 'next').length) rdSet.range = 'all'; // 続きが無い作品に切り替えたら、全部にする
     readSetup(rdFind(rdSet.rid), rdSet.p, rdSet.key);
   },
   'rd-start'() {
     const u = rdSet; if (!u) return;
     const r = rdFind(u.rid); if (!r) return;
-    let qs = rdScope(r, rdBaseQs(r, u.p[2]), u.range);
+    let qs = rdScope(r, rdBaseQs(r, u.sid), u.range);
     if (!qs.length) return;
     if (u.order === 'random') qs = rdShuffle(qs);
     rdRun = { key: u.key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, bn: u.count === 'all' ? 0 : u.count, bs: 0, bLog: 0 };
