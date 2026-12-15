@@ -616,7 +616,11 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .rd-num.on { border: 0; background: var(--btn); color: var(--on-btn); }
 .rd-pos { margin-left: auto; flex: none; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .rd-pos.ok { color: var(--ok); } .rd-pos.ng { color: var(--weak); }
-.rd-opt:has(.rd-num) { align-items: center; }
+.rd-opt:has(.rd-num), .rd-opt.rd-drag { align-items: center; }
+.rd-drag { user-select: none; -webkit-user-select: none; position: relative; cursor: default; }
+.rd-drag.lift { z-index: 5; box-shadow: 0 8px 18px rgba(92, 29, 54, .22); border-color: var(--btn); background: var(--panel); }
+.rd-grip { flex: none; touch-action: none; cursor: grab; background: none; border: 0; padding: 8px 10px 8px 0; margin: -8px 0; color: var(--mute); font: inherit; font-size: 18px; letter-spacing: -2px; line-height: 1; }
+.rd-drag.lift .rd-grip { cursor: grabbing; }
 .rd-en { text-align: left; line-height: 1.8; font-family: Georgia, 'Times New Roman', serif; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rd-memo { width: 100%; border: 0; padding: 0; margin-top: 2px; background: transparent; box-shadow: none; resize: none; line-height: 1.7; font: inherit; color: var(--text); }
 .rd-verdict { font-weight: 700; font-size: 18px; }

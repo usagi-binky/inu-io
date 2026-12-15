@@ -172,7 +172,7 @@ function readHome(r) {
       <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">${rdKindName(r)} ・ ${c.total}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}</div></div></div>
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
-      <p class="mute small" style="margin:10px 0 0">${r.order ? '項目を、正しい順にタップして並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
+      <p class="mute small" style="margin:10px 0 0">${r.order ? '項目を動かして、正しい順に並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
       <div class="row grow" style="margin-top:10px">
         <a class="btn primary" href="#/read/${r.id}/all">${r.eng && !r.write ? '全部を通しで読む' : '全部を通しで解く'}</a>
         ${c.ng ? `<a class="btn" href="#/read/${r.id}/all/ng">間違いだけ ${c.ng}問</a>` : ''}
@@ -288,7 +288,8 @@ function readRun(r) {
   }
 }
 
-/* 並べ替え: シャッフルされた項目を、正しい順にタップして選ぶ（押した順に番号。もう一度押すと外れる）。項目はいくつでもよい */
+/* 並べ替え: シャッフルされた項目の「⋮⋮」をつかんで、上下に動かして正しい順に並べる。項目はいくつでもよい。
+   つかんだ項目は、斜めにせず真っすぐ上下に動く。画面の端に近づくと、自動でスクロールする。キーボードは、⋮⋮にフォーカスして ↑↓ */
 function readOrder(r) {
   const run = rdRun, q = run.qs[run.i];
   const n = q.items.length;
@@ -296,9 +297,9 @@ function readOrder(r) {
     const idx = q.items.map((_, i) => i);
     let p = idx;
     for (let t = 0; t < 8; t++) { p = rdShuffle(idx); if (p.some((v, i) => v !== i)) break; } // 最初から正しい並びで出さない
-    run.perm = p; run.ord = [];
+    run.perm = p;
   }
-  const ord = run.ord, done = run.stage === 'done';
+  const done = run.stage === 'done';
   const ref = q.ref ? `教科書 ${esc(q.ref)}` : '教科書の該当ページ';
   const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
     <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
@@ -306,18 +307,14 @@ function readOrder(r) {
     <section class="card q-card"><div style="text-align:left;line-height:1.7">${esc(q.q)}</div></section>`;
   let body;
   if (!done) {
-    body = `${head}<div class="rd-opts">${run.perm.map((orig, j) => {
-      const at = ord.indexOf(j);
-      return `<button type="button" class="rd-opt${at >= 0 ? ' sel' : ''}" data-act="rd-ord" data-j="${j}"><span class="rd-num${at >= 0 ? ' on' : ''}">${at >= 0 ? at + 1 : ''}</span><span>${esc(q.items[orig])}</span></button>`;
-    }).join('')}</div>
-      <div class="mute small" style="text-align:center;margin:10px 0 6px">正しい順にタップ（${ord.length} / ${n}）。もう一度押すと外れます</div>
-      <div class="row grow"><button class="btn" data-act="rd-ord-undo" ${ord.length ? '' : 'disabled'}>1つ戻す</button><button class="btn" data-act="rd-ord-clear" ${ord.length ? '' : 'disabled'}>選び直す</button></div>
-      <button class="btn primary block" style="margin-top:10px" data-act="rd-ord-check" ${ord.length === n ? '' : 'disabled'}>答え合わせ</button>`;
+    body = `${head}<div class="rd-opts" id="rd-list">${run.perm.map((orig) => `<div class="rd-opt rd-drag" data-o="${orig}"><button type="button" class="rd-grip" aria-label="つかんで動かす（↑↓キーでも動かせます）">⋮⋮</button><span>${esc(q.items[orig])}</span></div>`).join('')}</div>
+      <div class="mute small" style="text-align:center;margin:10px 0">⋮⋮をつかんで動かして、正しい順に並べよう（${n}個）</div>
+      <button class="btn primary block" data-act="rd-ord-check">答え合わせ</button>`;
   } else {
-    const hit = ord.filter((j, k) => run.perm[j] === k).length;
+    const hit = run.perm.filter((orig, k) => orig === k).length;
     body = `${head}<div class="mute small" style="margin:2px 0 6px">あなたの並べ方</div>
-      <div class="rd-opts">${ord.map((j, k) => {
-        const orig = run.perm[j], ok = orig === k;
+      <div class="rd-opts">${run.perm.map((orig, k) => {
+        const ok = orig === k;
         return `<div class="rd-opt ${ok ? 'right' : 'miss'}"><span class="rd-num on">${k + 1}</span><span>${esc(q.items[orig])}</span><span class="rd-pos ${ok ? 'ok' : 'ng'}">${ok ? '〇' : `× 正しくは${orig + 1}番目`}</span></div>`;
       }).join('')}</div>
       <section class="card q-card" style="text-align:left;padding:14px 16px;margin-top:10px">
@@ -327,8 +324,67 @@ function readOrder(r) {
       <button class="btn primary block" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
   }
   render({ title: `並べ替え ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  if (!done) rdOrderDrag(run);
 }
-const rdOrdRedraw = () => { const y = window.scrollY; readRun(rdFind(rdRun.rid)); window.scrollTo(0, y); };
+
+/* 並べ替えの、つかんで動かす操作（ポインター操作。マウスでも指でも同じ。⋮⋮の上だけ画面スクロールを止める） */
+function rdOrderDrag(run) {
+  const list = document.getElementById('rd-list');
+  if (!list) return;
+  const sync = () => { run.perm = [...list.children].map((el) => +el.dataset.o); };
+  list.querySelectorAll('.rd-grip').forEach((grip) => {
+    const item = grip.closest('.rd-drag');
+    grip.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const other = e.key === 'ArrowUp' ? item.previousElementSibling : item.nextElementSibling;
+      if (!other) return;
+      if (e.key === 'ArrowUp') list.insertBefore(item, other); else list.insertBefore(other, item);
+      sync(); grip.focus();
+    });
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      item.classList.add('lift');
+      let pointerY = e.clientY, startDoc = e.clientY + window.scrollY, raf = 0;
+      const place = () => {
+        item.style.transform = `translateY(${pointerY + window.scrollY - startDoc}px)`; // 真っすぐ上下だけ（斜めにしない）
+        for (let guard = 0; guard < 60; guard++) { // 隣の項目の真ん中を越えたら、入れ替える
+          const box = item.getBoundingClientRect(), mid = box.top + box.height / 2;
+          const next = item.nextElementSibling, prev = item.previousElementSibling;
+          let swap = null;
+          if (next) { const nb = next.getBoundingClientRect(); if (mid > nb.top + nb.height / 2) swap = next; }
+          if (!swap && prev) { const pb = prev.getBoundingClientRect(); if (mid < pb.top + pb.height / 2) swap = prev; }
+          if (!swap) break;
+          const before = item.offsetTop;
+          if (swap === next) list.insertBefore(next, item); else list.insertBefore(prev, item.nextSibling); // つかんでいる項目は動かさず、隣を動かす（動かすとつかみが外れる）
+          startDoc += item.offsetTop - before; // 並びが変わった分、つかんだ位置の基準をずらす
+          item.style.transform = `translateY(${pointerY + window.scrollY - startDoc}px)`;
+        }
+      };
+      const scrollLoop = () => { // 画面の上下の端に近づいたら、自動でスクロール
+        const edge = 90, h = window.innerHeight;
+        const v = pointerY < edge ? -Math.ceil((edge - pointerY) / 6) : pointerY > h - edge ? Math.ceil((pointerY - (h - edge)) / 6) : 0;
+        if (v) { window.scrollBy(0, v); place(); }
+        raf = requestAnimationFrame(scrollLoop);
+      };
+      const move = (ev) => { pointerY = ev.clientY; place(); };
+      const end = () => {
+        cancelAnimationFrame(raf);
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', end);
+        grip.removeEventListener('pointercancel', end);
+        item.classList.remove('lift'); item.style.transform = '';
+        sync();
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', end);
+      grip.addEventListener('pointercancel', end);
+      raf = requestAnimationFrame(scrollLoop);
+    });
+  });
+}
 
 /* 英作文: ① 和訳を見て、英文を書く → ② 本物の英文と並べて比べる（ズレのメモ・自己判定は英文読解と同じ） */
 function readWrite(r) {
@@ -465,25 +521,9 @@ const readActs = {
     const run = rdRun; if (!run || run.stage !== 'self') return;
     rdRecord(el.dataset.v === '1');
   },
-  'rd-ord'(el) {
-    const run = rdRun; if (!run || run.stage !== 'ask') return;
-    const j = +el.dataset.j;
-    run.ord = run.ord.includes(j) ? run.ord.filter((x) => x !== j) : [...run.ord, j];
-    rdOrdRedraw();
-  },
-  'rd-ord-undo'() {
-    const run = rdRun; if (!run || run.stage !== 'ask') return;
-    run.ord = run.ord.slice(0, -1); rdOrdRedraw();
-  },
-  'rd-ord-clear'() {
-    const run = rdRun; if (!run || run.stage !== 'ask') return;
-    run.ord = []; rdOrdRedraw();
-  },
   'rd-ord-check'() {
     const run = rdRun; if (!run || run.stage !== 'ask') return;
-    const q = run.qs[run.i];
-    if (run.ord.length !== q.items.length) return;
-    rdRecord(run.ord.every((j, k) => run.perm[j] === k));
+    rdRecord(run.perm.every((orig, k) => orig === k));
   },
   'rd-read'() {
     const run = rdRun; if (!run || run.stage !== 'ask') return;
@@ -506,7 +546,7 @@ const readActs = {
   },
   'rd-next'() {
     const run = rdRun; if (!run) return;
-    run.rd = false; run.ord = []; run.perm = null;
+    run.rd = false; run.perm = null;
     run.i++; run.stage = 'ask'; run.opts = null; run.sel = []; run.typed = ''; run.picked = undefined; run.lastOk = null;
     window.scrollTo(0, 0);
     readRun(rdFind(run.rid));
@@ -516,7 +556,7 @@ const readActs = {
     const ids = new Set(run.log.filter((x) => !x.ok).map((x) => x.id));
     const qs = run.qs.filter((q) => ids.has(q.id));
     if (!qs.length) return;
-    rdRun = { ...run, qs, i: 0, stage: 'ask', rd: false, ord: [], perm: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
+    rdRun = { ...run, qs, i: 0, stage: 'ask', rd: false, perm: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
     window.scrollTo(0, 0);
     readRun(rdFind(run.rid));
   },
