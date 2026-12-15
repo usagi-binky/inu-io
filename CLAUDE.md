@@ -20,11 +20,11 @@
 - 外部へデータを送らない。CSP（index.html）が `connect-src 'self'` なので、外部APIやCDNを足さない。ライブラリは `vendor/` に置く（KaTeX・pdf.js・ts-fsrs）
 - データは端末内だけ。localStorage のキー `jidouka-study-v1`（教材・判定・メモ）と `jidouka-study-theme`（外観）、PDFはIndexedDB。**キー名と保存形式は変えない**（変えると友達の端末のデータが消える）。形式を変えるときは古いデータを読める移行処理を入れ、バックアップにも含める
 - ファイル: `app.js`（本体・ルーティングは `location.hash`）、`read.js`（読解系）、`srs.js`（復習間隔・FSRS）、`style.css`、`tests/srs.test.js`
-- 復習の間隔を触ったら `node --test tests/` を通す
+- 復習の間隔を触ったら `node --test` を通す（`tests/` を付けるとエラーになる）
 
 ## 変更したら必ずやること
 
-- `app.js` の `APP_VERSION` と `index.html` の `?v=`（7か所）を**同じ文字列に更新する**（キャッシュ対策。例 `2026.12.15-143`）
+- `app.js` の `APP_VERSION` と `index.html` の `?v=`（7か所）を**同じ文字列に更新する**（キャッシュ対策。例 `2026.12.15-145`）
 - 機能を足したり変えたりしたら README.md の該当箇所も直す
 - 新しいファイルを足したら `.github/workflows/pages.yml` の `cp` の一覧にも足す（足さないと公開ページに出ない。いまは index.html style.css app.js read.js srs.js manifest.webmanifest と vendor icons samples だけ）
 
@@ -47,5 +47,5 @@
 ## 作業のしかた
 
 - 小さく変える。関係のないところを一緒に直さない
-- ミスに気づいたら、隠さずに先に伝える。できないと言う前に、本当にできないのか（権限・認証・環境の問題か）を確かめる。マージやpushができるかは `gh auth status` で確かめられる
+- ミスに気づいたら、隠さずに先に伝える。できないと言う前に、本当にできないのか（権限・認証・環境の問題か）を確かめる。`gh auth status` が「無効」と出ても実際は使えることがあるので、表示だけで決めず、実際にAPIやコマンドを試して確かめる
 - 変更はブランチを切ってPRにする。mainへ直接pushしない
