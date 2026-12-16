@@ -834,3 +834,4 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .ul-sep { height: 1px; background: var(--line); margin: 2px 4px; }
 .ul-res { text-align: left; padding: 12px 16px; }
 .ul-res-expr { font-size: 20px; margin-top: 2px; overflow-wrap: anywhere; }
+.ul-step { cursor: default; align-items: center; }

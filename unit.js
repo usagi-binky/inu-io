@@ -234,7 +234,7 @@ function ulRun(r) {
   if (!run.ul || run.ul.id !== q.id) run.ul = ulStart(q);
   const u = run.ul, allowed = new Set(q.keys);
   const calc = Object.keys(UL_CALC).filter((k) => allowed.has(k));
-  const op = (k, label, cls = 'op') => `<button type="button" class="ul-key ${cls}" data-act="ul-key" data-k="${k}">${label}</button>`;
+  const op = (k, label, cls = 'op') => `<button type="button" class="ul-key ${cls}" data-act="ul-key" data-k="${k}"><b>${label}</b></button>`;
   const body = `${ulHead(r, run, q)}
     <section class="card ul-display">
       <div class="ul-q">${esc(q.q)}</div>
@@ -273,10 +273,10 @@ function ulDone(r) {
     <div class="rd-verdict ${run.lastOk ? 'ok' : 'ng'}" style="margin:2px 2px 0">${run.lastOk ? '正解（単位が目標と一致）' : run.ulGave ? '答えを見た' : '不正解（単位が目標とちがう）'}</div>
     ${mine.length ? `<section class="card ul-res"><div class="mute small">あなたの式</div><div class="ul-res-expr">${lhs}${ulExprHtml(mine)}</div>
       <div class="mute small" style="margin-top:4px">${md ? `→ ${ulDimsHtml(md)}` : '式がとちゅう'}</div></section>` : ''}
-    <section class="card ul-res"><div class="mute small">${run.lastOk ? 'ほかの正解の例' : '答えの例'}</div><div class="ul-res-expr">${lhs}${ulExprHtml(ulToks(q.ans))}</div>
-      <div class="mute small" style="margin-top:4px">目標 → ${ulDimsHtml(goal)}</div></section>
+    ${run.lastOk && mine.join(' ') === q.ans ? '' : `<section class="card ul-res"><div class="mute small">${run.lastOk ? 'ほかの正解の例' : '答えの例'}</div><div class="ul-res-expr">${lhs}${ulExprHtml(ulToks(q.ans))}</div>
+      <div class="mute small" style="margin-top:4px">目標 → ${ulDimsHtml(goal)}</div></section>`}
     <div class="panel-title" style="font-size:15px;margin:4px 2px -4px">単位のたどり方</div>
-    <div class="rd-opts">${(q.steps || []).map((s, i, a) => `<div class="rd-opt ${i === a.length - 1 ? 'right' : 'plain'}"><span class="rd-num on">${i + 1}</span><span>${esc(s)}</span></div>`).join('')}</div>
+    <div class="rd-opts">${(q.steps || []).map((s, i, a) => `<div class="rd-opt ul-step ${i === a.length - 1 ? 'right' : 'plain'}"><span class="rd-num on">${i + 1}</span><span>${esc(s)}</span></div>`).join('')}</div>
     ${q.exp ? `<section class="card" style="text-align:left;padding:14px 16px"><div class="small">${esc(q.exp)}</div></section>` : ''}
     <button class="btn primary block" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
   render({ title: `単位ラボ ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
