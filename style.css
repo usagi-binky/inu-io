@@ -843,5 +843,6 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .mx-row { display: flex; gap: 10px; align-items: baseline; line-height: 1.6; overflow-wrap: anywhere; }
 .mx-lab { flex: none; font-size: 12px; font-weight: 700; color: var(--mute); min-width: 2.6em; }
 .mx-why { padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.6; overflow-wrap: anywhere; }
-.mx-lt { display: inline-block; min-width: 1.4em; font-weight: 700; color: var(--mute); }
+.mx-lt { display: inline-block; flex: none; min-width: 1.4em; font-weight: 700; color: var(--mute); }
+.rd-opt.right .mx-lt { color: var(--ok); }
 .mx-q .katex, .mx-res .katex, .rd-opt .katex { font-size: 1.05em; }

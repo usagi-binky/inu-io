@@ -176,7 +176,7 @@ function mxRun(r) {
     let cls = !done && pick === i ? ' sel' : '';
     let mk = MX_LETTERS[i];
     if (done) { cls = k === 0 ? ' right' : pick === i ? ' miss' : ''; if (k === 0) mk = '〇'; else if (pick === i) mk = '×'; }
-    return `<button type="button" class="rd-opt${cls}" ${done ? 'disabled' : `data-act="mx-pick" data-i="${i}"`}><span class="mk">${mk}</span><span>${mxTex(mxOptText(q, k))}</span></button>`;
+    return `<button type="button" class="rd-opt${cls}" ${done ? 'disabled' : `data-act="mx-pick" data-i="${i}"`}><span class="mx-lt">${mk}</span><span>${mxTex(mxOptText(q, k))}</span></button>`;
   };
   let body = `${mxHead(run, q)}<div class="rd-opts" id="mx-opts">${run.opts.map(opt).join('')}</div>`;
   if (!done) {
