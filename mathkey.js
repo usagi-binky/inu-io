@@ -138,7 +138,7 @@ function mxTex(s) {
     const m = p.match(/^\$([^$\n]+?)\$$/);
     if (!m) return esc(p);
     if (!window.katex) return esc(m[1]);
-    try { return window.katex.renderToString(m[1], { throwOnError: false }); } catch (e) { return esc(m[1]); }
+    try { return window.katex.renderToString(`\\displaystyle ${m[1]}`, { throwOnError: false }); } catch (e) { return esc(m[1]); }
   }).join('');
 }
 const mxText = (s) => String(s ?? '').split(/【|】/).map((p, i) => (i % 2 ? `<mark class="mx-key">${mxTex(p)}</mark>` : mxTex(p))).join('');

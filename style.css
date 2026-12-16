@@ -845,4 +845,7 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .mx-why { padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.6; overflow-wrap: anywhere; }
 .mx-lt { display: inline-block; flex: none; min-width: 1.4em; font-weight: 700; color: var(--mute); }
 .rd-opt.right .mx-lt { color: var(--ok); }
+#mx-opts .rd-opt.sel { border-width: 2px; border-color: var(--btn); background: var(--panel); }
+#mx-opts .rd-opt.sel .mx-lt { color: var(--btn); }
+#mx-opts .rd-opt { align-items: center; }
 .mx-q .katex, .mx-res .katex, .rd-opt .katex { font-size: 1.05em; }
