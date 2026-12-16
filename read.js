@@ -165,7 +165,7 @@ function readHome(r) {
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
       <p class="mute small" style="margin:10px 0 0">${r.unit ? '電卓のキーで式を組んで、単位が目標と一致するかを確かめます。分野のチップでキーが入れかわります。' : r.order ? '項目を動かして、正しい順に並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
       <div class="row grow" style="margin-top:10px"><a class="btn primary" href="#/read/${r.id}/all">テスト</a></div></section>
-    <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">この読解教材を削除</button></div>`;
+    <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">${r.unit ? 'この教材' : 'この読解教材'}を削除</button></div>`;
   render({ title: r.name, back: '/mats', body });
 }
 
