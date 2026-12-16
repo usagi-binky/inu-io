@@ -801,3 +801,37 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .sel-book, .sel-ch { display: flex; align-items: center; gap: 8px; padding: 6px 2px; cursor: pointer; }
 .sel-ch { padding-left: 24px; }
 .sel-book input, .sel-ch input { width: 18px; height: 18px; flex: none; accent-color: var(--btn); }
+
+/* 単位ラボ（物理の単位の隠し教材・unit.js）: 電卓のキーで式を組む */
+.ul-display { text-align: left; padding: 14px 16px; }
+.ul-q { line-height: 1.7; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ul-expr { font-size: 28px; text-align: right; min-height: 64px; padding: 14px 2px 10px; overflow-wrap: anywhere; line-height: 1.3; }
+.ul-expr sup, .ul-res-expr sup, .ul-now sup { font-size: .58em; }
+.ul-lhs { color: var(--mute); }
+.ul-caret { display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -.12em; background: var(--btn); animation: ul-blink 1.1s steps(1) infinite; }
+@keyframes ul-blink { 50% { opacity: 0; } }
+.ul-strip { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 8px 14px; border-radius: 16px; background: var(--panel2); border: 1px solid var(--line); }
+.ul-now { flex: 1; font-size: 15px; overflow-wrap: anywhere; }
+.ul-strip .badge.s-auto { flex: none; font-weight: 700; }
+.ul-tabs { gap: 6px; }
+.ul-tabs .chip { padding: 6px 13px; font-size: 13.5px; }
+.ul-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ul-key {
+  min-height: 54px; padding: 4px 2px; border-radius: 16px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font: inherit; font-size: 20px; line-height: 1.15; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+.ul-key b { font-weight: 500; }
+.ul-key span { font-size: 9.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ul-key.base { border: 1.5px solid var(--btn); color: var(--deep); }
+.ul-key.base b { font-weight: 700; }
+.ul-key.op { background: var(--panel2); }
+.ul-key.calc { font-size: 16px; }
+.ul-key.sub { font-size: 14px; color: var(--mute); }
+.ul-key sup { font-size: .55em; }
+.ul-key:active:not(:disabled) { background: var(--panel2); border-color: var(--btn); }
+.ul-key:disabled { opacity: .3; cursor: default; }
+.ul-sep { height: 1px; background: var(--line); margin: 2px 4px; }
+.ul-res { text-align: left; padding: 12px 16px; }
+.ul-res-expr { font-size: 20px; margin-top: 2px; overflow-wrap: anywhere; }
+.ul-step { cursor: default; align-items: center; }

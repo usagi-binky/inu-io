@@ -12,11 +12,12 @@
 
 const RD_TYPES = ['choice', 'multi', 'short', 'tf', 'order']; // order=並べ替え（items を正しい順に書く。表示のときにシャッフルする）
 /* 読解の kind。「英文読解」は、本文を読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の段落ごとの教材（type は 'para'） */
-const rdIsRead = (x) => !!x && ['読解', '英文読解', '英作文', '並べ替え'].includes(rdClip(x.kind, 20));
+const rdIsRead = (x) => !!x && ['読解', '英文読解', '英作文', '並べ替え', '単位ラボ'].includes(rdClip(x.kind, 20));
+/* 「単位ラボ」は、物理の単位の隠し教材（unit.js）。問題は unit.js の中の自作のものだけで、JSON は出すための合図 */
 /* 「英作文」は、英文読解と同じ形のデータ（text=英文、model=和訳）で、和訳を見て自分で英文を書き、本物の英文と比べる（r.write） */
 const rdUnit = (r) => (r.eng && !r.write ? '段落' : '問');
-const rdKindName = (r) => (r.write ? '英作文' : r.eng ? '英文読解' : r.order ? '並べ替え' : '読解');
-const rdWorkName = (r) => (r.write ? '長文' : r.eng ? '長文' : '作品');
+const rdKindName = (r) => (r.unit ? '単位ラボ' : r.write ? '英作文' : r.eng ? '英文読解' : r.order ? '並べ替え' : '読解');
+const rdWorkName = (r) => (r.unit ? '分野' : r.write ? '長文' : r.eng ? '長文' : '作品');
 const rdReads = () => (state.reads = Array.isArray(state.reads) ? state.reads : []);
 const rdFind = (id) => rdReads().find((r) => r.id === id);
 const rdHash = (s) => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
@@ -59,6 +60,7 @@ function engFromJson(x, i) {
 
 function readsFromJson(mats) {
   return (Array.isArray(mats) ? mats : []).filter(rdIsRead).slice(0, 10).map((x, i) => {
+    if (rdClip(x.kind, 20) === '単位ラボ') return ulFromJson(x);
     if (['英文読解', '英作文'].includes(rdClip(x.kind, 20))) return engFromJson(x, i);
     const used = new Set();
     const works = new Map();
@@ -111,7 +113,7 @@ function readsAdd(list) {
     const ex = rdReads().find((x) => x.name.trim() === r.name.trim());
     if (ex) {
       const ids = new Set(r.sets.flatMap((s) => s.qs.map((q) => q.id)));
-      ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write; ex.order = !!r.order;
+      ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write; ex.order = !!r.order; ex.unit = !!r.unit;
       ex.res = Object.fromEntries(Object.entries(ex.res || {}).filter(([k]) => ids.has(k)));
       updated++;
     } else { rdReads().push(r); added++; }
@@ -150,7 +152,7 @@ function readsSection() {
 function readsPreview(list) {
   return list.map((r) => `<div class="ai-mat"><div class="mat-name">${esc(r.name)}</div>
     <div class="mute small">${rdKindName(r)} ・ ${readTotal(r)}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}${rdReads().some((x) => x.name.trim() === r.name.trim()) ? ' ・ 同じ名前の読解教材を上書き（解いた記録は残る）' : ''}</div>
-    <details><summary class="mute small">作品とページを見る</summary><div class="ai-toc">${r.sets.map((s) => `<div>・${esc(s.title)} ${esc(s.pages)} （${s.qs.length}問）</div>`).join('')}</div></details></div>`).join('');
+    <details><summary class="mute small">${r.unit ? '分野を見る' : '作品とページを見る'}</summary><div class="ai-toc">${r.sets.map((s) => `<div>・${esc(s.title)} ${esc(s.pages)} （${s.qs.length}問）</div>`).join('')}</div></details></div>`).join('');
 }
 
 /* ---------- 読解教材のトップ ---------- */
@@ -161,9 +163,9 @@ function readHome(r) {
       <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">${rdKindName(r)} ・ ${c.total}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}</div></div></div>
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div>
-      <p class="mute small" style="margin:10px 0 0">${r.order ? '項目を動かして、正しい順に並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
+      <p class="mute small" style="margin:10px 0 0">${r.unit ? '電卓のキーで式を組んで、単位が目標と一致するかを確かめます。分野のチップでキーが入れかわります。' : r.order ? '項目を動かして、正しい順に並べます。' : r.write ? '和訳を見て、自分で英文を書き、本物の英文と比べます。' : r.eng ? '段落ごとに、読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の順に進みます。' : '本文は出ません。教科書を開いて、出てくるページと行を見ながら解きます。'}</p>
       <div class="row grow" style="margin-top:10px"><a class="btn primary" href="#/read/${r.id}/all">テスト</a></div></section>
-    <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">この読解教材を削除</button></div>`;
+    <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">${r.unit ? 'この教材' : 'この読解教材'}を削除</button></div>`;
   render({ title: r.name, back: '/mats', body });
 }
 
@@ -221,7 +223,7 @@ function readSetup(r, p, key) {
       <div class="chips" style="margin-top:8px">${chip('order', 'seq', '順番')}${chip('order', 'random', 'ランダム')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">続けて解く数</div>
       <div class="chips" style="margin-top:8px">${RD_COUNTS.map((v) => chip('count', v, v === 'all' ? '全部' : `${v}${unit}`)).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。${n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。${r.unit ? '「順番」は、分野ごとに入っている順です。' : '「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。'}${n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="rd-start" ${n ? '' : 'disabled'}>${n ? '始める' : u.range === 'next' ? '解くものはおしまいです' : '対象がありません'}</button></div>
     </section>`;
   render({ title: r.name, back: `/read/${r.id}`, body });
@@ -241,6 +243,7 @@ function readRun(r) {
   const q = run.qs[run.i];
   if (q.type === 'para') return readPara(r);
   if (q.type === 'order') return readOrder(r);
+  if (q.type === 'unit') return ulRun(r);
   if (!run.opts) run.opts = rdOpts(q);
   const done = run.stage === 'done';
   const pct = (run.i / run.qs.length) * 100;
@@ -331,7 +334,7 @@ function readOrder(r) {
   const ref = q.ref ? `教科書 ${esc(q.ref)}` : '教科書の該当ページ';
   const head = `<div class="progress"><i style="width:${(run.i / run.qs.length) * 100}%"></i></div>
     <section class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-      <div><div class="mute small">${esc(q.work)}</div><div class="rd-ref">📖 ${ref}</div></div><span class="badge s-new">並べ替え</span></div></section>
+      <div><div class="mute small">${r.unit ? '物理・' : ''}${esc(q.work)}</div><div class="rd-ref">${r.unit ? '公式をならべる' : `📖 ${ref}`}</div></div><span class="badge s-new">${r.unit ? '公式ならべ' : '並べ替え'}</span></div></section>
     <section class="card q-card"><div style="text-align:left;line-height:1.7">${esc(q.q)}</div></section>`;
   let body;
   if (!done) {
@@ -351,7 +354,7 @@ function readOrder(r) {
       ${q.exp ? `<section class="card q-card" style="text-align:left;padding:14px 16px;margin-top:10px"><div class="small">${esc(q.exp)}</div></section>` : ''}
       <button class="btn primary block" style="margin-top:10px" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>`;
   }
-  render({ title: `並べ替え ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  render({ title: `${r.unit ? '単位ラボ' : '並べ替え'} ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
   if (!done) rdOrderDrag(run);
 }
 
@@ -509,7 +512,7 @@ function readDone(r) {
       <p>${ng.length ? `間違い ${ng.length}${rdUnit(r)}は、下から続けてやり直せます。` : 'ぜんぶ正解でした。'}</p>
       <div class="row center">${ng.length ? '<button class="btn primary" data-act="rd-retry">間違いをやり直す</button>' : ''}<a class="btn" href="#/read/${r.id}">教材に戻る</a></div></section>
     ${rdMiss(r, run, ng)}`;
-  render({ title: '読解の結果', back: `/read/${r.id}`, body });
+  render({ title: r.unit ? '単位ラボの結果' : '読解の結果', back: `/read/${r.id}`, body });
 }
 
 function rdRecord(ok, picked, extra) {
