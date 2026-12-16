@@ -835,6 +835,8 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .ul-res { text-align: left; padding: 12px 16px; }
 .ul-res-expr { font-size: 20px; margin-top: 2px; overflow-wrap: anywhere; }
 .ul-step { cursor: default; align-items: center; }
+.ul-chain { text-align: left; padding: 12px 16px; }
+.ul-chain-row { font-size: 17px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; color: var(--deep); }
 
 /* 数学キー（問題文のキーを読み解く隠し教材） */
 .mx-q { text-align: left; padding: 14px 16px; line-height: 1.9; font-size: 15.5px; overflow-wrap: anywhere; }
