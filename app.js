@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.16-150';
+const APP_VERSION = '2026.12.17-151';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -4053,7 +4053,8 @@ document.addEventListener('pointercancel', roadUp);
    本文はWordなどアプリの外で書く。アプリが持つのは、課題の内容・締切と、「今どの工程か」だけ。
    工程は「この工程が終わった」で次へ進める（stage = 終わった工程の数）。日付の目安は遅れ具合を出すためだけ。
    1回で出せる課題（そのほか）は工程なしで、提出だけ。
-   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, stage, doneAt }]
+   state.tasks = [{ id, type, name, course, due, created, prompt, ask, len, cond, ai, stage, doneAt, flow? }]
+   flow = 自分で決めた工程 [{ label, date, w? }]（date は空なら自動で割り振る）。ないときは種類のひな形の工程を使う
    （q, claim, sources, outline, aiLog, aiTool, result, next は以前の版の入力欄。画面には出さないが、保存データは消さずに残す） */
 const TASK_TYPES = {
   report: {
@@ -4115,7 +4116,10 @@ function newTask(d) {
 }
 
 // 作った日から締切までを、段階の重みで割り振る。段階ごとの「ここまでに」の日付を返す
+// 自分で決めた工程（t.flow）があれば、種類のひな形の代わりに使う
+const hasFlow = (t) => Array.isArray(t.flow);
 function taskPlan(t) {
+  if (hasFlow(t)) return flowPlan(t);
   const steps = ttype(t).steps;
   if (!steps.length) return [];
   const total = steps.reduce((a, x) => a + x[2], 0);
@@ -4128,6 +4132,30 @@ function taskPlan(t) {
     if (t.due) { const d = new Date(start); d.setDate(d.getDate() + Math.round((span * cum) / total)); date = ymd(d); }
     return { k, label, date };
   });
+}
+// 日付を入れた工程はその日。空いた工程は、前の日付（なければ作った日）から次の日付（なければ締切）までを重みで割り振る
+function flowPlan(t) {
+  const out = t.flow.map((x, i) => ({ k: `f${i}`, label: (x.label || '').trim() || `工程${i + 1}`, date: x.date || null, set: !!x.date, w: x.w > 0 ? x.w : 1 }));
+  let i = 0;
+  while (i < out.length) {
+    if (out[i].date) { i += 1; continue; }
+    let j = i;
+    while (j < out.length && !out[j].date) j += 1;
+    const from = i > 0 ? out[i - 1].date : (t.created || today());
+    const to = j < out.length ? out[j].date : t.due;
+    if (to) {
+      const a = new Date(from + 'T00:00:00');
+      const span = Math.max(0, Math.round((new Date(to + 'T00:00:00') - a) / 864e5));
+      const total = out.slice(i, j).reduce((n, x) => n + x.w, 0) + (j < out.length ? out[j].w : 0);
+      let cum = 0;
+      for (let k = i; k < j; k += 1) {
+        cum += out[k].w;
+        const d = new Date(a); d.setDate(d.getDate() + Math.round((span * cum) / total)); out[k].date = ymd(d);
+      }
+    }
+    i = j;
+  }
+  return out;
 }
 // 工程は「この工程が終わった」を押して次へ進める。stage は終わった工程の数。目安の日付は遅れ具合を見るためだけに使う
 const taskStage = (t) => Math.max(0, Math.min(t.stage || 0, taskPlan(t).length));
@@ -4166,7 +4194,8 @@ function taskHomeCard() {
 function taskSegs(t) {
   const names = { ask: '課題文', src: '資料', outline: '構成', write: '執筆' };
   const st = taskStage(t);
-  return [...taskPlan(t).map((x, i) => ({ label: names[x.k] || x.label, on: !!t.doneAt || i < st })),
+  const short = (v) => (v.length > 5 ? `${v.slice(0, 4)}…` : v);
+  return [...taskPlan(t).map((x, i) => ({ label: names[x.k] || short(x.label), on: !!t.doneAt || i < st })),
     { label: '提出', on: !!t.doneAt }];
 }
 const segBar = (t) => {
@@ -4251,10 +4280,12 @@ function taskForm() {
     <div class="type-list">${Object.entries(TASK_TYPES).map(([k, v]) => `<label class="type-opt"><input type="radio" name="type" value="${k}" ${k === pick ? 'checked' : ''}>
       <span><b>${esc(v.name)}</b><small>${esc(v.note)}</small></span></label>`).join('')}</div>
     <label>課題名</label><input class="inp" name="name" placeholder="例: 期末レポート「〇〇について論ぜよ」" required>
-    <div class="field-row"><div><label>授業名（任意）</label><input class="inp" name="course" placeholder="例: 社会学概論"></div>
-      <div><label>締切</label><input class="inp" type="date" name="due" min="${today()}"></div></div>
+    <label class="due-label">締切・試験日</label>${dueBox('name="due"', '', today())}
+    <div class="row due-quick">${[[7, '1週間後'], [14, '2週間後'], [30, '1か月後']].map(([n, v]) => `<button type="button" class="chip" data-act="due-quick" data-d="${n}">${v}</button>`).join('')}</div>
+    <label>授業名（任意）</label><input class="inp" name="course" placeholder="例: 社会学概論">
     <label>課題文（任意・あとで貼ってもOK）</label>
     <textarea name="prompt" style="min-height:110px" placeholder="シラバスや課題の指示をそのまま貼り付け"></textarea>
+    <p class="mute small" style="margin:8px 0 0">提出までの過程は、追加したあとの画面で自分で書けます（種類のひな形から始まります）</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加する</button></div>
   </form></section>`;
   render({ title: '課題を追加', back: '/tasks', body });
@@ -4265,14 +4296,63 @@ const tf = (t, k, extra = '') => `data-tf="${k}" data-t="${t.id}" ${extra}`;
 const fold = (key, title, open, inner, sub = '') => `<details class="card fold" data-fold="${key}" ${open ? 'open' : ''}>
   <summary class="panel-title" style="font-size:15px">${title}${sub ? `<span class="mute small fold-sub">${sub}</span>` : ''}</summary>${inner}</details>`;
 
+/* 締切の欄: 空のときもiPhoneで枠が見えるように、日付の入力は透明にして枠の上に重ねる */
+const WEEK = '日月火水木金土';
+const dayLabel = (v) => `${+v.slice(5, 7)}月${+v.slice(8, 10)}日（${WEEK[new Date(v + 'T00:00:00').getDay()]}）`;
+const dueLeftShort = (v) => { const d = daysTo(v); return d < 0 ? `${-d}日すぎ` : d === 0 ? '今日' : `あと${d}日`; };
+const dueBox = (attrs, v, min = '') => `<label class="due-box ${v ? 'set' : ''}"><span class="due-ic" aria-hidden="true"></span>
+  <span class="due-txt">${v ? dayLabel(v) : '日付を選ぶ'}</span><span class="due-left">${v ? dueLeftShort(v) : '未設定'}</span>
+  <input type="date" ${attrs} value="${esc(v)}" ${min ? `min="${min}"` : ''} aria-label="締切・試験日"></label>`;
+function updateDueBox(inp) {
+  const box = inp.closest('.due-box'); if (!box) return;
+  const v = inp.value;
+  box.classList.toggle('set', !!v);
+  box.querySelector('.due-txt').textContent = v ? dayLabel(v) : '日付を選ぶ';
+  box.querySelector('.due-left').textContent = v ? dueLeftShort(v) : '未設定';
+}
+
+/* 提出までの過程（タイムライン）: 工程の名前と日付をその場で書き換え、足し、消せる。最後は締切 */
+function flowSection(t) {
+  const plan = taskPlan(t);
+  const st = taskStage(t);
+  const fl = (i, k) => `data-fl="${k}" data-fi="${i}" data-t="${t.id}"`;
+  const rows = plan.map((x, i) => {
+    const cls = t.doneAt || i < st ? 'done' : i === st ? 'now' : '';
+    return `<div class="tl-row ${cls}"><span class="tl-dot">${cls === 'done' ? '✓' : ''}</span><div class="tl-box">
+      <input class="tl-name" ${fl(i, 'label')} value="${esc(hasFlow(t) ? (t.flow[i].label || '') : x.label)}" placeholder="やることを書く（例: 〇〇まで読む）" aria-label="工程${i + 1}">
+      <label class="tl-date ${x.set ? 'set' : ''}"><span>${x.date ? `${x.set ? '' : '目安 '}${mdText(x.date)}` : '日付'}</span><input type="date" ${fl(i, 'date')} value="${x.set ? esc(x.date) : ''}" aria-label="工程${i + 1}の日付"></label>
+      <button class="tl-del" data-act="flow-del" data-fi="${i}" data-t="${t.id}" aria-label="工程${i + 1}を消す">×</button></div></div>`;
+  }).join('');
+  const goal = `<div class="tl-row goal"><span class="tl-dot">★</span>${dueBox(tf(t, 'due', 'data-rr="1"'), t.due)}</div>`;
+  return `<section class="card">
+    <div class="row" style="justify-content:space-between"><div class="panel-title" style="font-size:15px">提出までの過程</div><span class="mute small">日付をタップで変更</span></div>
+    <div class="tl">${rows}${goal}</div>
+    <button class="btn block tl-add" data-act="flow-add" data-t="${t.id}">＋ 工程を足す</button>
+    <p class="mute small" style="margin:8px 0 0">日付を入れない工程は、締切までに自動で割り振ります。日付が過ぎた工程は「遅れ気味」と出るので、日付を入れ直せば組み直せます</p>
+    ${hasFlow(t) && ttype(t).steps.length ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="flow-reset" data-t="${t.id}">種類のひな形に戻す</button></div>` : ''}
+  </section>`;
+}
+// 書き換えたとき、まだ自分の工程がなければ、種類のひな形を写してから直す
+function ensureFlow(t) {
+  if (!hasFlow(t)) t.flow = ttype(t).steps.map(([, label, w]) => ({ label, date: '', w }));
+  return t.flow;
+}
+function saveFlowField(el) {
+  const t = findTask(el.dataset.t); if (!t) return;
+  const x = ensureFlow(t)[+el.dataset.fi]; if (!x) return;
+  if (el.dataset.fl === 'label') x.label = clip(el.value, 80); else x.date = el.value || '';
+  save();
+}
+
 function taskView(t) {
   const tt = ttype(t);
-  const light = !tt.steps.length;
+  const light = t.type === 'other';
+  const hasSteps = taskPlan(t).length > 0;
   const head = `<section class="card">
     <div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>
     <div class="panel-title">${t.doneAt ? `${mdText(t.doneAt)} に提出しました` : dueLeft(t)}</div>
     ${t.doneAt ? '' : `<div class="next-line">${nextLine(t)}</div>`}
-    ${t.doneAt || !tt.steps.length || taskStage(t) >= tt.steps.length ? '' : `<button class="btn primary block" style="margin-top:10px" data-act="task-step" data-t="${t.id}">この工程が終わった</button>`}
+    ${t.doneAt || !hasSteps || taskStage(t) >= taskPlan(t).length ? '' : `<button class="btn primary block" style="margin-top:10px" data-act="task-step" data-t="${t.id}">この工程が終わった</button>`}
     ${!t.doneAt && taskStage(t) > 0 ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="task-step-back" data-t="${t.id}">ひとつ前の工程に戻す</button></div>` : ''}
   </section>`;
 
@@ -4280,8 +4360,7 @@ function taskView(t) {
   if (light) {
     const body = `${head}<section class="card">
       <label style="margin-top:0">課題の内容・メモ</label><textarea ${tf(t, 'prompt')} style="min-height:110px" placeholder="範囲・指示・提出方法など">${esc(t.prompt)}</textarea>
-      <label>締切</label><input class="inp" type="date" ${tf(t, 'due', 'data-rr="1"')} value="${esc(t.due)}">
-      </section>${doneSection(t)}${footer(t)}`;
+      </section>${flowSection(t)}${doneSection(t)}${footer(t)}`;
     return render({ title: t.name, back: '/tasks', body });
   }
 
@@ -4301,7 +4380,7 @@ function taskView(t) {
   const secReview = `<details class="card fold" data-fold="review"><summary class="panel-title" style="font-size:15px">提出前に見直すこと</summary>
     <ul class="review">${review.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
 
-  const body = `${head}${secRead}${secReview}${doneSection(t)}${footer(t)}`;
+  const body = `${head}${flowSection(t)}${secRead}${secReview}${doneSection(t)}${footer(t)}`;
   render({ title: t.name, back: '/tasks', body });
 }
 function doneSection(t) {
@@ -4337,6 +4416,25 @@ const taskActs = {
   'task-step'(el) { const t = findTask(el.dataset.t); t.stage = taskStage(t) + 1; save(); rerender(); },
   'task-step-back'(el) { const t = findTask(el.dataset.t); t.stage = Math.max(0, taskStage(t) - 1); save(); rerender(); },
   'task-undone'(el) { const t = findTask(el.dataset.t); t.doneAt = null; save(); rerender(); },
+  'due-quick'(el) {
+    const inp = el.closest('form')?.querySelector('.due-box input[type=date]'); if (!inp) return;
+    const d = new Date(); d.setDate(d.getDate() + +el.dataset.d); inp.value = ymd(d); updateDueBox(inp);
+  },
+  'flow-add'(el) {
+    const t = findTask(el.dataset.t); ensureFlow(t).push({ label: '', date: '' }); save(); rerender();
+    const all = document.querySelectorAll('.tl-name'); if (all.length) all[all.length - 1].focus();
+  },
+  'flow-del'(el) {
+    const t = findTask(el.dataset.t); const i = +el.dataset.fi;
+    ensureFlow(t).splice(i, 1);
+    if (i < (t.stage || 0)) t.stage = Math.max(0, t.stage - 1);
+    save(); rerender();
+  },
+  async 'flow-reset'(el) {
+    const t = findTask(el.dataset.t);
+    if (!(await ask('自分で書いた工程を消して、種類のひな形に戻しますか？'))) return;
+    delete t.flow; save(); rerender();
+  },
   'task-type'(el) {
     const t = findTask(el.dataset.t);
     const o = document.createElement('div');
@@ -5234,10 +5332,22 @@ document.addEventListener('click', (e) => {
   const fn = acts[el.dataset.act];
   if (fn) fn(el);
 });
+// PCでは、透明にした日付の入力をクリックしたらカレンダーを開く（スマホはタップでそのまま開く）
+document.addEventListener('click', (e) => {
+  const el = e.target;
+  if (el.type !== 'date' || !el.closest('.due-box, .tl-date') || !matchMedia('(pointer: fine)').matches) return;
+  try { el.showPicker && el.showPicker(); } catch (_) { /* 開けないブラウザはそのまま */ }
+});
 // 入力中もこまめに保存（アプリを閉じても書いた分が消えないように）
 let typingTimer;
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.type === 'date' && el.closest('.due-box')) updateDueBox(el);
+  if (el.dataset && el.dataset.fl === 'label') {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => saveFlowField(el), 400);
+    return;
+  }
   if (el.dataset && el.dataset.tf) {
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => saveTaskField(el), 400);
@@ -5310,6 +5420,8 @@ document.addEventListener('change', (e) => {
     save(); rerender();
     return;
   }
+  // 工程の名前は保存だけ（描き直すと、次の欄へ移ったときにキーボードが閉じるため）。日付は割り振りが変わるので描き直す
+  if (el.dataset.fl) { clearTimeout(typingTimer); saveFlowField(el); if (el.dataset.fl === 'date') rerender(); return; }
   if (el.dataset.tf) { clearTimeout(typingTimer); saveTaskField(el); if (el.dataset.rr) rerender(); return; }
   if (el.id === 'import') {
     const file = el.files[0]; if (!file) return;
