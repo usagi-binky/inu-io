@@ -158,3 +158,16 @@ test('見通し: 試験日まで覚えていられるカードは数えない。
   const due = L.forecast({ cards: [{ due: 0, last: -3, S: 3, grow, sec: 10 }], days: 30, limitSec: 600 });
   assert.equal(due.daily[0].rev, 10);
 });
+
+test('1つの教材の溜まった復習が、ほかの教材の復習を押し出さない（教材を順番に取る）', () => {
+  const reviews = [];
+  for (let n = 1; n <= 152; n++) reviews.push({ key: `0:${n}`, sec: 20, P: 0.5 });
+  for (let n = 1; n <= 21; n++) reviews.push({ key: `1:${n}`, sec: 20, P: 0.4 });
+  for (let n = 1; n <= 54; n++) reviews.push({ key: `2:${n}`, sec: 20, P: 0.3 });
+  const a = L.allot({ reviews, news: [{ key: 9, sec: 20, want: 20 }], limitSec: 3600 });
+  const cnt = (g) => a.rev.filter((k) => k.startsWith(`${g}:`)).length;
+  assert.equal(cnt(1), 21);
+  assert.ok(cnt(2) >= 40 && cnt(0) >= 40 && cnt(0) < 152);
+  assert.equal(a.neu[9], 20);
+  assert.ok(a.used <= 3600);
+});

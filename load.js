@@ -31,7 +31,7 @@
   const FAST_NEED = 2; // 自動化に要る、続けて速く正解した回数
   const DECK_MAX_SEC = 60; // 一問一答で、1枚にこれより長くかかった記録は数えない（よそ見など）
   const MIN_SAMPLES = 3; // これより記録が少ないときは、目安の時間を使う
-  const DEFAULT_SEC = { deck: 10, question: 180 }; // 記録が少ないときの目安（一問一答 10秒・問題 3分）
+  const DEFAULT_SEC = { deck: 20, question: 180 }; // 記録が少ないときの目安（一問一答 20秒＝答える前と答え合わせの2回色を付ける分・問題 3分）
   const BASE_FORGET = 0.1; // 目標 0.9 のときに見込んでいる、まちがえる割合
   const NEW_SHARE = 0.5; // 溜まった復習が多い日も、上限のこの割合までは新規のために取っておく（入れたい分が少なければ、その分だけ）
 
@@ -116,8 +116,18 @@
      4. まだ時間が余ったら、入らなかった復習 → 前に出す分 の順に足す
      入らなかった復習は、明日以降に回す（毎日少しずつ、ならして片付く）。
      { rev: [key], carried: [key]（上限をこえて明日以降に回す分）, neu: { key: 数 }, used } */
+  // 復習は、教材ごとに優先度の高い順に並べてから、教材を順番に1枚ずつ取る（1つの教材の溜まった復習が、ほかの教材の復習を全部押し出さないように）。
+  // 教材は g、なければ key の「:」の前で分ける
+  const groupOf = (r) => (r.g != null ? r.g : String(r.key).split(':')[0]);
+  function interleave(reviews) {
+    const byG = new Map();
+    for (const r of [...reviews].sort((x, y) => y.P - x.P)) { const g = groupOf(r); if (!byG.has(g)) byG.set(g, []); byG.get(g).push(r); }
+    const out = [];
+    for (const list of byG.values()) list.forEach((r, k) => out.push({ r, k }));
+    return out.sort((a, b) => a.k - b.k || b.r.P - a.r.P).map((x) => x.r);
+  }
   function allot({ reviews = [], news = [], limitSec }) {
-    const rs = [...reviews].sort((x, y) => (x.pulled ? 1 : 0) - (y.pulled ? 1 : 0) || y.P - x.P);
+    const rs = [...interleave(reviews.filter((r) => !r.pulled)), ...interleave(reviews.filter((r) => r.pulled))];
     const wantSec = news.reduce((a, x) => a + x.want * x.sec, 0);
     const revCap = Math.max(0, limitSec) - newReserve(wantSec, limitSec);
     const rev = [], rest = [];
@@ -201,6 +211,6 @@
 
   return {
     FACTOR, DECAY, TARGET_R, FAST_RATIO, FAST_NEED, DECK_MAX_SEC, MIN_SAMPLES, DEFAULT_SEC, BASE_FORGET, NEW_SHARE,
-    recall, median, secPerCard, isFast, constGrow, ladderGrow, reviewsNeeded, forgetRate, cardLoad, priority, complete, fillNews, newReserve, allot, forecast,
+    recall, median, secPerCard, interleave, isFast, constGrow, ladderGrow, reviewsNeeded, forgetRate, cardLoad, priority, complete, fillNews, newReserve, allot, forecast,
   };
 });

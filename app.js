@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.18-157';
+const APP_VERSION = '2026.12.18-158';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3744,15 +3744,24 @@ function planTodayRows(p, stats, ld) {
   const lr = new Map(((ld && ld.rows) || []).map((r) => [r.i, r]));
   return p.items.map((it, i) => ({ it, s: stats[i], i })).filter(({ s }) => (s.phase === 'now' || s.phase === 'redo') && (!after || s.post)).map(({ it, s, i }) => {
     const unit = s.m.deck ? '枚' : '問';
-    if (s.post) return planPostRow(s);
     const r = lr.get(i), rev = r ? r.rev.length : 0;
+    // 新規が終わった教材の復習も、1日の上限で決めた枚数だけ出す（入らない分は次の日からにならす）
+    if (s.post) {
+      if (r && s.stage === 'rev' && roleOf(it).goal === 'auto') {
+        const due = new Set(s.nums), nums = r.rev.filter((n) => due.has(n));
+        return planPostRow({ ...s, nums, goal: s.know + nums.length });
+      }
+      return planPostRow(s);
+    }
     const nums = r ? s.nums.slice(0, r.neu.length) : s.nums;
     const left = nums.length;
-    const revText = rev ? `${left ? '・' : ''}復習 ${rev}${unit}` : '';
-    const where = (left && s.m.deck ? `「分かる」あと${left}枚（今日 ${s.know}/${s.goal}）` : left ? `${s.m.deck ? 'カード' : '問'}${rangesText(nums)}${!s.m.deck && chapterOf(s.m, nums[0]) ? `（${esc(chapterOf(s.m, nums[0]))}）` : ''}` : rev ? '' : '今日の分は済みました') + revText;
+    // 復習の数は、新規の行の下にもう1行の薄い文字で出す（1行に続けると見切れるため）
+    const revText = rev ? `復習 ${rev}${unit}` : '';
+    const newText = left && s.m.deck ? `「分かる」あと${left}枚（今日 ${s.know}/${s.goal}）` : left ? `${s.m.deck ? 'カード' : '問'}${rangesText(nums)}${!s.m.deck && chapterOf(s.m, nums[0]) ? `（${esc(chapterOf(s.m, nums[0]))}）` : ''}` : rev ? '' : '今日の分は済みました';
+    const where = [newText, revText].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
     const todo = left + rev;
     const inner = `<span class="dotp"><i class="dot ${todo ? 'new' : 'auto'}"></i></span>
-      <span class="qmain"><b>${esc(s.m.name)}</b><small>${where}</small></span>
+      <span class="qmain"><b>${esc(s.m.name)}</b>${where}</span>
       <span class="badge ${todo ? 's-ok' : 's-auto'}">${todo ? `${todo}${unit}` : '✓'}</span>`;
     // 復習があるときは、押すと 復習 → 新規 の順に続けて出す
     return rev ? `<button class="qrow" data-act="plan-go" data-p="${p.id}" data-i="${i}">${inner}</button>`
