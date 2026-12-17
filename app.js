@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.17-151';
+const APP_VERSION = '2026.12.17-152';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -4112,7 +4112,14 @@ function newTask(d) {
     id: uid(), type, name: clip(d.name, 80) || TASK_TYPES[type].name, course: clip(d.course, 60), due: d.due || '', created: today(),
     prompt: String(d.prompt || ''), ask: '', len: '', cond: '', ai: '?', aiTool: '',
     q: '', claim: '', sources: [], aiLog: [], result: '', next: '', doneAt: null, outline: [], stage: 0,
+    ...flowFromText(d.flow),
   };
+}
+// 追加画面で1行に1つ書いた過程を、課題の工程（flow）にする。何も書いていなければ付けない（種類のひな形を使う）
+function flowFromText(v) {
+  if (typeof v !== 'string') return {};
+  const lines = v.split('\n').map((x) => clip(x.replace(/^\s*(\d+[.．、)）]|[・\-*])\s*/, ''), 80)).filter(Boolean).slice(0, 30);
+  return lines.length ? { flow: lines.map((label) => ({ label, date: '' })) } : {};
 }
 
 // 作った日から締切までを、段階の重みで割り振る。段階ごとの「ここまでに」の日付を返す
@@ -4272,20 +4279,25 @@ function tasksView() {
 }
 
 function taskForm() {
-  const pick = TASK_TYPES[ui.taskType] ? ui.taskType : 'report';
   const body = `<a class="card ai-entry" href="#/tasks/ai"><div><div class="mat-name">AIでまとめて追加</div>
       <div class="mute small">シラバスや課題一覧をAIに読ませて、締切・条件ごと一度に追加</div></div><span class="ai-arrow">›</span></a>
   <section class="card"><form data-form="task-new">
-    <label>種類</label>
-    <div class="type-list">${Object.entries(TASK_TYPES).map(([k, v]) => `<label class="type-opt"><input type="radio" name="type" value="${k}" ${k === pick ? 'checked' : ''}>
-      <span><b>${esc(v.name)}</b><small>${esc(v.note)}</small></span></label>`).join('')}</div>
+    <input type="hidden" name="type" value="other">
     <label>課題名</label><input class="inp" name="name" placeholder="例: 期末レポート「〇〇について論ぜよ」" required>
     <label class="due-label">締切・試験日</label>${dueBox('name="due"', '', today())}
     <div class="row due-quick">${[[7, '1週間後'], [14, '2週間後'], [30, '1か月後']].map(([n, v]) => `<button type="button" class="chip" data-act="due-quick" data-d="${n}">${v}</button>`).join('')}</div>
+    <label class="flow-label">提出までの過程（1行に1つ、自由に書く）</label>
+    <textarea name="flow" class="flow-in" style="min-height:130px" placeholder="例:
+資料を集める
+構成を考える
+下書きを書く
+見直して提出"></textarea>
+    <p class="mute small" style="margin:4px 0 0">書いた順に、課題の画面のタイムラインの工程になります。空でも追加できて、あとから足せます</p>
+    <div class="mute small" style="margin-top:8px">書くのが面倒なら、流れを差し込めます</div>
+    <div class="row due-quick">${['report', 'essay', 'summary', 'present'].map((k) => `<button type="button" class="chip" data-act="flow-tpl" data-v="${k}">＋ ${esc(TASK_TYPES[k].name)}の流れ</button>`).join('')}</div>
     <label>授業名（任意）</label><input class="inp" name="course" placeholder="例: 社会学概論">
     <label>課題文（任意・あとで貼ってもOK）</label>
     <textarea name="prompt" style="min-height:110px" placeholder="シラバスや課題の指示をそのまま貼り付け"></textarea>
-    <p class="mute small" style="margin:8px 0 0">提出までの過程は、追加したあとの画面で自分で書けます（種類のひな形から始まります）</p>
     <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">追加する</button></div>
   </form></section>`;
   render({ title: '課題を追加', back: '/tasks', body });
@@ -4416,6 +4428,13 @@ const taskActs = {
   'task-step'(el) { const t = findTask(el.dataset.t); t.stage = taskStage(t) + 1; save(); rerender(); },
   'task-step-back'(el) { const t = findTask(el.dataset.t); t.stage = Math.max(0, taskStage(t) - 1); save(); rerender(); },
   'task-undone'(el) { const t = findTask(el.dataset.t); t.doneAt = null; save(); rerender(); },
+  'flow-tpl'(el) {
+    const f = el.closest('form'); const k = el.dataset.v; if (!f || !TASK_TYPES[k]) return;
+    const ta = f.querySelector('textarea[name=flow]');
+    const add = TASK_TYPES[k].steps.map((x) => x[1]).join('\n');
+    ta.value = ta.value.trim() ? `${ta.value.replace(/\s+$/, '')}\n${add}` : add;
+    f.querySelector('input[name=type]').value = k; // 差し込んだ流れの種類にする（見直しリストなどが付く）
+  },
   'due-quick'(el) {
     const inp = el.closest('form')?.querySelector('.due-box input[type=date]'); if (!inp) return;
     const d = new Date(); d.setDate(d.getDate() + +el.dataset.d); inp.value = ymd(d); updateDueBox(inp);
@@ -5459,7 +5478,7 @@ document.addEventListener('submit', async (e) => {
   }
   if (kind === 'task-new') {
     const t = newTask(d);
-    tasks().push(t); save(); ui.taskType = t.type;
+    tasks().push(t); save();
     return go(`/t/${t.id}`);
   }
   if (kind === 'task-ai-create') {
