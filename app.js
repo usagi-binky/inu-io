@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.17-153';
+const APP_VERSION = '2026.12.17-154';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3521,6 +3521,8 @@ function planStat(p, it) {
     r.done++;
     if (q.status === 'auto') r.auto++;
   }
+  // 新しい問題が尽きたら（今日はじめて解いた問題もなければ）、復習 →「分かる」へ → 自動化へ の順に出す。試験日のあとは、復習だけ（自動化させたい教材だけ）
+  if (roleOf(it).goal === 'auto' && t >= p.start && (t > p.date || (!r.left.length && !r.todayN))) return planPost(p, it, r, nums);
   const remain = total - r.done;
   if (!remain && !r.todayN) { r.phase = 'finished'; return r; }
   if (t < it.from) { r.phase = 'soon'; return r; }
@@ -3540,6 +3542,46 @@ function planStat(p, it) {
     r.nums = r.left.slice(0, Math.max(0, r.goal - r.know));
   }
   if (!remain) r.phase = 'finished';
+  return r;
+}
+/* 新しい問題が尽きたあと（planStat から）。
+   1. 復習: FSRS（一問一答以外はこれまでの間隔）で今日が復習日のカードを先に出す
+   2.「分かる」へ: 復習が終わったら、「分かる」でないカード（一問一答は最後の答え合わせの色が「分かる」でないもの、ほかは未理解）を
+      試験日までの残り日数で割った枚数だけ、忘れかけている順（復習日の早い順）に出す
+   3. 自動化へ: 全部「分かる」になったら、自動化していないカードを同じように日割りで出す。全部自動化したら終わり
+   試験日のあと（「復習だけ続ける」を選んだとき）は、1の復習だけ。
+   1枚は1回だけ数える: 今日解いたカードは、その日のうちは復習にも日割りにも出さず、どちらか一方の「済み」に入る。
+   その日の最初に見たときの「復習のカード」と「日割りのもとの枚数」を it.day に覚えて、同じ日のうちは数が動かないようにする。
+   休んだ日があっても、次の日に 残り ÷ 残りの日数 で組み直す */
+function planPost(p, it, r, nums) {
+  const m = r.m, t = today();
+  const qOf = (n) => getQ(m, n);
+  const know = (q) => q.status === 'auto' || (m.deck ? q.c2 === 'g' : q.status === 'ok');
+  const touched = (n) => qOf(n).last === t;
+  const due = nums.filter((n) => !touched(n) && isDueQ(m, qOf(n)));
+  const kind = t > p.date ? 'rev' : nums.every((n) => know(qOf(n))) ? 'auto' : 'know';
+  const aim = (n) => (kind === 'know' ? !know(qOf(n)) : qOf(n).status !== 'auto');
+  let day = it.day && it.day.d === t && it.day.k === kind && it.day.e === p.date ? it.day : null; // 試験日を変えた日や、全部「分かる」になった日は数え直す
+  if (!day) {
+    const rev = nums.filter((n) => touched(n) || isDueQ(m, qOf(n)));
+    const rs = new Set(rev);
+    day = it.day = { d: t, k: kind, e: p.date, rev, base: kind === 'rev' ? 0 : nums.filter((n) => !rs.has(n) && aim(n)).length };
+    save();
+  }
+  const rs = new Set(day.rev);
+  const doneToday = nums.filter(touched);
+  const revDone = doneToday.filter((n) => rs.has(n)).length, paceDone = doneToday.length - revDone;
+  const exam = examOf(p, it) > t ? examOf(p, it) : p.date;
+  const pace = t >= exam ? 0 : Math.ceil(day.base / dBetween(t, exam)); // 試験日の当日は出さない
+  Object.assign(r, { post: kind, phase: 'now', perDay: pace });
+  if (kind !== 'rev' && !doneToday.length && nums.every((n) => qOf(n).status === 'auto')) { r.phase = 'finished'; return r; } // 全部自動化したら終わり
+  if (due.length) Object.assign(r, { stage: 'rev', know: revDone, goal: revDone + due.length, nums: due });
+  else if (kind === 'rev') Object.assign(r, { stage: 'rev', know: revDone, goal: revDone, nums: [] });
+  else {
+    const dueT = (q) => (m.deck && SRS && q.fsrs ? SRS.dueTime(q) : q.due ? dOf(q.due).getTime() : Infinity);
+    const cand = nums.filter((n) => !touched(n) && aim(n)).sort((a, b) => dueT(qOf(a)) - dueT(qOf(b)) || a - b);
+    Object.assign(r, { stage: kind, know: Math.min(paceDone, pace), goal: pace, nums: cand.slice(0, Math.max(0, pace - paceDone)) });
+  }
   return r;
 }
 // 「この日までに、ここまで進んでいれば予定どおり」の割合
@@ -3639,6 +3681,7 @@ function planItemRow(p, it, s) {
     finished: goalAuto ? '1周済み。あとは復習で自動化へ' : 'やり終えました',
     wait: `あとで入れる教材 ・ 約${s.total}問`,
   }[s.phase];
+  const postLine = s.post && s.phase === 'now' ? (s.post === 'rev' ? '復習だけ続けています' : `${POST_LABEL[s.post]} 1日 <b>${s.perDay}${unit}</b>`) : '';
   // つなげる教材（まだ計画に入っていない教材）があるときだけ、つなぐ欄を出す
   const cands = s.m ? [] : state.materials.filter((m) => m.count && !p.items.some((x) => x.mid === m.id));
   const link = cands.length ? `<div class="row" style="flex-wrap:nowrap"><select class="inp" data-link-for="${it.id}" style="flex:1;min-width:0">
@@ -3651,7 +3694,7 @@ function planItemRow(p, it, s) {
       <span class="pr-name">${s.m ? `<a href="#/${s.m.deck ? 'deck' : 'm'}/${s.m.id}">${esc(s.m.name)}</a>` : esc(it.name)}</span>
       <span class="mute small pr-when">${mdText(it.from)}〜${mdText(it.to)}</span></div>
     ${bar}
-    <div class="small pr-line"><span>${line}</span>${s.m ? `<span class="mute">やった ${s.done}/${s.total}${goalAuto ? ` ・ 自動化 ${s.auto}` : ''}</span>` : ''}</div>
+    <div class="small pr-line"><span>${postLine || line}</span>${s.m ? `<span class="mute">やった ${s.done}/${s.total}${goalAuto ? ` ・ 自動化 ${s.auto}` : ''}</span>` : ''}</div>
     ${it.range || (it.date && it.date !== p.date) ? `<div class="mute small">${it.range ? `範囲 問${esc(it.range)}` : ''}${it.range && it.date ? ' ・ ' : ''}${it.date && it.date !== p.date ? `この教科の試験 ${mdY(it.date)}` : ''}</div>` : ''}
     ${link}
   </div>`;
@@ -3659,15 +3702,40 @@ function planItemRow(p, it, s) {
 
 // 今日の新しい問題（ホームと計画の画面で使う）
 function planTodayRows(p, stats) {
-  return p.items.map((it, i) => ({ it, s: stats[i] })).filter(({ s }) => s.phase === 'now' || s.phase === 'redo').map(({ it, s }) => {
+  const after = today() > p.date; // 試験日のあと（復習だけ続ける）は、復習の行だけ
+  return p.items.map((it, i) => ({ it, s: stats[i] })).filter(({ s }) => (s.phase === 'now' || s.phase === 'redo') && (!after || s.post)).map(({ it, s }) => {
     const unit = s.m.deck ? '枚' : '問';
     const left = s.nums.length;
+    if (s.post) return planPostRow(s);
     const where = left && s.m.deck ? `「分かる」あと${left}枚（今日 ${s.know}/${s.goal}）` : left ? `${s.m.deck ? 'カード' : '問'}${rangesText(s.nums)}${!s.m.deck && chapterOf(s.m, s.nums[0]) ? `（${esc(chapterOf(s.m, s.nums[0]))}）` : ''}` : '今日の分は済みました';
     return `<a class="qrow ${left ? '' : 'alt'}" href="#/${s.m.deck ? 'deck' : 'm'}/${s.m.id}">
       <span class="dotp"><i class="dot ${left ? 'new' : 'auto'}"></i></span>
       <span class="qmain"><b>${esc(s.m.name)}</b><small>${where}</small></span>
       <span class="badge ${left ? 's-ok' : 's-auto'}">${left ? `${left}${unit}` : '✓'}</span></a>`;
   }).join('');
+}
+
+// 新しい問題が尽きたあとの行（復習 →「分かる」へ → 自動化へ）。一問一答は、押すとその枚数でテストを始める
+const POST_LABEL = { rev: '復習', know: '「分かる」へ', auto: '自動化へ' };
+function planPostRow(s) {
+  const m = s.m, left = s.nums.length, nums = [...s.nums].sort((a, b) => a - b);
+  const where = !left ? '今日の分は済みました' : m.deck ? `${s.stage === 'rev' ? '復習' : `${POST_LABEL[s.stage]} `}あと${left}枚（今日 ${s.know}/${s.goal}）`
+    : `${POST_LABEL[s.stage]} 問${rangesText(nums)}${chapterOf(m, nums[0]) ? `（${esc(chapterOf(m, nums[0]))}）` : ''}`;
+  const inner = `<span class="dotp"><i class="dot ${left ? 'new' : 'auto'}"></i></span>
+      <span class="qmain"><b>${esc(m.name)}</b><small>${where}</small></span>
+      <span class="badge ${left ? 's-ok' : 's-auto'}">${left ? `${left}${m.deck ? '枚' : '問'}` : '✓'}</span>`;
+  return left && m.deck ? `<button class="qrow" data-act="plan-study" data-m="${m.id}" data-ns="${s.nums.join(',')}">${inner}</button>`
+    : `<a class="qrow ${left ? '' : 'alt'}" href="#/${m.deck ? 'deck' : 'm'}/${m.id}">${inner}</a>`;
+}
+// 「今日の新しい問題」の枠の中身。試験日は一言だけ。試験日の次の日からは、この計画をどうするか選ぶ（選ぶまでは何も消さない）
+function planTodayBox(p, stats) {
+  const left = dBetween(today(), p.date);
+  if (left === 0) return `<div style="padding:6px 2px"><b>今日は試験日だよ、頑張ってね</b></div>`;
+  if (left < 0 && p.after === 'end') return '';
+  if (left < 0 && p.after !== 'review') return `<div style="padding:4px 2px"><div style="margin-bottom:8px"><b>この計画どうする？</b></div>
+      <div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="plan-after" data-p="${p.id}" data-v="end">終了</button><button class="btn sm" data-act="plan-after" data-p="${p.id}" data-v="review">復習だけ続ける</button></div>
+      <div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" data-next-for="${p.id}" min="${dPlus(today(), 1)}" aria-label="次の試験日" style="flex:1;min-width:0"><button class="btn sm" data-act="plan-next" data-p="${p.id}">次の試験日を入れる</button></div></div>`;
+  return planTodayRows(p, stats);
 }
 
 // やさしいお知らせ: 1日の量が多い
@@ -3695,12 +3763,12 @@ function planView(id) {
   const autoSum = autoItems.reduce((a, x) => a + x.s.total, 0) || 1, auto = autoItems.reduce((a, x) => a + x.s.auto, 0);
   const aim = p.items.reduce((a, it, i) => a + planAim(it, stats[i].total, t), 0) / sum;
   const inBuf = t > planEnd(p);
-  const todayRows = planTodayRows(p, stats);
+  const todayRows = planTodayBox(p, stats);
   const others = plans().filter((x) => x.id !== p.id);
   const body = `
     ${others.length ? `<div class="chips">${plans().map((x) => `<a class="chip ${x.id === p.id ? 'on' : ''}" href="#/plan/${x.id}">${esc(x.name)}</a>`).join('')}</div>` : ''}
     <section class="card dash-hero plan-hero">
-      <div class="knob"><div class="knob-in"><b>${Math.max(0, left)}</b><span>${left > 0 ? '日後が試験' : '今日が試験'}</span></div></div>
+      <div class="knob"><div class="knob-in"><b>${Math.max(0, left)}</b><span>${left > 0 ? '日後が試験' : left === 0 ? '今日が試験' : '試験は終わりました'}</span></div></div>
       <div class="dash-side"><div class="mute small plan-name">${esc(p.name)}</div><div class="mute small">試験 ${mdY(p.date)}</div>
         <div class="dash-msg">${inBuf ? '仕上げの期間です。復習を回しましょう' : t < p.start ? `${mdY(p.start)} から始まります` : `${mdY(p.date)} までに自動化`}</div>
         <div class="prow"><span class="mute small">やった</span><div class="pbar"><i class="done" style="width:${(done / sum) * 100}%"></i><u style="left:${aim * 100}%" title="今日の目安"></u></div><span class="small">${Math.round((done / sum) * 100)}%</span></div>
@@ -3770,6 +3838,7 @@ function planSubmit(f, d) {
   }
   if (!items.length) { toast('教材を1つ以上選んでください'); return; }
   const p = old || { id: uid() };
+  if (old && old.date !== d.date) delete p.after; // 試験日を直したら、試験のあとの選択はやり直し
   Object.assign(p, { name: clip(d.name, 60) || '試験', date: d.date, start: d.start, buf: +d.buf || PLAN_BUF, items });
   for (const it of items) if (it.date && it.date > p.date) it.date = ''; // 教科の試験日は、計画の試験日より後にしない
   planLayout(p);
@@ -3781,12 +3850,31 @@ function planHomeCard() {
   const p = activePlan();
   if (!p) return '';
   const stats = p.items.map((it) => planStat(p, it));
-  const rows = planTodayRows(p, stats);
+  const rows = planTodayBox(p, stats);
   return `<section class="card dash-queue plan-home"><div class="dash-h"><b>${esc(p.name)}まで あと${dBetween(today(), p.date)}日</b><a class="link-sm" href="#/plan/${p.id}">計画</a></div>
     ${rows || `<div class="mute small" style="padding:4px 2px">${today() > planEnd(p) ? '仕上げの期間です。復習を回しましょう' : '今日の新しい問題はありません'}</div>`}</section>`;
 }
 
 const planActs = {
+  'plan-study'(el) {
+    const m = find(el.dataset.m), ids = String(el.dataset.ns || '').split(',').map(Number).filter((n) => n > 0);
+    if (!m || !ids.length) return;
+    dkStart(m, ids, ui.dk.size); go(`/deck/${m.id}`);
+  },
+  'plan-after'(el) {
+    const p = findPlan(el.dataset.p); if (!p) return;
+    p.after = el.dataset.v === 'review' ? 'review' : 'end';
+    save(); toast(p.after === 'review' ? '復習だけ続けます' : 'この計画を終わりにしました'); route();
+  },
+  'plan-next'(el) {
+    const p = findPlan(el.dataset.p), inp = document.querySelector(`input[data-next-for="${el.dataset.p}"]`);
+    const d = inp && inp.value;
+    if (!p) return;
+    if (!d || d <= today()) { toast('次の試験日は、明日より後の日を選んでください'); return; }
+    p.date = d; delete p.after;
+    for (const it of p.items) if (it.date && it.date <= today()) it.date = ''; // 終わった教科の試験日は外して、新しい試験日までにする
+    planLayout(p); save(); toast(`${mdY(d)} まで続けます`); route();
+  },
   'plan-link'(el) {
     const p = findPlan(el.dataset.p), it = p && p.items.find((x) => x.id === el.dataset.i);
     const sel = document.querySelector(`select[data-link-for="${el.dataset.i}"]`);
