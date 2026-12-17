@@ -4288,10 +4288,10 @@ function taskForm() {
     <div class="row due-quick">${[[7, '1週間後'], [14, '2週間後'], [30, '1か月後']].map(([n, v]) => `<button type="button" class="chip" data-act="due-quick" data-d="${n}">${v}</button>`).join('')}</div>
     <label class="flow-label">提出までの過程（1行に1つ、自由に書く）</label>
     <textarea name="flow" class="flow-in" style="min-height:130px" placeholder="例:
-中国宗教〜中国経済まで。
-中国社会〜中国文化まで。
-感想のメモを3つ書く
-2000字で書いて見直す"></textarea>
+資料を集める
+構成を考える
+下書きを書く
+見直して提出"></textarea>
     <p class="mute small" style="margin:4px 0 0">書いた順に、課題の画面のタイムラインの工程になります。空でも追加できて、あとから足せます</p>
     <div class="mute small" style="margin-top:8px">書くのが面倒なら、流れを差し込めます</div>
     <div class="row due-quick">${['report', 'essay', 'summary', 'present'].map((k) => `<button type="button" class="chip" data-act="flow-tpl" data-v="${k}">＋ ${esc(TASK_TYPES[k].name)}の流れ</button>`).join('')}</div>
