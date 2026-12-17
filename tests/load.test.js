@@ -66,16 +66,20 @@ test('1枚の時間: 中央値。一問一答は1分をこえた記録を数え�
   assert.equal(L.isFast(60, null), null);
 });
 
-test('今日の分: 期限の来た復習を優先度の順に上限まで、残りで新規', () => {
+test('今日の分: 新規の分を取っておいて、期限の来た復習を優先度の順に、残りで新規', () => {
   const r = L.allot({
     reviews: [{ key: 'a', sec: 10, P: 0.2 }, { key: 'b', sec: 10, P: 0.9 }, { key: 'c', sec: 10, P: 0.5 }, { key: 'p', sec: 10, P: 1, pulled: true }],
     news: [{ key: 'x', sec: 10, want: 3 }],
     limitSec: 25,
   });
-  assert.deepEqual(r.rev, ['b', 'c']); // 優先度の高い順。前に出す分（p）は期限の来たものの後
-  assert.deepEqual(r.carried, ['a']); // 入らない復習は明日以降へ
-  assert.equal(r.neu.x, 0);
+  // 新規のために上限の半分（12.5秒）を取っておくので、復習は b だけ。新規が1枚入る
+  assert.deepEqual(r.rev, ['b']);
+  assert.deepEqual(r.carried, ['c', 'a']); // 入らない復習は明日以降へ（優先度の順）。前に出す分（p）は回さない
+  assert.equal(r.neu.x, 1);
   assert.ok(r.used <= 25);
+  // 新規が少ない日は、余った時間に入らなかった復習を足す
+  const r0 = L.allot({ reviews: [{ key: 'a', sec: 10, P: 0.2 }, { key: 'b', sec: 10, P: 0.9 }], news: [{ key: 'x', sec: 10, want: 0 }], limitSec: 25 });
+  assert.deepEqual(r0.rev, ['b', 'a']);
   const r2 = L.allot({ reviews: [{ key: 'a', sec: 10, P: 1 }], news: [{ key: 'x', sec: 10, want: 6 }, { key: 'y', sec: 20, want: 3 }], limitSec: 70 });
   assert.deepEqual(r2.rev, ['a']);
   assert.ok(r2.used <= 70);
@@ -104,13 +108,47 @@ test('見通し: 上限をこえない。新規が予定どおり終わるなら
 test('見通し: 上限が小さいと新規が予定に入りきらず、足りない日数が出る', () => {
   const grow = L.constGrow(2.5);
   const news = [{ left: 600, from: 0, to: 22, sec: 10, S0: 2, grow }];
-  const small = L.forecast({ news, days: 32, limitSec: 15 * 60, revFrom: 23 });
+  const small = L.forecast({ news, days: 32, limitSec: 5 * 60, revFrom: 23 });
   assert.ok(small.delay > 0);
+  // 新規は入っても、復習が試験日までに回りきらないときも「足りない」に数える
+  const mid = L.forecast({ news, days: 32, limitSec: 10 * 60, revFrom: 23 });
+  assert.equal(mid.delay, 0);
+  assert.ok(mid.leftRev > 0);
   const big = L.forecast({ news, days: 32, limitSec: 90 * 60, revFrom: 23 });
   assert.equal(big.delay, 0);
   // 割合を減らす（復習だけの期間を短くする）と、新規の期間がのびて足りない日数が減る
-  const later = L.forecast({ news: [{ ...news[0], to: 25 }], days: 32, limitSec: 15 * 60, revFrom: 26 });
+  const later = L.forecast({ news: [{ ...news[0], to: 25 }], days: 32, limitSec: 5 * 60, revFrom: 26 });
   assert.ok(later.delay < small.delay);
+});
+
+test('溜まった復習がドッと来ても、新規は0にならない（12-18 公開版の不具合）', () => {
+  const reviews = Array.from({ length: 360 }, (_, i) => ({ key: `r${i}`, sec: 10, P: 1 - i / 1000 }));
+  const news = [{ key: 'x', sec: 10, want: 12 }, { key: 'y', sec: 10, want: 12 }];
+  const r = L.allot({ reviews, news, limitSec: 3600 });
+  assert.equal(r.neu.x, 12);
+  assert.equal(r.neu.y, 12);
+  assert.equal(r.rev.length, 360 - 24); // 新規の分だけ、復習は明日へ
+  assert.equal(r.carried.length, 24);
+  assert.ok(r.used <= 3600);
+  // 入れたい新規が上限より多くても、新規は上限の半分まで。復習も止まらない
+  const big = L.allot({ reviews, news: [{ key: 'x', sec: 10, want: 1000 }], limitSec: 3600 });
+  assert.equal(big.neu.x, 180);
+  assert.equal(big.rev.length, 180);
+  // 見通しでも、溜まった復習は数日にならして片付き、新規は毎日入る
+  const grow = L.constGrow(2.5);
+  const cards = Array.from({ length: 400 }, () => ({ due: -3, last: -5, S: 2, grow, sec: 10 }));
+  const f = L.forecast({ cards, news: [{ left: 200, from: 0, to: 19, sec: 10, S0: 2, grow }], days: 30, limitSec: 3600, revFrom: 20 });
+  assert.ok(f.daily.slice(0, 20).every((d) => d.neu > 0));
+  assert.equal(f.delay, 0);
+  assert.equal(f.leftRev, 0);
+});
+
+test('見通し: 予定の終わりが試験日の近くの教材（実戦など）は、それだけで「足りない」にしない', () => {
+  const grow = L.constGrow(2.5);
+  const f = L.forecast({ news: [{ left: 20, from: 0, to: 27, sec: 10, S0: 2, grow }], days: 30, limitSec: 4 * 3600, revFrom: 20 });
+  assert.equal(f.delay, 0);
+  const late = L.forecast({ news: [{ left: 300, from: 0, to: 9, sec: 60, S0: 2, grow }], days: 30, limitSec: 600, revFrom: 10 });
+  assert.ok(late.delay > 0);
 });
 
 test('見通し: 試験日まで覚えていられるカードは数えない。期限が来たカードは復習に入る', () => {
