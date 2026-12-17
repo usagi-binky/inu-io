@@ -1,0 +1,178 @@
+'use strict';
+
+/* ============================================================
+   Orbit の「1日の量」の計算（計画モード）。画面・保存には関わらない、数だけの関数。
+   決めたこと（ゆづちゃん 2026-12-17）:
+   - 1日の上限は「分」で決める。復習を先に数えて、残りの時間で新規を入れる
+   - 1枚・1問の時間は、教材ごとに解いた時間のまん中の値（中央値）。一問一答は1分をこえたものは数えない
+   - 試験までの最後の何割か（標準3割）は復習だけ。その期間も上限はこえないように、ならす
+   - 足りなくなりそうなら早めに知らせて、本人が「上限を上げる／割合を変える」を選ぶ（勝手に上げない）
+
+   カードの「完成」＝試験日に思い出せる確率が 9割以上 かつ 直近2回を速く正解（自動化）。
+   ① 忘れ方は FSRS の R(t) = (1 + 19/81 · t/S)^(−1/2)。R(S) = 0.9 なので、条件は S ≥ L
+      （S＝記憶の安定度（日）、L＝最後に解いた日から試験日までの日数）
+   ② あと何回いるか k = max(⌈log(L/S) / log g⌉, a)
+      （g＝正解したときの S の伸び、a＝自動化まであと何回速く正解がいるか 0〜2）
+   ③ まちがえる分も入れた回数 K = k / 0.9 + f（f＝そのカードの忘れやすさからの、やり直しの見込み）
+   ④ 残りの時間 W = Σ K·s / 60（分）。1日に要る分 = W / 残りの日数
+   ⑤ 優先度 P = K / c（c＝試験まで入れられる残りの回数＝残りの日数）。1に近い（大きい）順に出す
+   ⑥ 復習だけの期間は、まだ完成していないカードを、強いカードから先に（弱いカードほど試験日の近くに）ならして出す
+   ============================================================ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.OrbitLoad = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  /* ---------- 変えやすい定数 ---------- */
+  const FACTOR = 19 / 81; // 忘れ方の式の係数（R(S) = 0.9 になる値）
+  const DECAY = -0.5;
+  const TARGET_R = 0.9; // 試験日に思い出せる確率の目標
+  const FAST_RATIO = 0.7; // 「速い」＝その教材の正解時間の中央値 × 0.7 以内
+  const FAST_NEED = 2; // 自動化に要る、続けて速く正解した回数
+  const DECK_MAX_SEC = 60; // 一問一答で、1枚にこれより長くかかった記録は数えない（よそ見など）
+  const MIN_SAMPLES = 3; // これより記録が少ないときは、目安の時間を使う
+  const DEFAULT_SEC = { deck: 10, question: 180 }; // 記録が少ないときの目安（一問一答 10秒・問題 3分）
+  const BASE_FORGET = 0.1; // 目標 0.9 のときに見込んでいる、まちがえる割合
+
+  /* ---------- 忘れ方 ---------- */
+  const recall = (t, S) => (S > 0 ? Math.pow(1 + (FACTOR * Math.max(0, t)) / S, DECAY) : 0);
+  const median = (xs) => {
+    const a = xs.filter((x) => typeof x === 'number' && Number.isFinite(x)).sort((x, y) => x - y);
+    if (!a.length) return null;
+    const i = a.length >> 1;
+    return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2;
+  };
+
+  /* 1枚・1問の時間（秒）。samples は解いた時間の記録。
+     { sec, n（数えた記録の数）, measured（記録で決めたか。少ないときは目安） } */
+  function secPerCard(samples, deck) {
+    const xs = (samples || []).filter((x) => x > 0 && (!deck || x <= DECK_MAX_SEC));
+    const m = xs.length >= MIN_SAMPLES ? median(xs) : null;
+    return { sec: m || (deck ? DEFAULT_SEC.deck : DEFAULT_SEC.question), n: xs.length, measured: !!m };
+  }
+  // 今回の時間が「速い」か。中央値がまだないときは null（呼ぶ側で判定から決める）
+  const isFast = (sec, med) => (med && sec > 0 ? sec <= med * FAST_RATIO : null);
+
+  /* 伸び方 */
+  const constGrow = (g) => (s) => s * g;
+  // 一問一答以外の教材の、これまでの固定の間隔（翌日 → 3日 → 7日 → 30日 → 30日…）
+  const ladderGrow = (s) => (s < 2 ? 3 : s < 5 ? 7 : 30);
+
+  /* ② あと何回いるか。S から伸ばして L に届くまでの回数（伸びが一定なら ⌈log(L/S)/log g⌉）。
+     伸びが止まる（30日で頭打ちの固定の間隔）ときは、その間隔ごとに解くので、残りの日数を縮めながら数える */
+  function reviewsNeeded(S, L, grow, a = 0) {
+    let k = 0, s = Math.max(0.1, S), rem = L;
+    while (s < rem && k < 60) {
+      const n = grow(s);
+      if (n <= s * 1.01) rem -= s;
+      s = n; k++;
+    }
+    return Math.max(k, a);
+  }
+  // まちがえる割合（復習の回数と、忘れた回数から。記録がないうちは 0.1 から始まる）
+  const forgetRate = (reps = 0, lapses = 0) => (lapses + 0.2) / (reps + 2);
+
+  /* ③ 1枚の、試験日までの残りの回数の見込み。
+     card: { isNew, S, L, grow, a, p（まちがえる割合） }
+     新しいカードは、はじめて解く1回 ＋ そのあとの復習。L が 0 以下（試験日の当日・あと）は 0 */
+  function cardLoad({ isNew = false, S, L, grow, a = 0, p = BASE_FORGET }) {
+    if (!(L > 0)) return { k: 0, K: 0 };
+    const k = reviewsNeeded(S, L, grow, a);
+    const f = k * Math.max(0, p - BASE_FORGET);
+    return { k, K: (isNew ? 1 : 0) + k / TARGET_R + f };
+  }
+  // ⑤ 優先度
+  const priority = (K, daysLeft) => K / Math.max(1, daysLeft);
+  // ⓪ 完成したか
+  const complete = ({ S, L, fc = 0 }) => S >= L && fc >= FAST_NEED;
+
+  /* 今日の分を決める。
+     reviews: [{ key, sec, P, pulled }]（pulled＝復習日はまだだけど、ならすために前に出す分）
+     news: [{ key, sec, want }]（今日入れたい新規の数）
+     limitSec: 今日使える残りの秒数
+     復習（期限の来たもの → 優先度の高い順、そのあと前に出す分）を上限まで。残りの時間で新規を、入れたい数の比で配る。
+     { rev: [key], carried: [key]（上限をこえて明日以降に回す分）, neu: { key: 数 }, used } */
+  function allot({ reviews = [], news = [], limitSec }) {
+    const rs = [...reviews].sort((x, y) => (x.pulled ? 1 : 0) - (y.pulled ? 1 : 0) || y.P - x.P);
+    const rev = [], carried = [];
+    let used = 0;
+    for (const r of rs) {
+      if (used + r.sec <= limitSec || (!used && !r.pulled && limitSec > 0)) { rev.push(r.key); used += r.sec; }
+      else if (!r.pulled) carried.push(r.key);
+    }
+    const left = Math.max(0, limitSec - used);
+    const wantSec = news.reduce((a, x) => a + x.want * x.sec, 0);
+    const neu = {};
+    if (wantSec <= left) for (const x of news) neu[x.key] = x.want;
+    else {
+      const ratio = wantSec ? left / wantSec : 0;
+      let rest = left;
+      for (const x of news) { const n = Math.min(x.want, Math.floor(x.want * ratio)); neu[x.key] = n; rest -= n * x.sec; }
+      // 切り捨てで余った時間に、1枚ずつ足していく（入れたい数の多い順）
+      for (const x of [...news].sort((a, b) => b.want - a.want)) if (neu[x.key] < x.want && x.sec <= rest) { neu[x.key]++; rest -= x.sec; }
+    }
+    for (const x of news) used += neu[x.key] * x.sec;
+    return { rev, carried, neu, used };
+  }
+
+  /* ③④ これからの1日の量の見通し。日は「今日＝0」からの番号。試験日は days（その日は数えない）。
+     cards: [{ due, last, S, grow, sec }]（いま復習中のカード。due＝次の復習の日、last＝最後に解いた日。どちらも番号）
+     news: [{ left, from, to, sec, S0, grow }]（まだ解いていない新規。from〜to の日に入れる予定）
+     limitSec: 1日の上限（秒）。revFrom: 復習だけの期間が始まる日
+     1日ずつ、期限の来た復習を上限まで入れ（入らない分は次の日へ）、残りの時間で新規を入れる。
+     新規は、残りの数 ÷ 予定の残りの日数 を1日の目安にする（期間を過ぎたら、残りを入るだけ）。
+     復習だけの期間は、その期間の合計を日数でならして見せる。
+     { daily: [{ rev, neu }]（秒）, newEnd（新規が全部入る日の次の日。入りきらなければ null）, delay（予定より何日足りないか）, leftRev（試験日までに回りきらない復習の数） } */
+  function forecast({ cards = [], news = [], days, limitSec, revFrom = days }) {
+    const D = Math.max(0, Math.floor(days));
+    const H = D + 120; // 新規が入りきらないときに、何日かかるかを見るため、試験日のあとも少し数える
+    const buckets = Array.from({ length: H + 1 }, () => []);
+    const daily = Array.from({ length: D }, () => ({ rev: 0, neu: 0 }));
+    const push = (c, day) => { const d = Math.max(0, Math.round(day)); if (d < D) buckets[d].push(c); };
+    for (const c of cards) if (!(c.S >= D - c.last)) push({ ...c }, c.due); // 試験日まで覚えていられるカードは、もう数えない
+    const items = news.filter((x) => x.left > 0).map((x) => ({ ...x }));
+    let carry = [], newEnd = items.length ? null : 0, leftRev = 0;
+    for (let d = 0; d < H; d++) {
+      const queue = carry.concat(d < D ? buckets[d] : []);
+      carry = [];
+      let used = 0;
+      if (d < D) {
+        for (const c of queue) {
+          if (used + c.sec > limitSec && used > 0) { carry.push(c); continue; }
+          used += c.sec; daily[d].rev += c.sec;
+          c.last = d; c.S = c.grow(c.S);
+          if (!(c.S >= D - d)) push(c, d + Math.max(1, c.S));
+        }
+      } else leftRev += queue.length;
+      const act = items.filter((x) => x.left > 0 && x.from <= d);
+      if (!act.length) { if (items.every((x) => x.left <= 0)) { if (newEnd == null) newEnd = d; if (d >= D) break; } continue; }
+      let budget = Math.max(0, limitSec - used);
+      const want = act.map((x) => Math.min(x.left, Math.ceil(x.left / Math.max(1, x.to - d + 1))));
+      const wantSec = act.reduce((a, x, i) => a + want[i] * x.sec, 0);
+      const ratio = wantSec <= budget ? 1 : wantSec ? budget / wantSec : 0;
+      act.forEach((x, i) => {
+        let n = Math.min(x.left, Math.floor(want[i] * ratio));
+        if (!n && want[i] && x.sec <= budget) n = 1;
+        if (n * x.sec > budget) n = Math.floor(budget / x.sec);
+        x.left -= n; budget -= n * x.sec;
+        if (d < D) daily[d].neu += n * x.sec;
+        for (let j = 0; j < n; j++) push({ S: x.S0, grow: x.grow, sec: x.revSec || x.sec, last: d }, d + Math.max(1, x.S0));
+      });
+      if (items.every((x) => x.left <= 0) && newEnd == null) newEnd = d + 1;
+    }
+    leftRev += carry.length;
+    // 復習だけの期間は、ならして見せる（毎日、前に出して同じくらいの量にするので）
+    const from = Math.max(0, Math.min(D, revFrom));
+    if (from < D) {
+      const sum = daily.slice(from).reduce((a, x) => a + x.rev, 0);
+      const avg = Math.min(limitSec, sum / (D - from));
+      for (let d = from; d < D; d++) daily[d].rev = avg;
+    }
+    const delay = newEnd == null ? H - from : Math.max(0, newEnd - from);
+    return { daily, newEnd, delay, leftRev };
+  }
+
+  return {
+    FACTOR, DECAY, TARGET_R, FAST_RATIO, FAST_NEED, DECK_MAX_SEC, MIN_SAMPLES, DEFAULT_SEC, BASE_FORGET,
+    recall, median, secPerCard, isFast, constGrow, ladderGrow, reviewsNeeded, forgetRate, cardLoad, priority, complete, allot, forecast,
+  };
+});

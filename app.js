@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.17-155';
+const APP_VERSION = '2026.12.17-156';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1043,10 +1043,13 @@ function judge(m, n, picked, memo, opt = {}) {
   }
   // FSRS を使うのは一問一答だけ。復習日の前の解き直し（keepDue）は、FSRS の状態も復習日も動かさない
   const sr = !m.deck || keepDue || !SRS ? null : srsReview(q, opt.rating ?? SRS.ratingForJudge(picked));
+  // 続けて速く正解した回数（自動化の目安。0〜2）。一問一答は「答える前から分かる」で正解、ほかの教材は教材の正解の時間のまん中×0.7以内（時間がなければ「自動化」を選んだとき）
+  const fast = picked !== 'weak' && (opt.fast ?? (opt.sec && !m.deck && LOAD ? (() => { const t = matSec(m); return t.measured ? LOAD.isFast(opt.sec, t.sec) : null; })() : null) ?? picked === 'auto');
+  const fc = keepDue ? fcOf(q) : fast ? Math.min(LOAD ? LOAD.FAST_NEED : 2, fcOf(q) + 1) : 0;
   m.questions[n] = {
     ...q, status: r.status, streak: r.streak, due: m.deck && r.status === 'auto' ? null : keepDue ? q.due : sr ? sr.due : addDays(r.days), // 一問一答は、自動化（3回連続で分かる）になったら卒業。もう復習日を出さない
     ...(sr ? { fsrs: sr.fsrs } : {}),
-    last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo,
+    last: today(), n: (q.n || 0) + 1, memo: memo ?? q.memo, fc,
     first: q.first || (q.last && q.status !== 'new' ? q.last : today()), // はじめて判定した日（以前の版のデータは、前回の日で代わりにする）
   };
   state.days = state.days || {};
@@ -1592,7 +1595,7 @@ function guideCard() {
       <li><b>用語をたくさん覚えるもの（一問一答集など）</b>　1問ずつ登録しなくて大丈夫です。1ページ（または見開き）を1問として登録して、ページ全部言えたら「自動化」にします。</li>
     </ul>
     <div class="guide-sub">計画モード</div>
-    <p class="mute small" style="margin:4px 0 0">試験日と使う教材から逆算して、教材ごとの「やる期間」を割り振り、毎日「今日の新しい問題」（問題番号つき）をホームに出します。教材は教科ごとに「基礎 → 演習 → 応用 → 実戦」の順に重ね、教科どうしは並行して進みます。単語などの「毎日コツコツ」は最初から最後まで毎日です。試験前の数週間は新しい問題を入れない仕上げ期間です。復習はこれまでどおり自動で回ります。遅れても、残りの日数で自動で組み直します。「AIで作る」では、AIが質問をまとめて聞いてきて、答えると教材の仕分けとヒントを返します（日付の割り振りはアプリが計算します）。下の「計画」タブから始められます。</p>
+    <p class="mute small" style="margin:4px 0 0">試験日と使う教材から逆算して、教材ごとの「やる期間」を割り振り、毎日「今日の分」（復習と新しい問題）をホームに出します。教材は教科ごとに「基礎 → 演習 → 応用 → 実戦」の順に重ね、教科どうしは並行して進みます。単語などの「毎日コツコツ」は最初から最後まで毎日です。試験までの最後の3割（2〜4割で選べます）は新しい問題を入れない、復習だけの期間です。復習と新しい問題は、1日の上限（分）の中で「今日の分」に出します。遅れても、残りの日数で自動で組み直します。「AIで作る」では、AIが質問をまとめて聞いてきて、答えると教材の仕分けとヒントを返します（日付の割り振りはアプリが計算します）。下の「計画」タブから始められます。</p>
     <div class="guide-sub">課題モード</div>
     <p class="mute small" style="margin:4px 0 0">下の「課題」タブで、レポート・小論文・報告・発表・そのほか（リアペ・プリント・語学など）の大学の課題を管理できます。締切を入れると、作業の目安日を逆算してホームに出します。本文はWordなどで書き、アプリでは課題文の読み解き・問いと主張・資料・構成を受け持ちます。手順にチェックを付ける必要はなく、書いた欄から「次にやること」が自動で進みます。AIは課題ごとに「使ってよいか」を記録し、本文を書かせない相談用のプロンプトだけを用意します。「AIでまとめて追加」では、シラバスや課題一覧から締切・条件ごと課題をまとめて作れます（問い・主張・構成は作りません）。</p>
     <div class="guide-sub">タイマー</div>
@@ -2639,11 +2642,11 @@ function deckScope(m, scope) {
 }
 const shuffle = (a) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
-function dkStart(m, ids, size) {
+function dkStart(m, ids, size, firstN = 0) {
   // 並び順: 'random' がデフォルト。'seq' はカード番号順（初めて通しで読むとき用）。
   // 判定・FSRS・卒業の決まりは順番に依存しないため、ここでは出る順番だけを変える。
   const orderMode = ui.dk.order === 'seq' ? 'seq' : 'random';
-  dk = { mid: m.id, phase: 'ask', orderMode, ids: orderMode === 'seq' ? [...ids].sort((a, b) => a - b) : shuffle(ids), size, bi: 0, pos: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set(), pend: new Map(), back: new Map() };
+  dk = { mid: m.id, phase: 'ask', orderMode, ids: orderMode === 'seq' ? [...ids].sort((a, b) => a - b) : firstN ? [...shuffle(ids.slice(0, firstN)), ...shuffle(ids.slice(firstN))] : shuffle(ids), size, bi: 0, pos: 0, order: [], c1: {}, c2: {}, res: {}, judged: new Set(), pend: new Map(), back: new Map() };
   dkBatch();
 }
 function dkBatch() {
@@ -2653,6 +2656,7 @@ function dkBatch() {
   if (ready.length) dk.ids.splice(start, 0, ...ready);
   dk.order = dk.orderMode === 'seq' ? dk.ids.slice(start, start + dk.size) : shuffle(dk.ids.slice(start, start + dk.size));
   dk.c1 = {}; dk.c2 = {}; dk.phase = 'ask';
+  dk.t0 = Date.now(); // この画面の時間（1枚あたりの時間を測る）
 }
 // この画面のカードが、答え合わせの色のとおりに記録したら次の画面にもう一度出るか（dkCommit と同じ決まりで見積もる）
 function dkWillReturn(m, n) {
@@ -2744,14 +2748,16 @@ function deckRun(m) {
 
 // 1画面ぶんの判定を、ふつうの判定（未理解／理解）として記録する
 function dkCommit(m) {
+  // 1枚にかかった時間 = この画面の時間 ÷ 枚数（直近30回。1分をこえた時は、数えるときに外す）
+  if (dk.t0 && dk.order.length) m.spc = [...(m.spc || []), Math.round(((Date.now() - dk.t0) / 1000 / dk.order.length) * 10) / 10].slice(-30);
   for (const n of dk.order) {
     const c1 = dk.c1[n], c2 = dk.c2[n];
     const pass = c2 === 'g';
     // FSRS の評価: 答える前の自信（c1）× 答えを見て合っていたか（c2 が「分かる」なら正解。自己採点）。
     // 一問一答のテストは1問ずつの回答時間を測らないので、Easy は使わない
     const rating = SRS ? SRS.toRating({ correct: pass, confidence: c1 }) : undefined;
-    if (!dk.judged.has(n)) { judge(m, n, pass ? 'ok' : 'weak', undefined, { rating }); dk.judged.add(n); }
-    else if (!pass) judge(m, n, 'weak', undefined, { rating }); // 同じテストの中の再テストでは、できても連続回数は進めない。できなければ落とす
+    if (!dk.judged.has(n)) { judge(m, n, pass ? 'ok' : 'weak', undefined, { rating, fast: c1 === 'g' && pass }); dk.judged.add(n); }
+    else if (!pass) judge(m, n, 'weak', undefined, { rating, fast: false }); // 同じテストの中の再テストでは、できても連続回数は進めない。できなければ落とす
     else srsStep(m, n, rating); // できたとき: 連続回数は進めないが、短期ステップの途中なら FSRS だけ次へ進める
     srsHold(dk.pend, dk.back, m, n, true); // 短期ステップ中なら、次の画面に戻す
     const q = getQ(m, n);
@@ -3455,7 +3461,8 @@ const dOf = (s) => new Date(s + 'T00:00:00');
 const dBetween = (a, b) => Math.round((dOf(b) - dOf(a)) / 864e5);
 const dPlus = (s, n) => { const d = dOf(s); d.setDate(d.getDate() + n); return ymd(d); };
 const roleOf = (it) => ROLES[it.role] || ROLES.drill;
-const bufOf = (p) => (p.buf ?? PLAN_BUF);
+// 復習だけの期間（日数）。割合（p.rr）を選んだ計画は 試験までの日数×割合、前からの計画は作ったときの日数（p.buf）のまま
+const bufOf = (p) => (p.rr ? Math.max(1, Math.ceil(p.rr * dBetween(p.start, p.date))) : (p.buf ?? PLAN_BUF));
 const examOf = (p, it) => (it && it.date) || p.date;
 // 自動化させたい教材は、この日までに1回ずつ解き終える（試験日から仕上げ期間を引いた日）
 const planEnd = (p, it) => { const d = examOf(p, it), e = dPlus(d, -bufOf(p)); return e > p.start ? e : d; };
@@ -3523,7 +3530,7 @@ function planStat(p, it) {
   const nums = m ? (it.range ? parseRange(it.range, m.count) : allNums(m)) : [];
   const total = m ? nums.length : +it.count || 0;
   const t = today();
-  const r = { m, total, done: 0, auto: 0, todayN: 0, todayWeak: 0, know: 0, left: [], phase: 'wait', perDay: 0, until: it.to, nums: [] };
+  const r = { m, total, done: 0, auto: 0, todayN: 0, todayWeak: 0, know: 0, left: [], phase: 'wait', perDay: 0, until: it.to, nums: [], all: nums };
   if (!m) return r;
   for (const n of nums) {
     const q = getQ(m, n);
@@ -3666,7 +3673,7 @@ function planTimeline(p, stats) {
   const t = today(), pe = planEnd(p);
   return `<svg class="tl" viewBox="0 0 ${W} ${H}" role="img" aria-label="計画のタイムライン">
     <rect x="${x(pe)}" y="${top - 6}" width="${x(p.date) - x(pe)}" height="${H - top}" rx="6" class="tl-buf"/>
-    <text x="${(x(pe) + x(p.date)) / 2}" y="${H - 3}" class="tl-buf-t" text-anchor="middle">仕上げ</text>
+    <text x="${(x(pe) + x(p.date)) / 2}" y="${H - 3}" class="tl-buf-t" text-anchor="middle">復習だけ</text>
     ${ticks.map((s) => `<line x1="${x(s)}" x2="${x(s)}" y1="${top - 6}" y2="${H - 14}" class="tl-tick"/>
       <text x="${x(s)}" y="12" class="tl-m" text-anchor="middle">${+s.slice(5, 7)}</text>`).join('')}
     ${rows.map(({ it, s, y, label, sep }) => {
@@ -3744,14 +3751,268 @@ function planPostRow(s) {
     : `<a class="qrow ${left ? '' : 'alt'}" href="#/${m.deck ? 'deck' : 'm'}/${m.id}">${inner}</a>`;
 }
 // 「今日の新しい問題」の枠の中身。試験日は一言だけ。試験日の次の日からは、この計画をどうするか選ぶ（選ぶまでは何も消さない）
-function planTodayBox(p, stats) {
+function planTodayBox(p, stats, ld, opt = {}) {
   const left = dBetween(today(), p.date);
   if (left === 0) return `<div style="padding:6px 2px"><b>今日は試験日だよ、頑張ってね</b></div>`;
   if (left < 0 && p.after === 'end') return '';
   if (left < 0 && p.after !== 'review') return `<div style="padding:4px 2px"><div style="margin-bottom:8px"><b>この計画どうする？</b></div>
       <div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="plan-after" data-p="${p.id}" data-v="end">終了</button><button class="btn sm" data-act="plan-after" data-p="${p.id}" data-v="review">復習だけ続ける</button></div>
       <div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" data-next-for="${p.id}" min="${dPlus(today(), 1)}" aria-label="次の試験日" style="flex:1;min-width:0"><button class="btn sm" data-act="plan-next" data-p="${p.id}">次の試験日を入れる</button></div></div>`;
-  return planTodayRows(p, stats);
+  return LOAD && ld ? planDayCard(p, ld, opt) : planTodayRows(p, stats);
+}
+
+/* ---------- 1日の量（分の上限・復習だけの期間）----------
+   計算は load.js（OrbitLoad）。ここは、教材の記録からカードの状態を読んで、今日の分・見通し・知らせを作る。
+   p.lim: 1日の上限（分。なければ PLAN_LIM）、p.rr: 復習だけの期間（試験までの何割か。なければ、これまでの日数 p.buf）
+   p.warnOff: 「あとで決める」を押した日（その日は知らせを出さない）
+   m.spc: 一問一答の、1枚にかかった秒数の記録（テストの1画面の時間 ÷ 枚数。直近30回）
+   q.fc: 続けて速く正解した回数（0〜2。2で自動化の条件を満たす。ないときは、自動化なら2・ほかは0とみなす） */
+const LOAD = typeof window !== 'undefined' ? window.OrbitLoad : null;
+const PLAN_LIM = 60, PLAN_RR = 0.3;
+const PLAN_LIMS = [30, 45, 60, 90], PLAN_RRS = [0.2, 0.3, 0.4];
+const limOf = (p) => (p.lim > 0 ? p.lim : PLAN_LIM);
+const fcOf = (q) => q.fc ?? (q.status === 'auto' ? 2 : 0);
+const rrText = (r) => `${Math.round(r * 10)}割`;
+// 教材の1枚・1問の時間（秒）。一問一答はテストの記録、ほかの教材は「理解・自動化」にした問題の最後の時間
+function matSec(m) {
+  if (!LOAD) return { sec: m.deck ? 10 : 180, n: 0, measured: false };
+  if (m.deck) return LOAD.secPerCard(m.spc || [], true);
+  const xs = [];
+  for (const n of allNums(m)) { const q = getQ(m, n); if (q.tl && (q.status === 'ok' || q.status === 'auto')) xs.push(q.tl); }
+  return LOAD.secPerCard(xs, false);
+}
+const secText = (s) => (s < 60 ? `約${Math.round(s)}秒` : s % 60 >= 5 && s < 600 ? `約${Math.floor(s / 60)}分${Math.round(s % 60 / 10) * 10 || ''}${Math.round(s % 60 / 10) ? '秒' : ''}` : `約${Math.round(s / 60)}分`);
+// 正解したときの記憶の伸び（一問一答・FSRS）。同じ状態なら覚えておく
+const growCache = new Map();
+function deckGrowth(q, S) {
+  const f = q.fsrs;
+  const key = f ? `${f.last_review}|${f.stability}|${f.difficulty}` : `${q.last}|${q.due}|${q.status}`;
+  if (growCache.has(key)) return growCache.get(key);
+  let g = 2.5;
+  if (SRS && SRS.isReady()) {
+    try { const r = SRS.preview(q, SRS.Rating.Good, new Date()); if (r && r.fsrs.stability > 0 && S > 0) g = Math.min(8, Math.max(1.3, r.fsrs.stability / S)); } catch (_) { /* 読めないときは目安 */ }
+  }
+  growCache.set(key, g);
+  return g;
+}
+// はじめて「分かる」で正解したあとの記憶の安定度（一問一答は FSRS、ほかの教材は 3日）
+let deckS0 = null;
+function firstS(m) {
+  if (!m.deck) return 3;
+  if (deckS0 == null && SRS && SRS.isReady()) { try { deckS0 = SRS.preview({ status: 'new' }, SRS.Rating.Good, new Date()).fsrs.stability; } catch (_) { deckS0 = 2.5; } }
+  return deckS0 || 2.5;
+}
+// 復習中のカードの状態（日は今日＝0 からの番号）
+function cardState(m, q, exam) {
+  const t = today(), lastD = q.last || t;
+  let S, grow, p = LOAD.BASE_FORGET;
+  if (m.deck) {
+    const f = q.fsrs;
+    S = f && f.stability > 0 ? f.stability : q.due && q.last ? Math.max(1, dBetween(q.last, q.due)) : q.status === 'auto' ? 30 : 1;
+    if (f) p = LOAD.forgetRate(f.reps, f.lapses);
+    grow = LOAD.constGrow(deckGrowth(q, S));
+  } else {
+    S = q.due && q.last ? Math.max(1, dBetween(q.last, q.due)) : q.status === 'auto' ? 30 : q.status === 'ok' ? 3 : 1;
+    grow = LOAD.ladderGrow;
+    if (q.status === 'weak') p = 0.5;
+  }
+  const last = -Math.max(0, dBetween(lastD, t));
+  return { S, grow, p, last, due: q.due ? dBetween(t, q.due) : last + S, L: dBetween(lastD, exam) };
+}
+
+/* 今日の分と見通し。stats は planStat の結果 */
+function planLoad(p, stats) {
+  const t = today(), daysLeft = Math.max(0, dBetween(t, p.date));
+  const limSec = limOf(p) * 60;
+  const rows = [], reviews = [], news = [], fCards = [], fNews = [];
+  let doneSec = 0;
+  p.items.forEach((it, i) => {
+    const s = stats[i], m = s.m;
+    if (!m || !LOAD || s.phase === 'wait') return;
+    const { sec } = matSec(m);
+    const row = { it, s, m, i, sec, rev: [], neu: [], revDone: 0, neuDone: 0, carried: 0 };
+    rows.push(row);
+    const ex = examOf(p, it) > t ? examOf(p, it) : p.date;
+    const exLeft = Math.max(0, dBetween(t, ex));
+    const auto = roleOf(it).goal === 'auto';
+    // 復習（自動化させたい教材だけ）
+    if (auto) {
+      const pull = [];
+      let dueSec = 0, W = 0;
+      for (const n of s.all) {
+        const q = getQ(m, n);
+        if (q.status === 'new') continue;
+        if (q.last === t) { if (q.first !== t) { row.revDone++; doneSec += sec; } continue; } // 今日もう解いた（今日はじめての新規は、新規の済みに数える）
+        const c = cardState(m, q, ex), fc = fcOf(q);
+        fCards.push({ due: c.due, last: c.last, S: c.S, grow: c.grow, sec });
+        if (LOAD.complete({ S: c.S, L: c.L, fc })) continue;
+        const { K } = LOAD.cardLoad({ S: c.S, L: c.L, grow: c.grow, a: LOAD.FAST_NEED - fc, p: c.p });
+        W += K * sec;
+        if (isDueQ(m, q)) { reviews.push({ key: `${i}:${n}`, sec, P: LOAD.priority(K, exLeft) }); dueSec += sec; }
+        else if (s.post) pull.push({ n, ratio: c.S / Math.max(1, c.L) });
+      }
+      // 新規が終わった教材は、まだ完成していないカードを試験日までにならして出す（強いカードから先に。弱いカードほど試験日の近くに残る）
+      if (s.post && exLeft > 0 && pull.length) {
+        const extra = Math.floor((W / exLeft - dueSec) / sec);
+        pull.sort((a, b) => b.ratio - a.ratio || a.n - b.n).slice(0, Math.max(0, extra))
+          .forEach(({ n }) => reviews.push({ key: `${i}:${n}`, sec, P: 0, pulled: true }));
+      }
+    }
+    // 新規
+    if (!s.post && (s.phase === 'now' || s.phase === 'redo')) {
+      row.neuDone = m.deck ? s.know : s.todayN;
+      doneSec += row.neuDone * sec;
+      const want = m.deck ? Math.max(0, (s.goal || 0) - s.know) : s.nums.length;
+      news.push({ key: i, sec, want });
+    }
+    if (s.left.length && s.phase !== 'finished') {
+      const from = Math.max(0, dBetween(t, it.from)), to = Math.max(from, dBetween(t, s.phase === 'redo' ? s.until : it.to));
+      fNews.push({ left: s.left.length, from, to, sec, S0: auto ? firstS(m) : 1e9, grow: auto ? (m.deck ? LOAD.constGrow(2.5) : LOAD.ladderGrow) : (x) => x });
+    }
+  });
+  const a = LOAD ? LOAD.allot({ reviews, news, limitSec: Math.max(0, limSec - doneSec) }) : { rev: [], carried: [], neu: {}, used: 0 };
+  for (const key of a.rev) { const [i, n] = key.split(':').map(Number); rows.find((r) => r.i === i).rev.push(n); }
+  for (const key of a.carried) { const [i] = key.split(':').map(Number); rows.find((r) => r.i === i).carried++; }
+  for (const r of rows) {
+    const k = a.neu[r.i] || 0;
+    r.neu = (r.m.deck ? r.s.left : r.s.nums).slice(0, k);
+  }
+  const revFrom = Math.min(daysLeft, dBetween(t, planEnd(p)) + 1);
+  const fc = (limS, rf = revFrom, shift = 0) => LOAD.forecast({ cards: fCards, news: fNews.map((x) => ({ ...x, to: Math.max(x.from, x.to + shift) })), days: daysLeft, limitSec: limS, revFrom: rf });
+  const forecast = LOAD && daysLeft > 0 ? fc(limSec) : null;
+  return { rows, limSec, doneSec, planSec: doneSec + a.used, carried: a.carried.length, revFrom, daysLeft, forecast, fc };
+}
+
+/* 足りない時の知らせ。上げるなら何分か、割合を減らすならいくつか（どちらも、間に合うかを見通しで確かめる） */
+function planWarn(p, ld) {
+  const f = ld.forecast;
+  if (!f || p.warnOff === today() || ld.daysLeft <= 1 || (!f.delay && !f.leftRev)) return null;
+  const lim = limOf(p);
+  let upLim = null;
+  for (let x = Math.ceil((lim + 1) / 15) * 15; x <= 240; x += 15) { const g = ld.fc(x * 60); if (!g.delay && !g.leftRev) { upLim = x; break; } }
+  const rr = p.rr || null;
+  const lower = rr ? PLAN_RRS.filter((r) => r < rr - 1e-9).pop() : null;
+  let rrFits = false;
+  if (lower) {
+    const span = dBetween(p.start, p.date), shift = Math.ceil(rr * span) - Math.ceil(lower * span);
+    const g = ld.fc(ld.limSec, ld.revFrom + shift, shift);
+    rrFits = !g.delay && !g.leftRev;
+  }
+  const end = f.newEnd == null ? null : dPlus(today(), f.newEnd - 1);
+  return { delay: f.delay, leftRev: f.leftRev, end, upLim, lower, rrFits };
+}
+function planWarnCard(p, w) {
+  if (!w) return '';
+  const head = w.delay ? `このままだと新規が${w.delay}日足りない` : `このままだと復習が${w.leftRev}枚、試験日までに回りきらない`;
+  const line = w.delay ? (w.end ? `今のペースだと、新規が終わるのは${mdText(w.end)}（予定は${mdText(planEnd(p))}）。` : '今の上限だと、新規が試験日までに入りきりません。') : '上限をこえた復習が、毎日少しずつ残る見込みです。';
+  const btns = [
+    w.upLim ? `<button class="btn block" data-act="plan-set" data-p="${p.id}" data-k="lim" data-v="${w.upLim}">1日の上限を ${w.upLim}分 にする</button>` : '',
+    w.lower && w.delay ? `<button class="btn block" data-act="plan-set" data-p="${p.id}" data-k="rr" data-v="${w.lower}">復習だけの期間を ${rrText(w.lower)} にする${w.rrFits ? '' : '（これだけだと少し足りない）'}</button>` : '',
+  ].filter(Boolean);
+  return `<section class="card plan-warn"><b class="pw-h">${head}</b>
+    <p class="mute small" style="margin:6px 0 10px">${line}${btns.length > 1 ? 'どっちで合わせる？' : btns.length ? '' : '上限を4時間にしても足りない見込みです。教材を減らすと間に合います。'}</p>
+    ${btns.join('')}
+    <button class="btn-link mute small" data-act="plan-warn-later" data-p="${p.id}">あとで決める</button></section>`;
+}
+
+/* 今日の分（教材ごとに 復習 → 新規）。押すと、その順に続けて出す */
+function planDayRows(p, ld, compact) {
+  return ld.rows.map((r) => {
+    const rev = r.rev.length, neu = r.neu.length, done = r.revDone + r.neuDone, total = done + rev + neu;
+    if (!total) return '';
+    const left = rev + neu;
+    const min = Math.max(1, Math.round((left * r.sec) / 60));
+    const unit = r.m.deck ? '枚' : '問';
+    return `<button type="button" class="pd-row ${left ? '' : 'done'}" data-act="plan-go" data-p="${p.id}" data-i="${r.i}" ${left ? '' : 'disabled'}>
+      <span class="pd-top"><b>${esc(r.m.name)}</b><span class="pd-min">${left ? `約${min}分` : '✓'}</span></span>
+      <span class="pd-mid small">${left ? `<span><i class="pd-dot rev"></i>復習 ${rev}</span><span><i class="pd-dot neu"></i>新規 ${neu}</span>` : '<span>今日の分は済みました</span>'}<span class="mute pd-cnt">今日 ${done}/${total}${unit}</span></span>
+      ${compact ? '' : `<span class="pd-split"><i class="rev" style="flex:${r.revDone + rev}"></i><i class="neu" style="flex:${r.neuDone + neu}"></i></span>`}
+    </button>`;
+  }).join('');
+}
+const planLimBtn = (p, ld) => `<button type="button" class="pd-lim" data-act="plan-load" data-p="${p.id}">約${Math.round(ld.planSec / 60)}分 / 上限${limOf(p)}分 ›</button>`;
+function planDayCard(p, ld, { compact = false } = {}) {
+  const rows = planDayRows(p, ld, compact);
+  const carried = ld.rows.filter((r) => r.carried).map((r) => `${esc(r.m.name)}の復習 あと${r.carried}${r.m.deck ? '枚' : '問'}`);
+  return `${compact ? `<div class="pd-head">${planLimBtn(p, ld)}</div>` : ''}
+    <div class="pd-bar"><i style="width:${Math.min(100, (ld.planSec / ld.limSec) * 100)}%"></i><b style="width:${Math.min(100, (ld.doneSec / ld.limSec) * 100)}%"></b></div>
+    ${compact ? '' : '<div class="pd-legend mute small"><span><i class="pd-dot rev"></i>復習</span><span><i class="pd-dot neu"></i>新規</span></div>'}
+    ${rows || '<div class="mute small" style="padding:4px 2px">今日の分はありません</div>'}
+    ${carried.length ? `<p class="mute small" style="margin:8px 2px 0">${carried.join('、')}は、明日からにならして出します（忘れかけている順）</p>` : ''}`;
+}
+
+/* これからの1日の量（週ごとの平均）。上限の線と、復習だけの期間 */
+function planForecastCard(p, ld) {
+  const f = ld.forecast;
+  if (!f || ld.daysLeft < 3) return '';
+  const D = f.daily.length, nb = Math.min(8, Math.ceil(D / 7)), size = Math.ceil(D / nb);
+  const bars = [];
+  for (let s = 0; s < D; s += size) {
+    const part = f.daily.slice(s, s + size), k = part.length;
+    bars.push({ s, rev: part.reduce((a, x) => a + x.rev, 0) / k / 60, neu: part.reduce((a, x) => a + x.neu, 0) / k / 60, only: s >= ld.revFrom });
+  }
+  const lim = limOf(p), top = Math.max(lim * 1.15, ...bars.map((b) => b.rev + b.neu));
+  const W = 320, H = 150, L = 8, B = 22, cw = (W - L * 2) / bars.length, bw = Math.min(34, cw * 0.62);
+  const y = (v) => H - B - ((H - B - 14) * v) / top;
+  const onlyFrom = bars.findIndex((b) => b.only);
+  const g = bars.map((b, i) => {
+    const x = L + cw * i + (cw - bw) / 2, tot = b.rev + b.neu;
+    return `<rect class="fc-rev" x="${x}" y="${y(b.rev)}" width="${bw}" height="${Math.max(0, H - B - y(b.rev))}" rx="4"/>
+      ${b.neu > 0.5 ? `<rect class="fc-neu" x="${x}" y="${y(tot)}" width="${bw}" height="${Math.max(0, y(b.rev) - y(tot))}" rx="4"/>` : ''}
+      ${tot >= 1 ? `<text class="fc-v" x="${x + bw / 2}" y="${y(tot) - 4}" text-anchor="middle">${Math.round(tot)}分</text>` : ''}
+      <text class="fc-x" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${mdText(dPlus(today(), b.s))}${b.only ? '〜' : ''}</text>`;
+  }).join('');
+  return `<section class="card"><div class="dash-h"><b>これからの1日の量</b><span class="mute small">${size === 7 ? '週' : `${size}日`}ごとの平均</span></div>
+    <svg class="fc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="これからの1日の量の見通し">
+      ${onlyFrom >= 0 ? `<rect class="fc-only" x="${L + cw * onlyFrom}" y="4" width="${cw * (bars.length - onlyFrom)}" height="${H - B - 2}" rx="8"/>` : ''}
+      ${g}
+      <line class="fc-lim" x1="${L}" x2="${W - L}" y1="${y(lim)}" y2="${y(lim)}"/>
+      <text class="fc-limt" x="${L}" y="${y(lim) - 4}">上限${lim}分</text>
+    </svg>
+    <div class="pd-legend mute small"><span><i class="pd-dot rev"></i>復習</span><span><i class="pd-dot neu"></i>新規</span>${onlyFrom >= 0 ? '<span><i class="pd-dot only"></i>復習だけ</span>' : ''}</div>
+    <p class="mute small" style="margin:6px 2px 0">新規が減ると復習がふえるけど、上限の線はこえないようにならします。</p></section>`;
+}
+
+/* 1日の量の決め方（下から出る画面） */
+function planLoadHtml(p) {
+  const lim = limOf(p), span = dBetween(p.start, p.date), buf = bufOf(p), end = planEnd(p);
+  const custom = !PLAN_LIMS.includes(lim);
+  const mats = p.items.map((it) => it.mid && find(it.mid)).filter(Boolean);
+  const fr = Math.max(0, Math.min(1, dBetween(p.start, end) / Math.max(1, span)));
+  return `<div class="sheet-h"><b>1日の量</b><button type="button" class="btn sm primary" data-r="done">完了</button></div>
+    <div class="ld-sec"><b>1日の上限</b>
+      <div class="chips" style="margin-top:8px">${PLAN_LIMS.map((x) => `<button type="button" class="chip ${x === lim ? 'on' : ''}" data-act="plan-set" data-p="${p.id}" data-k="lim" data-v="${x}">${x}分</button>`).join('')}
+        <label class="chip ld-own ${custom ? 'on' : ''}">自分で <input type="number" min="5" max="600" step="5" inputmode="numeric" data-lim-for="${p.id}" value="${custom ? lim : ''}" placeholder="分" aria-label="1日の上限（分）"></label></div></div>
+    <div class="ld-sec"><div class="ld-h"><b>復習だけの期間</b><span class="mute small">試験までの何割か</span></div>
+      <div class="chips" style="margin-top:8px">${PLAN_RRS.map((r) => `<button type="button" class="chip ${p.rr && Math.abs(p.rr - r) < 1e-9 ? 'on' : ''}" data-act="plan-set" data-p="${p.id}" data-k="rr" data-v="${r}">${rrText(r)}</button>`).join('')}</div>
+      <div class="ld-span"><span class="ld-mark small" style="left:${fr * 100}%">${mdText(end)}</span>
+        <div class="ld-bar"><i class="neu" style="width:${fr * 100}%">新規と復習</i><i class="rev">復習だけ</i></div>
+        <div class="ld-ends mute small"><span>${mdText(p.start)}</span><span>${mdText(p.date)} 試験</span></div></div>
+      <p class="mute small" style="margin:6px 0 0">${mdText(end)}までに新規を全部入れて、そのあと約${buf}日は復習だけ${p.rr ? '' : '（計画を作ったときの日数のままです。割合を選ぶと、割り振り直します）'}</p></div>
+    <div class="ld-sec"><div class="ld-h"><b>1枚・1問にかかる時間</b><span class="mute small">自動で測る</span></div>
+      ${mats.map((m) => { const t = matSec(m); return `<div class="ld-row"><span>${esc(m.name)}</span><span class="ld-t"><b>${secText(t.sec)}</b><small class="mute">${t.measured ? '測った' : t.n ? 'まだ少ない' : '目安'}</small></span></div>`; }).join('')}
+      <p class="mute small" style="margin:8px 0 0">解いた時間のまん中の値で数えます。一問一答は1枚に1分をこえた時（よそ見など）は数えません。記録が3つより少ないうちは目安（一問一答 10秒・問題 3分）を使います。</p></div>`;
+}
+function planLoadSheet(p) {
+  const o = document.createElement('div');
+  o.className = 'modal sheet';
+  o.id = 'plan-load-sheet';
+  o.innerHTML = `<div class="modal-box sheet-box" role="dialog" aria-modal="true" aria-label="1日の量">${planLoadHtml(p)}</div>`;
+  o.addEventListener('click', (e) => {
+    if (e.target !== o && !e.target.closest('[data-r="done"]')) return;
+    o.remove(); route();
+  });
+  document.body.appendChild(o);
+  o.querySelector('[data-r="done"]').focus();
+}
+// 上限・割合を変える（知らせのボタンと、決め方の画面から）
+function planSet(p, k, v) {
+  if (k === 'lim') { const x = Math.round(+v); if (!(x >= 5 && x <= 600)) return; p.lim = x; }
+  if (k === 'rr') { const r = +v; if (!(r > 0 && r < 1)) return; p.rr = r; planLayout(p); }
+  save();
+  const box = document.querySelector('#plan-load-sheet .sheet-box');
+  if (box) box.innerHTML = planLoadHtml(p);
+  route();
 }
 
 // やさしいお知らせ: 1日の量が多い
@@ -3766,7 +4027,7 @@ function planView(id) {
   const p = (id && findPlan(id)) || activePlan() || plans()[0];
   if (!p) {
     return render({ title: '計画', tab: 'plan', body: `<section class="card empty"><h2>試験日から逆算して計画する</h2>
-      <p class="mute small">試験日と使う教材を選ぶと、教材ごとのやる期間を割り振って、毎日「今日の新しい問題」を出します。復習はこれまでどおり自動で回ります。</p>
+      <p class="mute small">試験日と使う教材を選ぶと、教材ごとのやる期間を割り振って、毎日「今日の分」（復習と新しい問題）を1日の上限の中で出します。</p>
       <div class="row center"><a class="btn primary" href="#/plan/new">AIで作る</a><a class="btn" href="#/plan/manual">自分で入力する</a></div></section>` });
   }
   // 以前の版は未理解も「やった」に数えていたので、覚えておいた数（base）が今の「やった」より多ければ合わせる
@@ -3779,24 +4040,26 @@ function planView(id) {
   const autoSum = autoItems.reduce((a, x) => a + x.s.total, 0) || 1, auto = autoItems.reduce((a, x) => a + x.s.auto, 0);
   const aim = p.items.reduce((a, it, i) => a + planAim(it, stats[i].total, t), 0) / sum;
   const inBuf = t > planEnd(p);
-  const todayRows = planTodayBox(p, stats);
+  const ld = LOAD ? planLoad(p, stats) : null;
+  const todayRows = planTodayBox(p, stats, ld);
   const others = plans().filter((x) => x.id !== p.id);
   const body = `
     ${others.length ? `<div class="chips">${plans().map((x) => `<a class="chip ${x.id === p.id ? 'on' : ''}" href="#/plan/${x.id}">${esc(x.name)}</a>`).join('')}<button type="button" class="chip chip-order" data-act="plan-order" aria-label="計画のボタンを並べ替える">↑↓</button></div>` : ''}
     <section class="card dash-hero plan-hero">
       <div class="knob"><div class="knob-in"><b>${Math.max(0, left)}</b><span>${left > 0 ? '日後が試験' : left === 0 ? '今日が試験' : '試験は終わりました'}</span></div></div>
       <div class="dash-side"><div class="mute small plan-name">${esc(p.name)}</div><div class="mute small">試験 ${mdY(p.date)}</div>
-        <div class="dash-msg">${inBuf ? '仕上げの期間です。復習を回しましょう' : t < p.start ? `${mdY(p.start)} から始まります` : `${mdY(p.date)} までに自動化`}</div>
+        <div class="dash-msg">${inBuf ? '復習だけの期間です。上限の中でならして出します' : t < p.start ? `${mdY(p.start)} から始まります` : `${mdY(p.date)} までに自動化`}</div>
         <div class="prow"><span class="mute small">やった</span><div class="pbar"><i class="done" style="width:${(done / sum) * 100}%"></i><u style="left:${aim * 100}%" title="今日の目安"></u></div><span class="small">${Math.round((done / sum) * 100)}%</span></div>
         <div class="prow"><span class="mute small">自動化</span>${miniBar(auto, autoSum, 'auto')}<span class="small">${Math.round((auto / autoSum) * 100)}%</span></div>
       </div>
     </section>
-    ${todayRows ? `<section class="card dash-queue"><div class="dash-h"><b>今日の新しい問題</b><span class="mute small">復習はホームから</span></div>${todayRows}</section>` : ''}
+    ${todayRows ? `<section class="card dash-queue plan-day"><div class="dash-h"><b>今日の分</b>${ld && (left > 0 || p.after === 'review') ? planLimBtn(p, ld) : ''}</div>${todayRows}</section>` : ''}
+    ${ld ? planWarnCard(p, planWarn(p, ld)) + planForecastCard(p, ld) : ''}
     ${p.notes && p.notes.length ? `<details class="card plan-memo"><summary class="small"><b>AIのメモ</b><span class="mute">（${p.notes.length}）</span></summary><ul class="plan-notes mute small">${p.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <section class="card"><div class="dash-h"><b>試験日に満月へ</b><span class="mute small">月ごとの予定の進み具合</span></div>${planMoons(p, stats)}</section>
     <section class="card"><div class="dash-h"><b>ロードマップ</b><span class="mute small">${mdY(p.start)}〜${mdY(p.date)}　<a class="link-sm" href="#/plan/road/${p.id}">編集</a></span></div>${planTimeline(p, stats)}
       <div class="tl-legend mute small"><span><i class="lg-done"></i>やった</span><span><i class="lg-todo"></i>これから</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span><i class="lg-today"></i>今日</span></div>
-      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分（理解・自動化まで行った分。未理解は入りません）です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない仕上げ期間です。点線の枠は、まだアプリに入れていない教材（過去問など）です。教材を入れたら、下の教科のカードで「つなぐ」を押すと、ふつうのバーになります。</p></details></section>
+      <details class="plan-how"><summary class="mute small">見かた</summary><p class="mute small" style="margin:4px 0 0">濃い部分がやった分（理解・自動化まで行った分。未理解は入りません）です。「毎日」の教材は最初から最後まで毎日。ほかは教科ごとに基礎 → 演習 → 応用 → 実戦の順に重ね、教科どうしは並行して進めます。最後の${bufOf(p)}日は新しい問題を入れない、復習だけの期間です。点線の枠は、まだアプリに入れていない教材（過去問など）です。教材を入れたら、下の教科のカードで「つなぐ」を押すと、ふつうのバーになります。</p></details></section>
     ${planAdvice(p, stats)}
     <div class="section-head"><span class="section-title">教材ごと</span><a class="link-sm" href="#/plan/edit/${p.id}">計画を直す</a></div>
     ${planSubjs(p).map((subj) => `<section class="card plan-list"><div class="dash-h"><b>${esc(subj || 'そのほか')}</b></div>${p.items.map((it, i) => ((it.subj || '') === subj ? planItemRow(p, it, stats[i]) : '')).join('')}</section>`).join('')}
@@ -3819,8 +4082,9 @@ function planForm(p) {
     <label>試験の名前</label><input class="inp" name="name" required placeholder="例: 共通テスト 英語" value="${esc(p ? p.name : '')}">
     <div class="field-row"><div style="flex:1"><label>試験日</label><input class="inp" type="date" name="date" required value="${p ? p.date : ''}"></div>
       <div style="flex:1"><label>始める日</label><input class="inp" type="date" name="start" required value="${p ? p.start : today()}"></div></div>
-    <label>仕上げ期間（試験の前に、新しい問題を入れない日数）</label>
-    <select class="inp" name="buf">${[2, 7, 14, 21, 30].map((n) => `<option value="${n}" ${n === (p ? bufOf(p) : PLAN_BUF) ? 'selected' : ''}>${n}日</option>`).join('')}</select>
+    <div class="field-row"><div style="flex:1"><label>復習だけの期間（試験までの何割か）</label>
+      <select class="inp" name="rr">${p && !p.rr ? `<option value="keep" selected>今のまま（${bufOf(p)}日）</option>` : ''}${PLAN_RRS.map((r) => `<option value="${r}" ${(p ? p.rr : PLAN_RR) === r ? 'selected' : ''}>${rrText(r)}</option>`).join('')}</select></div>
+      <div style="flex:1"><label>1日の上限（分）</label><input class="inp" type="number" name="lim" min="5" max="600" step="5" inputmode="numeric" value="${p ? limOf(p) : PLAN_LIM}"></div></div>
     <label style="margin-top:14px">使う教材</label>
     <p class="mute small" style="margin:2px 0 6px">教材は少なくて大丈夫です。教科と役割ごとに1冊を、仕上げるまで回すのがおすすめです。</p>
     <datalist id="plan-subjs">${SUBJ_HINTS.map((x) => `<option value="${x}">`).join('')}</datalist>
@@ -3855,7 +4119,9 @@ function planSubmit(f, d) {
   if (!items.length) { toast('教材を1つ以上選んでください'); return; }
   const p = old || { id: uid() };
   if (old && old.date !== d.date) delete p.after; // 試験日を直したら、試験のあとの選択はやり直し
-  Object.assign(p, { name: clip(d.name, 60) || '試験', date: d.date, start: d.start, buf: +d.buf || PLAN_BUF, items });
+  const lim = Math.round(+d.lim);
+  Object.assign(p, { name: clip(d.name, 60) || '試験', date: d.date, start: d.start, lim: lim >= 5 && lim <= 600 ? lim : limOf(p), items });
+  if (d.rr !== 'keep') p.rr = PLAN_RRS.includes(+d.rr) ? +d.rr : PLAN_RR; // 「今のまま」は、作ったときの日数（p.buf）のまま
   for (const it of items) if (it.date && it.date > p.date) it.date = ''; // 教科の試験日は、計画の試験日より後にしない
   planLayout(p);
   if (!old) plans().push(p);
@@ -3866,12 +4132,27 @@ function planHomeCard() {
   const p = activePlan();
   if (!p) return '';
   const stats = p.items.map((it) => planStat(p, it));
-  const rows = planTodayBox(p, stats);
+  const ld = LOAD ? planLoad(p, stats) : null;
+  const rows = planTodayBox(p, stats, ld, { compact: true });
   return `<section class="card dash-queue plan-home"><div class="dash-h"><b>${esc(p.name)}まで あと${dBetween(today(), p.date)}日</b><a class="link-sm" href="#/plan/${p.id}">計画</a></div>
-    ${rows || `<div class="mute small" style="padding:4px 2px">${today() > planEnd(p) ? '仕上げの期間です。復習を回しましょう' : '今日の新しい問題はありません'}</div>`}</section>`;
+    ${rows || `<div class="mute small" style="padding:4px 2px">${today() > planEnd(p) ? '復習だけの期間です' : '今日の分はありません'}</div>`}</section>`;
 }
 
 const planActs = {
+  'plan-load'(el) { const p = findPlan(el.dataset.p); if (p) planLoadSheet(p); },
+  'plan-set'(el) { const p = findPlan(el.dataset.p); if (p) planSet(p, el.dataset.k, el.dataset.v); },
+  'plan-warn-later'(el) { const p = findPlan(el.dataset.p); if (!p) return; p.warnOff = today(); save(); route(); },
+  // 今日の分（教材ごと）: 復習 → 新規 の順に続けて出す
+  'plan-go'(el) {
+    const p = findPlan(el.dataset.p); if (!p) return;
+    const stats = p.items.map((it) => planStat(p, it));
+    const row = planLoad(p, stats).rows.find((r) => r.i === +el.dataset.i);
+    if (!row) return;
+    const ids = [...row.rev, ...row.neu];
+    if (!ids.length) return;
+    if (row.m.deck) { dkStart(row.m, ids, ui.dk.size, row.rev.length); go(`/deck/${row.m.id}`); }
+    else startPractice(ids.map((n) => ({ mid: row.m.id, n })), `/plan/${p.id}`);
+  },
   'plan-study'(el) {
     const m = find(el.dataset.m), ids = String(el.dataset.ns || '').split(',').map(Number).filter((n) => n > 0);
     if (!m || !ids.length) return;
@@ -3996,7 +4277,7 @@ function parsePlanAi(text) {
     }
   }
   if (!items.length) return { error: '使う教材が1つも入っていませんでした。' };
-  const p = { id: uid(), name: clip(pl.name, 60) || '試験', type, buf: PLAN_TYPES[type].buf, date: pl.date, start, items,
+  const p = { id: uid(), name: clip(pl.name, 60) || '試験', type, buf: PLAN_TYPES[type].buf, rr: PLAN_RR, date: pl.date, start, items,
     notes: (Array.isArray(j.notes) ? j.notes : []).map((v) => clip(v, 120)).filter(Boolean).slice(0, 3) };
   planLayout(p);
   return { plan: p, warns };
@@ -4009,7 +4290,7 @@ function planPreview(r) {
   const subjs = planSubjs(p);
   return `<section class="card plan-preview">
     <div class="panel-title" style="font-size:15px">この内容で作ります</div>
-    <div class="mute small" style="margin-top:4px">${esc(p.name)} ・ ${PLAN_TYPES[p.type].name} ・ 試験 ${p.date.replace(/-/g, '/')} ・ ${mdText(p.start)} から ・ 仕上げ ${bufOf(p)}日</div>
+    <div class="mute small" style="margin-top:4px">${esc(p.name)} ・ ${PLAN_TYPES[p.type].name} ・ 試験 ${p.date.replace(/-/g, '/')} ・ ${mdText(p.start)} から ・ 復習だけ ${bufOf(p)}日</div>
     ${p.notes.length ? `<ul class="plan-notes small">${p.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${r.warns.map((x) => `<div class="warn">${x}</div>`).join('')}
     ${subjs.map((subj) => `<div class="plan-subj" style="margin:12px 0 4px">${esc(subj || 'そのほか')}</div>
@@ -4097,7 +4378,7 @@ function planRoadView(p) {
         ${rows}
       </div>
     </div>
-    <div class="tl-legend mute small"><span><i class="lg-today"></i>今日</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span>右の帯は仕上げ期間</span></div>
+    <div class="tl-legend mute small"><span><i class="lg-today"></i>今日</span><span><i class="lg-ph"></i>まだ入れていない教材</span><span>右の帯は復習だけの期間</span></div>
   </section>
   <div class="row" style="margin-top:4px"><a class="btn primary" href="#/plan/${p.id}">完了</a><button class="btn" data-act="plan-road-reset" data-p="${p.id}">自動の割り振りに戻す</button></div>`;
   render({ title: 'ロードマップを編集', back: `/plan/${p.id}`, tab: 'plan', body });
@@ -5334,12 +5615,13 @@ const acts = {
     const { mid, n } = session.queue[session.i];
     const tm = find(mid);
     const sec = Math.round(elapsed());
+    let got = null;
     if (tm && timerOn(tm) && document.getElementById('timer')) {
       const cap = timeCap(getQ(tm, n));
-      if (sec >= 3 && sec <= cap) recordTime(tm, n, sec);
+      if (sec >= 3 && sec <= cap) { recordTime(tm, n, sec); got = sec; }
       else if (sec > cap) toast('時間が長すぎるので、今回の時間は記録しませんでした');
     }
-    judge(tm, n, session.sel, document.getElementById('memo').value);
+    judge(tm, n, session.sel, document.getElementById('memo').value, { sec: got });
     if (tm) srsHold(session.pend, session.back2, tm, n); // 一問一答のカードだけ（ほかの教材は戻さない）
     session.stats[session.sel]++;
     practiceAdvance();
@@ -5366,7 +5648,7 @@ const acts = {
     for (const n of allNums(m)) {
       const t = Math.round(exam.times[n] || 0);
       if (t >= 3) { recordTime(m, n, t); tN++; }
-      if (exam.picks[n]) { judge(m, n, exam.picks[n]); jN++; }
+      if (exam.picks[n]) { judge(m, n, exam.picks[n], undefined, { sec: t >= 3 ? t : null }); jN++; }
     }
     exam = null; toast(`時間${tN}問・判定${jN}問を記録しました`); go(`/m/${m.id}`);
   },
@@ -5531,6 +5813,7 @@ function saveField(el) {
 }
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset.limFor !== undefined) { const p = findPlan(el.dataset.limFor); if (p && el.value) planSet(p, 'lim', el.value); return; }
   if (el.name === 'kind' && el.closest('form[data-form=material]')) {
     const deck = el.value === DECK_KIND;
     el.closest('form').querySelectorAll('[data-nodeck]').forEach((x) => { x.hidden = deck; });
