@@ -19,7 +19,7 @@
 - ビルド不要の静的サイト（HTML / CSS / JavaScript のみ）。npm install やバンドラは入れない
 - 外部へデータを送らない。CSP（index.html）が `connect-src 'self'` なので、外部APIやCDNを足さない。ライブラリは `vendor/` に置く（KaTeX・pdf.js・ts-fsrs）
 - データは端末内だけ。localStorage のキー `jidouka-study-v1`（教材・判定・メモ）と `jidouka-study-theme`（外観）、PDFはIndexedDB。**キー名と保存形式は変えない**（変えると友達の端末のデータが消える）。形式を変えるときは古いデータを読める移行処理を入れ、バックアップにも含める
-- ファイル: `app.js`（本体・ルーティングは `location.hash`）、`read.js`（読解系）、`srs.js`（復習間隔・FSRS）、`style.css`、`tests/srs.test.js`
+- ファイル: `app.js`（本体・ルーティングは `location.hash`）、`read.js`（読解系）、`srs.js`（復習間隔・FSRS）、`load.js`（計画の1日の量の計算）、`style.css`、`tests/srs.test.js`・`tests/load.test.js`
 - 復習の間隔を触ったら `node --test` を通す（`tests/` を付けるとエラーになる）
 
 ## 変更したら必ずやること
