@@ -171,3 +171,12 @@ test('1つの教材の溜まった復習が、ほかの教材の復習を押し�
   assert.equal(a.neu[9], 20);
   assert.ok(a.used <= 3600);
 });
+
+test('逆算: 要る回数の合計を残りの日数でならし、復習日のカードから出す', () => {
+  // 古典: 152枚が全部今日、合計 500回が残り30日 → 1日17枚。残り135枚は次の日から
+  assert.deepEqual(L.paceReviews({ W: 500, days: 30, due: 152 }), { n: 17, fromDue: 17, fromPull: 0, carried: 135 });
+  // 復習日のカードが少ない日は、前に出してよいカードで埋める
+  assert.deepEqual(L.paceReviews({ W: 300, days: 10, due: 5, pull: 100 }), { n: 30, fromDue: 5, fromPull: 25, carried: 0 });
+  // 試験日の当日・あと（残り0日）は、復習日のカードをそのまま
+  assert.equal(L.paceReviews({ W: 10, days: 0, due: 4 }).n, 4);
+});

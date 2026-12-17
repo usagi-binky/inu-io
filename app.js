@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.18-158';
+const APP_VERSION = '2026.12.18-159';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -3340,14 +3340,14 @@ function recsView() {
 // 設定の折りたたみは、最初は全部開いている。閉じたら、閉じたまま覚える（theme.closed に入れる）
 const foldOpen = (key) => !((theme.closed && theme.closed[key]) || (key === 'tasks-intro' && theme.tasksIntroClosed));
 const keepFold = (key) => `data-fold="${key}" data-keep ${foldOpen(key) ? 'open' : ''}`;
-// 設定の「計画」: 1日の上限と、仕上げ期間の割合（すべての計画にまとめて入れる。表示はいまの計画の値）
+// 設定の「計画」: 1日の目安と、仕上げ期間の割合（すべての計画にまとめて入れる。表示はいまの計画の値）
 function planSettings() {
   const p = activePlan() || plans()[0], lim = limOf(p);
   return `<details class="card fold" ${keepFold('plan')}>
       <summary class="panel-title" style="font-size:15px">計画</summary>
-      <label>1日の上限</label>
+      <label>1日の目安</label>
       <div class="chips">${[...new Set([...PLAN_LIMS, lim])].sort((a, b) => a - b).map((x) => `<button class="chip ${x === lim ? 'on' : ''}" data-act="plan-set-all" data-k="lim" data-v="${x}">${x}分</button>`).join('')}</div>
-      <p class="mute small" style="margin:6px 0 0">今日の復習と新しい問題を、この時間の中で出します。復習が溜まった日も、新しい問題の分（上限の半分まで）は残して、入らない復習は次の日からにならして出します。</p>
+      <p class="mute small" style="margin:6px 0 0">毎日の量は試験日から逆算して決めます（新しい問題は仕上げ期間の前までに入れ終わる量、復習は試験日までに要る回数を残りの日数でならした量）。この時間より多い日は計画の画面で知らせます。量は減らしません。</p>
       <label>仕上げ期間（試験までの何割か）</label>
       <div class="chips">${PLAN_RRS.map((r) => `<button class="chip ${p.rr && Math.abs(p.rr - r) < 1e-9 ? 'on' : ''}" data-act="plan-set-all" data-k="rr" data-v="${r}">${rrText(r)}</button>`).join('')}</div>
       <p class="mute small" style="margin:6px 0 0">${p.rr ? `今は${rrText(p.rr)}（${bufOf(p)}日）です。` : `今は計画を作ったときの${bufOf(p)}日です。割合を選ぶと、割り振り直します。`}</p>
@@ -3745,10 +3745,10 @@ function planTodayRows(p, stats, ld) {
   return p.items.map((it, i) => ({ it, s: stats[i], i })).filter(({ s }) => (s.phase === 'now' || s.phase === 'redo') && (!after || s.post)).map(({ it, s, i }) => {
     const unit = s.m.deck ? '枚' : '問';
     const r = lr.get(i), rev = r ? r.rev.length : 0;
-    // 新規が終わった教材の復習も、1日の上限で決めた枚数だけ出す（入らない分は次の日からにならす）
+    // 新規が終わった教材の復習も、逆算で決めた枚数だけ出す（入らない分は次の日から）
     if (s.post) {
       if (r && s.stage === 'rev' && roleOf(it).goal === 'auto') {
-        const due = new Set(s.nums), nums = r.rev.filter((n) => due.has(n));
+        const nums = r.rev; // 復習日のカード ＋ 前に出すカード（逆算の枚数）
         return planPostRow({ ...s, nums, goal: s.know + nums.length });
       }
       return planPostRow(s);
@@ -3852,86 +3852,78 @@ function cardState(m, q, exam) {
   return { S, grow, p, last, due: q.due ? dBetween(t, q.due) : last + S, L: dBetween(lastD, exam) };
 }
 
-/* 今日の分と見通し。stats は planStat の結果 */
+/* 今日の分（逆算）。stats は planStat の結果
+   新規: 計画の割り振り（仕上げ期間の前までに入れ終わるペース）のまま全部出す。
+   復習: 教材ごとに、試験日までに要る回数の合計 W（いまのカードの残り ＋ まだの新規がこれから要る回数）を残りの日数で割った枚数を、
+   復習日のカード（優先度の高い順）から出す。入らない分は次の日から。新規が終わった教材は、足りない分を前に出す。
+   1日の目安（p.lim、分）では量を削らず、こえる日に知らせるだけ。今日の枚数はその日の最初に決めて it.rt に覚え、日が変わったら結果で計算し直す */
 function planLoad(p, stats) {
   const t = today(), daysLeft = Math.max(0, dBetween(t, p.date));
   const limSec = limOf(p) * 60;
-  const rows = [], reviews = [], news = [], fCards = [], fNews = [];
-  let doneSec = 0;
+  const rows = [];
+  let doneSec = 0, planSec = 0, carried = 0, changed = false;
   p.items.forEach((it, i) => {
     const s = stats[i], m = s.m;
     if (!m || !LOAD || s.phase === 'wait') return;
     const { sec } = matSec(m);
-    const row = { it, s, m, i, sec, rev: [], neu: [], revDone: 0, neuDone: 0, carried: 0 };
+    const row = { it, s, m, i, sec, rev: [], neu: [], revDone: 0, neuDone: 0, carried: 0, W: 0 };
     rows.push(row);
     const ex = examOf(p, it) > t ? examOf(p, it) : p.date;
     const exLeft = Math.max(0, dBetween(t, ex));
-    const auto = roleOf(it).goal === 'auto';
     // 復習（自動化させたい教材だけ）
-    if (auto) {
-      const pull = [];
-      let dueSec = 0, W = 0;
+    if (roleOf(it).goal === 'auto') {
+      const due = [], pull = [];
+      let W = 0;
       for (const n of s.all) {
         const q = getQ(m, n);
         if (q.status === 'new') continue;
-        if (q.last === t) { if (q.first !== t) { row.revDone++; doneSec += sec; } continue; } // 今日もう解いた（今日はじめての新規は、新規の済みに数える）
+        if (q.last === t) { if (q.first !== t) row.revDone++; continue; } // 今日もう解いた（今日はじめての新規は、新規の済みに数える）
         const c = cardState(m, q, ex), fc = fcOf(q);
-        fCards.push({ due: c.due, last: c.last, S: c.S, grow: c.grow, sec });
         if (LOAD.complete({ S: c.S, L: c.L, fc })) continue;
         const { K } = LOAD.cardLoad({ S: c.S, L: c.L, grow: c.grow, a: LOAD.FAST_NEED - fc, p: c.p });
-        W += K * sec;
-        if (isDueQ(m, q)) { reviews.push({ key: `${i}:${n}`, sec, P: LOAD.priority(K, exLeft) }); dueSec += sec; }
+        W += K;
+        if (isDueQ(m, q)) due.push({ n, P: LOAD.priority(K, exLeft), d: c.due });
         else if (s.post) pull.push({ n, ratio: c.S / Math.max(1, c.L) });
       }
-      // 新規が終わった教材は、まだ完成していないカードを試験日までにならして出す（強いカードから先に。弱いカードほど試験日の近くに残る）
-      if (s.post && exLeft > 0 && pull.length) {
-        const extra = Math.floor((W / exLeft - dueSec) / sec);
-        pull.sort((a, b) => b.ratio - a.ratio || a.n - b.n).slice(0, Math.max(0, extra))
-          .forEach(({ n }) => reviews.push({ key: `${i}:${n}`, sec, P: 0, pulled: true }));
+      // まだの新規が、入れたあとに要る復習の回数（はじめて解く1回は新規に数えるので除く）
+      if (!s.post && s.left.length && s.phase !== 'finished') {
+        const end = Math.min(ex, s.phase === 'redo' ? s.until : it.to);
+        const L = Math.max(1, dBetween(t, ex) - Math.max(0, dBetween(t, end)) / 2);
+        const { K } = LOAD.cardLoad({ isNew: true, S: firstS(m), L, grow: m.deck ? LOAD.constGrow(2.5) : LOAD.ladderGrow, a: LOAD.FAST_NEED });
+        W += s.left.length * Math.max(0, K - 1);
       }
+      row.W = W;
+      // 今日の枚数は、その日の最初に決めたまま（解くたびに動かない）
+      if (!(it.rt && it.rt.d === t && it.rt.e === ex)) {
+        it.rt = { d: t, e: ex, n: row.revDone + LOAD.paceReviews({ W, days: exLeft, due: due.length }).n };
+        changed = true;
+      }
+      const rest = Math.max(0, it.rt.n - row.revDone);
+      const pr = LOAD.paceReviews({ W: rest, days: 1, due: due.length, pull: pull.length });
+      row.rev = due.sort((a, b) => b.P - a.P || a.d - b.d || a.n - b.n).slice(0, pr.fromDue).map((x) => x.n);
+      // 新規が終わった教材は、まだ完成していないカードを前に出す（強いカードから先に。弱いカードほど試験日の近くに残る）
+      row.rev.push(...pull.sort((a, b) => b.ratio - a.ratio || a.n - b.n).slice(0, pr.fromPull).map((x) => x.n));
+      row.carried = pr.carried;
+      carried += pr.carried;
     }
-    // 新規
+    // 新規（計画の割り振りのまま）
     if (!s.post && (s.phase === 'now' || s.phase === 'redo')) {
       row.neuDone = m.deck ? s.know : s.todayN;
-      doneSec += row.neuDone * sec;
-      const want = m.deck ? Math.max(0, (s.goal || 0) - s.know) : s.nums.length;
-      news.push({ key: i, sec, want });
+      row.neu = m.deck ? s.left.slice(0, Math.max(0, (s.goal || 0) - s.know)) : s.nums;
     }
-    if (s.left.length && s.phase !== 'finished') {
-      const from = Math.max(0, dBetween(t, it.from)), to = Math.max(from, dBetween(t, s.phase === 'redo' ? s.until : it.to));
-      fNews.push({ left: s.left.length, from, to, sec, S0: auto ? firstS(m) : 1e9, grow: auto ? (m.deck ? LOAD.constGrow(2.5) : LOAD.ladderGrow) : (x) => x });
-    }
+    doneSec += (row.revDone + row.neuDone) * sec;
+    planSec += (row.revDone + row.neuDone + row.rev.length + row.neu.length) * sec;
   });
-  const a = LOAD ? LOAD.allot({ reviews, news, limitSec: Math.max(0, limSec - doneSec) }) : { rev: [], carried: [], neu: {}, used: 0 };
-  for (const key of a.rev) { const [i, n] = key.split(':').map(Number); rows.find((r) => r.i === i).rev.push(n); }
-  for (const key of a.carried) { const [i] = key.split(':').map(Number); rows.find((r) => r.i === i).carried++; }
-  for (const r of rows) {
-    const k = a.neu[r.i] || 0;
-    r.neu = (r.m.deck ? r.s.left : r.s.nums).slice(0, k);
-  }
-  const revFrom = Math.min(daysLeft, dBetween(t, planEnd(p)) + 1);
-  const fc = (limS, rf = revFrom, shift = 0) => LOAD.forecast({ cards: fCards, news: fNews.map((x) => ({ ...x, to: Math.max(x.from, x.to + shift) })), days: daysLeft, limitSec: limS, revFrom: rf });
-  const forecast = LOAD && daysLeft > 0 ? fc(limSec) : null;
-  return { rows, limSec, doneSec, planSec: doneSec + a.used, carried: a.carried.length, revFrom, daysLeft, forecast, fc };
+  if (changed) save();
+  return { rows, limSec, doneSec, planSec, carried, daysLeft };
 }
 
-/* 足りない時の知らせ。上げるなら何分か、割合を減らすならいくつか（どちらも、間に合うかを見通しで確かめる） */
+/* 1日の目安より多い日の知らせ（量は減らさない）。目安を上げるなら何分か */
 function planWarn(p, ld) {
-  const f = ld.forecast;
-  if (!f || p.warnOff === today() || ld.daysLeft <= 1 || (!f.delay && !f.leftRev)) return null;
-  const lim = limOf(p);
-  let upLim = null;
-  for (let x = Math.ceil((lim + 1) / 15) * 15; x <= 240; x += 15) { const g = ld.fc(x * 60); if (!g.delay && !g.leftRev) { upLim = x; break; } }
-  const rr = p.rr || null;
-  const lower = rr ? PLAN_RRS.filter((r) => r < rr - 1e-9).pop() : null;
-  let rrFits = false;
-  if (lower) {
-    const span = dBetween(p.start, p.date), shift = Math.ceil(rr * span) - Math.ceil(lower * span);
-    const g = ld.fc(ld.limSec, ld.revFrom + shift, shift);
-    rrFits = !g.delay && !g.leftRev;
-  }
-  const end = f.newEnd == null ? null : dPlus(today(), f.newEnd - 1);
-  return { delay: f.delay, leftRev: f.leftRev, end, upLim, lower, rrFits };
+  if (p.warnOff === today() || !(ld.planSec > ld.limSec)) return null;
+  const need = Math.ceil(ld.planSec / 60);
+  const upLim = [...PLAN_LIMS, 150, 180, 240].find((x) => x >= need) || null;
+  return { upLim };
 }
 // 上限・割合を変える（知らせのボタンと、設定の「計画」から）
 function planSet(p, k, v) {
@@ -3944,16 +3936,14 @@ function planAdvice(p, stats, ld) {
   const out = [];
   const q = stats.reduce((a, s) => a + (s.m && !s.m.deck ? s.perDay : 0), 0);
   if (q > 40) out.push(`問題は1日 ${q}問のペースです。教材を絞ると、1冊ずつ仕上げられます。`);
-  // 1日の上限だと足りなくなりそうなとき（早めに知らせて、どうするかは自分で選ぶ。勝手に上げない）
+  // 1日の目安より多い日（量は減らさずに知らせる。目安を変えるかは自分で選ぶ）
   const w = ld ? planWarn(p, ld) : null;
   if (w) {
     const btns = [
-      w.upLim ? `<button class="btn sm" data-act="plan-set" data-p="${p.id}" data-k="lim" data-v="${w.upLim}">上限を${w.upLim}分にする</button>` : '',
-      w.lower && w.delay ? `<button class="btn sm" data-act="plan-set" data-p="${p.id}" data-k="rr" data-v="${w.lower}">仕上げを${rrText(w.lower)}にする</button>` : '',
+      w.upLim ? `<button class="btn sm" data-act="plan-set" data-p="${p.id}" data-k="lim" data-v="${w.upLim}">目安を${w.upLim}分にする</button>` : '',
       `<button class="btn sm" data-act="plan-warn-later" data-p="${p.id}">あとで</button>`,
     ].join('');
-    const head = w.delay ? `1日${limOf(p)}分だと、新規が予定より${w.delay}日おくれそうです。` : `1日${limOf(p)}分だと、復習が試験日までに${w.leftRev}${w.leftRev ? '枚' : ''}回りきらない見込みです。`;
-    out.push(`${head}${w.upLim || (w.lower && w.delay) ? '' : '上限を4時間にしても足りないので、教材を減らすと間に合います。'}<div class="row" style="margin-top:8px">${btns}</div>`);
+    out.push(`今日の分は、1日の目安（${limOf(p)}分）より多めです。試験日から逆算した量なので、減らすと間に合わなくなります。<div class="row" style="margin-top:8px">${btns}</div>`);
   }
   return out.map((x) => `<div class="warn" style="margin:0">${x}</div>`).join('');
 }
