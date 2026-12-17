@@ -530,6 +530,41 @@ label.due-label, label.flow-label { color: var(--deep); font-weight: 600; }
 .tl-del { flex: none; width: 30px; height: 30px; border: 0; background: transparent; color: var(--mute); font-size: 18px; cursor: pointer; }
 .tl-row.goal .due-box { flex: 1; }
 .tl-add { margin-top: 2px; }
+
+/* 課題の画面（見るだけ）: 今やること・過程・課題文と条件の枠 */
+.tv-label { margin-top: 10px; font-size: 12px; font-weight: 700; color: var(--deep); letter-spacing: .05em; }
+.tv-big { margin: 2px 0; font-size: 24px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.tv-late { color: var(--deep); }
+.tv-btn { margin-top: 12px; }
+.tv-hint { margin-top: 6px; text-align: center; }
+.tv-bar { display: flex; gap: 4px; margin: 12px 0 4px; }
+.tv-bar i { flex: 1; height: 6px; border-radius: 3px; background: var(--lo); }
+.tv-bar i.on { background: var(--btn); }
+.tv-tl { margin-top: 6px; }
+.tv-row { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+.tv-row + .tv-row::before { content: ''; position: absolute; left: 11px; top: -9px; height: 18px; width: 2px; background: var(--line); }
+.tv-dot { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--lo); color: var(--on-btn); font-size: 12px; font-weight: 700; }
+.tv-row.done .tv-dot { background: var(--btn); box-shadow: none; }
+.tv-row.now .tv-dot { box-shadow: inset 0 0 0 3.5px var(--btn); }
+.tv-name { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.tv-row.done .tv-name { color: var(--mute); text-decoration: line-through; }
+.tv-row.now .tv-name { font-weight: 700; }
+.tv-now { flex: none; padding: 2px 8px; border-radius: 99px; background: var(--btn); color: var(--on-btn); font-size: 11px; font-weight: 700; }
+.tv-date { flex: none; font-size: 12.5px; color: var(--mute); white-space: nowrap; }
+.tv-date.late { color: var(--deep); font-weight: 700; }
+.tv-frame { overflow: hidden; border-radius: 18px; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--btn); padding: 0 14px 6px; }
+.tv-strip { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 -14px 12px; padding: 12px 14px; background: var(--btn); color: var(--on-btn); }
+.tv-strip b { font-size: 22px; white-space: nowrap; }
+.tv-strip.none { background: var(--panel2); color: var(--mute); }
+.tv-strip.none a { color: var(--btn); font-weight: 700; }
+.tv-cap { margin-bottom: 4px; font-size: 12px; font-weight: 700; color: var(--deep); }
+.tv-prompt { font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-dl { margin-top: 10px; }
+.tv-dl div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.tv-dl span { flex: none; color: var(--mute); }
+.tv-dl b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.tv-dl b.mute { font-weight: 400; }
+.tv-back { font-size: 13px; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; }
 .photo-in { margin-top: 8px; }
 .photo-in > span { display: block; margin-bottom: 4px; }
 
@@ -725,29 +760,29 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .moon .moon-lit { fill: var(--btn); }
 .mo.past .moon-lit { fill: var(--auto); }
 .moon.full .moon-lit { fill: #E3AE2B; }
-.tl { width: 100%; height: auto; display: block; margin-top: 8px; overflow: visible; }
-.tl .tl-m { font-size: 9px; fill: var(--mute); }
-.tl .tl-tick { stroke: var(--line); stroke-width: 1; }
-.tl .tl-buf { fill: var(--panel2); }
-.tl .tl-buf-t { font-size: 9px; fill: var(--mute); }
-.tl .tl-bar { fill: var(--weak); opacity: .35; }
-.tl .tl-bar.ph { fill: none; stroke: var(--mute); stroke-dasharray: 4 3; opacity: .8; }
-.tl .tl-done { fill: var(--ok); opacity: .85; }
-.tl .tl-name { font-size: 10px; fill: var(--text); font-weight: 600; }
-.tl .tl-today { stroke: var(--deep); stroke-width: 1.5; stroke-dasharray: 3 2; }
-.tl .tl-today-t { font-size: 9px; fill: var(--deep); font-weight: 700; }
+svg.tl { width: 100%; height: auto; display: block; margin-top: 8px; overflow: visible; }
+svg.tl .tl-m { font-size: 9px; fill: var(--mute); }
+svg.tl .tl-tick { stroke: var(--line); stroke-width: 1; }
+svg.tl .tl-buf { fill: var(--panel2); }
+svg.tl .tl-buf-t { font-size: 9px; fill: var(--mute); }
+svg.tl .tl-bar { fill: var(--weak); opacity: .35; }
+svg.tl .tl-bar.ph { fill: none; stroke: var(--mute); stroke-dasharray: 4 3; opacity: .8; }
+svg.tl .tl-done { fill: var(--ok); opacity: .85; }
+svg.tl .tl-name { font-size: 10px; fill: var(--text); font-weight: 600; }
+svg.tl .tl-today { stroke: var(--deep); stroke-width: 1.5; stroke-dasharray: 3 2; }
+svg.tl .tl-today-t { font-size: 9px; fill: var(--deep); font-weight: 700; }
 .plan-mat { align-items: center; margin-top: 6px; }
 .plan-mat > select, .plan-ph > select { flex: none; }
 .plan-check { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 14px; flex: 1; min-width: 0; }
 .plan-check input { width: 18px; height: 18px; accent-color: var(--btn); flex: none; }
 .plan-ph { margin-top: 6px; }
 .plan-hero .prow { align-self: stretch; width: 100%; }
-.tl .tl-pct { font-size: 9px; fill: var(--mute); }
+svg.tl .tl-pct { font-size: 9px; fill: var(--mute); }
 .moons { grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); }
 .moons .moon { width: 28px; height: 28px; }
 .plan-ph > input:first-child { flex: 2; min-width: 0; }
 .plan-ph > input[type=number] { flex: none; width: 76px; }
-.tl .tl-subj { font-size: 10px; fill: var(--mute); font-weight: 700; }
+svg.tl .tl-subj { font-size: 10px; fill: var(--mute); font-weight: 700; }
 .plan-subj { font-size: 13px; font-weight: 700; color: var(--mute); margin: 6px 4px -4px; }
 .plan-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .plan-row .plan-sub { margin-top: 6px; padding-left: 26px; }
@@ -770,9 +805,9 @@ button, [data-act], a, .dk-row { touch-action: manipulation; }
 .plan-memo .plan-notes { margin-top: 8px; }
 .plan-how { margin-top: 6px; }
 .plan-how summary { cursor: pointer; }
-.tl .tl-subj { font-size: 10px; fill: var(--text); font-weight: 700; }
-.tl .tl-sep { stroke: var(--line); stroke-width: 1; }
-.tl .tl-name { font-size: 9.5px; }
+svg.tl .tl-subj { font-size: 10px; fill: var(--text); font-weight: 700; }
+svg.tl .tl-sep { stroke: var(--line); stroke-width: 1; }
+svg.tl .tl-name { font-size: 9.5px; }
 .pbar i.over { position: absolute; left: 0; top: 0; }
 .pbar i.done { opacity: .55; }
 .plan-list { display: flex; flex-direction: column; }

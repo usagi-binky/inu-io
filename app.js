@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.17-152';
+const APP_VERSION = '2026.12.17-153';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -4335,10 +4335,9 @@ function flowSection(t) {
       <label class="tl-date ${x.set ? 'set' : ''}"><span>${x.date ? `${x.set ? '' : '目安 '}${mdText(x.date)}` : '日付'}</span><input type="date" ${fl(i, 'date')} value="${x.set ? esc(x.date) : ''}" aria-label="工程${i + 1}の日付"></label>
       <button class="tl-del" data-act="flow-del" data-fi="${i}" data-t="${t.id}" aria-label="工程${i + 1}を消す">×</button></div></div>`;
   }).join('');
-  const goal = `<div class="tl-row goal"><span class="tl-dot">★</span>${dueBox(tf(t, 'due', 'data-rr="1"'), t.due)}</div>`;
   return `<section class="card">
-    <div class="row" style="justify-content:space-between"><div class="panel-title" style="font-size:15px">提出までの過程</div><span class="mute small">日付をタップで変更</span></div>
-    <div class="tl">${rows}${goal}</div>
+    <div class="row" style="justify-content:space-between"><div class="panel-title" style="font-size:15px">提出までの過程</div><span class="mute small">名前と日付をタップで変更</span></div>
+    <div class="tl">${rows}</div>
     <button class="btn block tl-add" data-act="flow-add" data-t="${t.id}">＋ 工程を足す</button>
     <p class="mute small" style="margin:8px 0 0">日付を入れない工程は、締切までに自動で割り振ります。日付が過ぎた工程は「遅れ気味」と出るので、日付を入れ直せば組み直せます</p>
     ${hasFlow(t) && ttype(t).steps.length ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="flow-reset" data-t="${t.id}">種類のひな形に戻す</button></div>` : ''}
@@ -4356,53 +4355,88 @@ function saveFlowField(el) {
   save();
 }
 
-function taskView(t) {
+// 課題の画面（見るだけ）: 今やること → 提出までの過程 → 課題文と条件の枠。直すのは右上の「編集」から別の画面で
+function taskNowCard(t) {
   const tt = ttype(t);
-  const light = t.type === 'other';
-  const hasSteps = taskPlan(t).length > 0;
-  const head = `<section class="card">
-    <div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>
-    <div class="panel-title">${t.doneAt ? `${mdText(t.doneAt)} に提出しました` : dueLeft(t)}</div>
-    ${t.doneAt ? '' : `<div class="next-line">${nextLine(t)}</div>`}
-    ${t.doneAt || !hasSteps || taskStage(t) >= taskPlan(t).length ? '' : `<button class="btn primary block" style="margin-top:10px" data-act="task-step" data-t="${t.id}">この工程が終わった</button>`}
-    ${!t.doneAt && taskStage(t) > 0 ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="task-step-back" data-t="${t.id}">ひとつ前の工程に戻す</button></div>` : ''}
-  </section>`;
-
-  // そのほかの課題: 課題文・締切・提出だけ
-  if (light) {
-    const body = `${head}<section class="card">
-      <label style="margin-top:0">課題の内容・メモ</label><textarea ${tf(t, 'prompt')} style="min-height:110px" placeholder="範囲・指示・提出方法など">${esc(t.prompt)}</textarea>
-      </section>${flowSection(t)}${doneSection(t)}${footer(t)}`;
-    return render({ title: t.name, back: '/tasks', body });
+  const kick = `<div class="mute small">${esc(tt.name)}${t.course ? ` ・ ${esc(t.course)}` : ''}</div>`;
+  if (t.doneAt) {
+    return `<section class="card">${kick}<div class="tv-label">提出ずみ</div><div class="tv-big">${mdText(t.doneAt)} に提出しました</div>
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="task-undone" data-t="${t.id}">提出を取り消す</button></div></section>`;
   }
-
-  const secRead = fold('read', '課題文と条件', !(t.prompt.trim() && t.ask), `
-    <label>課題文</label><textarea ${tf(t, 'prompt')} style="min-height:110px" placeholder="シラバスや課題の指示をそのまま貼り付け">${esc(t.prompt)}</textarea>
+  const plan = taskPlan(t), n = plan.length, st = taskStage(t);
+  const cur = st < n ? plan[st] : null;
+  const last = !n || st >= n - 1; // 最後の工程（工程がなければ最初から）は、ボタンが「提出した」になる
+  let sub = '';
+  if (cur && cur.date) {
+    const d = daysTo(cur.date);
+    sub = `${cur.set ? '' : '目安 '}${dayLabel(cur.date)}まで ・ ${d < 0 ? `<b class="tv-late">${-d}日遅れ気味</b>` : d === 0 ? '今日まで' : `あと${d}日`}`;
+  } else if (!cur) sub = t.due ? `締切 ${dayLabel(t.due)} ・ ${dueLeftShort(t.due)}` : '締切は未設定';
+  const btn = last
+    ? `<button class="btn primary block tv-btn" data-act="task-done" data-t="${t.id}">提出した</button>`
+    : `<button class="btn primary block tv-btn" data-act="task-step" data-t="${t.id}">終わった、次へ</button>
+       <div class="mute small tv-hint">最後の工程では、このボタンが「提出した」になる</div>`;
+  const bar = n ? `<div class="tv-bar">${plan.map((_, i) => `<i class="${i < st ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="row" style="justify-content:space-between"><span class="mute small">${st} / ${n} 終わった</span>
+    ${st > 0 ? `<button class="chip-link tv-back" data-act="task-step-back" data-t="${t.id}">ひとつ前に戻す</button>` : ''}</div>` : '';
+  return `<section class="card">${kick}
+    <div class="tv-label">今やること</div>
+    <div class="tv-big">${cur ? esc(cur.label) : '提出する'}</div>
+    ${sub ? `<div class="mute small">${sub}</div>` : ''}
+    ${btn}${bar}</section>`;
+}
+function taskFlowCard(t) {
+  const plan = taskPlan(t), st = taskStage(t);
+  if (!plan.length) {
+    return `<section class="card"><div class="panel-title" style="font-size:15px">提出までの過程</div>
+      <p class="mute small" style="margin:0">工程はまだありません。右上の「編集」から足せます</p></section>`;
+  }
+  const rows = plan.map((x, i) => {
+    const cls = t.doneAt || i < st ? 'done' : i === st ? 'now' : '';
+    const late = !cls.includes('done') && x.date && x.date < today();
+    const date = cls === 'done' ? '済' : x.date ? `${late ? '遅れ気味 ' : x.set ? '' : '目安 '}${mdText(x.date)}` : '';
+    return `<div class="tv-row ${cls}"><span class="tv-dot">${cls === 'done' ? '✓' : ''}</span><span class="tv-name">${esc(x.label)}</span>
+      ${cls === 'now' ? '<span class="tv-now">今ここ</span>' : ''}<span class="tv-date ${late ? 'late' : ''}">${date}</span></div>`;
+  }).join('');
+  return `<section class="card"><div class="panel-title" style="font-size:15px">提出までの過程</div><div class="tv-tl">${rows}</div></section>`;
+}
+function taskInfoCard(t) {
+  const light = t.type === 'other';
+  const strip = t.due
+    ? `<div class="tv-strip"><span>${dayLabel(t.due)}締切</span><b>${dueLeftShort(t.due)}</b></div>`
+    : `<div class="tv-strip none"><span>締切は未設定</span><a href="#/t/${t.id}/edit">入れる</a></div>`;
+  const rows = light ? [] : [
+    ['求められていること', t.ask], ['字数・分量', t.len], ['書式・提出方法', t.cond], ['生成AI', t.ai && t.ai !== '?' ? TASK_AI[t.ai] : ''],
+  ];
+  return `<section class="card"><div class="tv-frame">${strip}
+    <div class="tv-cap">${light ? '課題の内容・メモ' : '課題文'}</div>
+    <div class="tv-prompt">${t.prompt.trim() ? esc(t.prompt) : '<span class="mute">まだ書いていません。右上の「編集」から書けます</span>'}</div>
+    ${rows.length ? `<div class="tv-dl">${rows.map(([k, v]) => `<div><span>${k}</span><b class="${v ? '' : 'mute'}">${v ? esc(v) : '未設定'}</b></div>`).join('')}</div>` : ''}
+  </div></section>`;
+}
+function taskView(t) {
+  const body = `${taskNowCard(t)}${taskFlowCard(t)}${taskInfoCard(t)}`;
+  render({ title: t.name, back: '/tasks', body, actions: `<a class="btn sm" href="#/t/${t.id}/edit">編集</a>` });
+}
+// 編集の画面: 課題文と条件・締切・工程・種類・削除をまとめて直す
+function taskEditView(t) {
+  const light = t.type === 'other';
+  const full = light ? '' : `
     <label>何を求められているか</label>
     <select ${tf(t, 'ask', 'data-rr="1"')}>${TASK_ASKS.map((a) => `<option value="${esc(a)}" ${t.ask === a ? 'selected' : ''}>${a || '選ぶ'}</option>`).join('')}</select>
     <p class="mute small" style="margin:4px 0 0">問いの言葉（説明せよ・論ぜよ・比較せよ）で書くことが変わります。ここを外すと、詳しく書いても点になりません。</p>
-    <div class="field-row"><div><label>字数・分量</label><input class="inp" ${tf(t, 'len', 'data-rr="1"')} value="${esc(t.len)}" placeholder="例: 2000字 / 10分"></div>
-      <div><label>締切</label><input class="inp" type="date" ${tf(t, 'due', 'data-rr="1"')} value="${esc(t.due)}"></div></div>
+    <label>字数・分量</label><input class="inp" ${tf(t, 'len')} value="${esc(t.len)}" placeholder="例: 2000字 / 10分">
     <label>書式・提出方法</label><input class="inp" ${tf(t, 'cond')} value="${esc(t.cond)}" placeholder="例: Word・A4・Moodleに提出">
     <label>生成AIの扱い（シラバスや先生の指示）</label>
-    <select ${tf(t, 'ai', 'data-rr="1"')}>${Object.entries(TASK_AI).map(([k, v]) => `<option value="${k}" ${t.ai === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`,
-    t.ask ? esc(t.ask) : '');
-
-  const review = [...tt.review, ...COMMON_REVIEW];
-  const secReview = `<details class="card fold" data-fold="review"><summary class="panel-title" style="font-size:15px">提出前に見直すこと</summary>
-    <ul class="review">${review.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
-
-  const body = `${head}${flowSection(t)}${secRead}${secReview}${doneSection(t)}${footer(t)}`;
-  render({ title: t.name, back: '/tasks', body });
-}
-function doneSection(t) {
-  return `<section class="card">
-    ${t.doneAt ? `<div class="row" style="justify-content:space-between"><span class="mute small">${mdText(t.doneAt)} に提出</span>
-      <button class="btn sm" data-act="task-undone" data-t="${t.id}">提出を取り消す</button></div>`
-      : taskStage(t) < taskPlan(t).length
-        ? `<button class="btn block" data-act="task-done" data-t="${t.id}">工程を飛ばして、提出した</button>`
-        : `<button class="btn primary block" data-act="task-done" data-t="${t.id}">提出した</button>`}
-  </section>`;
+    <select ${tf(t, 'ai', 'data-rr="1"')}>${Object.entries(TASK_AI).map(([k, v]) => `<option value="${k}" ${t.ai === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+  const body = `<section class="card">
+    <div class="panel-title" style="font-size:15px">課題文と条件</div>
+    <label style="margin-top:0">課題名</label><input class="inp" ${tf(t, 'name')} value="${esc(t.name)}">
+    <label>授業名</label><input class="inp" ${tf(t, 'course')} value="${esc(t.course || '')}" placeholder="例: 社会学概論">
+    <label class="due-label">締切・試験日</label>${dueBox(tf(t, 'due', 'data-rr="1"'), t.due)}
+    <label>${light ? '課題の内容・メモ' : '課題文'}</label><textarea ${tf(t, 'prompt')} style="min-height:110px" placeholder="${light ? '範囲・指示・提出方法など' : 'シラバスや課題の指示をそのまま貼り付け'}">${esc(t.prompt)}</textarea>
+    ${full}
+  </section>${flowSection(t)}${footer(t)}`;
+  render({ title: `${t.name}を編集`, back: `/t/${t.id}`, body, actions: `<a class="btn sm primary" href="#/t/${t.id}">完了</a>` });
 }
 const footer = (t) => `<div class="row grow"><button class="btn" data-act="task-type" data-t="${t.id}">種類を変える</button>
   <button class="btn danger" data-act="task-del" data-t="${t.id}">削除</button></div>`;
@@ -4424,7 +4458,7 @@ function saveTaskField(el) {
 
 const taskActs = {
   'task-f'(el) { ui.taskF = el.dataset.v; route(); },
-  'task-done'(el) { const t = findTask(el.dataset.t); t.doneAt = today(); save(); toast('おつかれさま！提出を記録しました'); rerender(); },
+  'task-done'(el) { const t = findTask(el.dataset.t); t.doneAt = today(); t.stage = taskPlan(t).length; save(); toast('おつかれさま！提出を記録しました'); rerender(); },
   'task-step'(el) { const t = findTask(el.dataset.t); t.stage = taskStage(t) + 1; save(); rerender(); },
   'task-step-back'(el) { const t = findTask(el.dataset.t); t.stage = Math.max(0, taskStage(t) - 1); save(); rerender(); },
   'task-undone'(el) { const t = findTask(el.dataset.t); t.doneAt = null; save(); rerender(); },
@@ -4714,7 +4748,7 @@ function route() {
   if (p[0] === 'terms') return termsView();
   if (p[0] === 'plan') return p[1] === 'new' ? planAiView() : p[1] === 'manual' ? planForm(null) : p[1] === 'edit' ? planForm(findPlan(p[2])) : p[1] === 'road' ? planRoadView(findPlan(p[2])) : planView(p[1]);
   if (p[0] === 'tasks') return p[1] === 'new' ? taskForm() : p[1] === 'ai' ? taskAiView() : tasksView();
-  if (p[0] === 't' && p[1]) { const t = findTask(p[1]); return t ? taskView(t) : go('/tasks'); }
+  if (p[0] === 't' && p[1]) { const t = findTask(p[1]); return !t ? go('/tasks') : p[2] === 'edit' ? taskEditView(t) : taskView(t); }
   go('/');
 }
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
