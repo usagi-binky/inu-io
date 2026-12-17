@@ -87,6 +87,15 @@
   // ⓪ 完成したか
   const complete = ({ S, L, fc = 0 }) => S >= L && fc >= FAST_NEED;
 
+  /* 逆算（12-18〜）: 試験日までに要る復習の回数の合計 W を、残りの日数でならした今日の枚数。
+     due＝今日が復習日のカード、pull＝前に出してよいカード（新規が終わった教材だけ）。
+     今日の枚数 n を、まず復習日のカードから、足りなければ前に出すカードで埋める。入らない復習日のカードは次の日から（carried） */
+  function paceReviews({ W, days, due = 0, pull = 0 }) {
+    const n = days > 0 ? Math.ceil(Math.max(0, W) / days) : due;
+    const fromDue = Math.min(due, n);
+    return { n, fromDue, fromPull: Math.max(0, Math.min(pull, n - fromDue)), carried: due - fromDue };
+  }
+
   /* 新規を、使える時間の中で、入れたい数の比で配る。{ neu: { key: 数 }, used } */
   function fillNews(news, budget) {
     const wantSec = news.reduce((a, x) => a + x.want * x.sec, 0);
@@ -211,6 +220,6 @@
 
   return {
     FACTOR, DECAY, TARGET_R, FAST_RATIO, FAST_NEED, DECK_MAX_SEC, MIN_SAMPLES, DEFAULT_SEC, BASE_FORGET, NEW_SHARE,
-    recall, median, secPerCard, interleave, isFast, constGrow, ladderGrow, reviewsNeeded, forgetRate, cardLoad, priority, complete, fillNews, newReserve, allot, forecast,
+    recall, median, secPerCard, interleave, paceReviews, isFast, constGrow, ladderGrow, reviewsNeeded, forgetRate, cardLoad, priority, complete, fillNews, newReserve, allot, forecast,
   };
 });
