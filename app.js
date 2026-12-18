@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.18-159';
+const APP_VERSION = '2026.12.18-160';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -960,6 +960,7 @@ function parseRange(str, max) {
 /* 表示用の問題番号。章がある教材では「章-章内番号」（例：2-1）で出し、
    章に book がある教材では「本-本内番号」（例：A-1）で出す。
    章がない教材や、どの章の範囲にも入らない番号は通し番号のまま出す。
+   教材の設定で「問題番号を通しで出す」（m.flatNum）にした教材は、章があっても通し番号で出す。
    表示だけの関数で、保存・判定・復習のキー（通し番号 n）には触らない。 */
 const _dispCache = new WeakMap(); // 教材オブジェクト -> {fp, segs}
 function dispSegs(m) {
@@ -996,6 +997,7 @@ function dispSegs(m) {
 }
 function dispNum(m, n) {
   n = +n;
+  if (m && m.flatNum) return String(n); // 教材の設定「問題番号を通しで出す」（チャート式など、章で番号が分かれない本）
   for (const s of dispSegs(m)) {
     if (s.set.has(n)) return s.book ? `${s.short}-${n - s.base + 1}` : `${s.ci + 1}-${n - s.lo + 1}`;
   }
@@ -2019,6 +2021,8 @@ function materialForm(m) {
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label>もう解いた問題（任意）</label><input class="inp" name="solved" placeholder="例: 1-120, 135">
     <p class="mute small" style="margin-top:2px">このアプリを使う前に解いた問題の番号を入れると、その問題が最初から「理解」になります（まだ判定していない問題だけ）。復習が一度に来ないように、復習日は2週間に散らします。演習の記録や連続日数には数えません。</p>
+    <label class="check"><input type="checkbox" name="flatnum" value="on" ${m?.flatNum ? 'checked' : ''}> 問題番号を通しで出す（1, 2, 3…）</label>
+    <p class="mute small" style="margin-top:2px">チャート式のように、章が変わっても番号が続く本に。オフだと、章がある教材は「章-章の中の番号」（2-1など）で出します。表示が変わるだけで、記録はそのままです。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
@@ -2124,7 +2128,7 @@ function sortByIds(arr, ids) {
   return arr.map((x, i) => ({ x, k: pos.has(x.id) ? pos.get(x.id) : ids.length + i })).sort((a, b) => a.k - b.k).map((o) => o.x);
 }
 
-/* つかんで並べ替える（教材の整理・計画のボタンの順番で使う。ポインター操作なのでマウスでも指でも同じ）
+/* つかんで並べ替える（教材の整理で使う。ポインター操作なのでマウスでも指でも同じ）
    .od-item の中の .od-grip（⋮⋮）をつかむと上下に動く。⋮⋮の上だけ画面スクロールを止める。↑↓キーでも動く。
    離したら done(新しい順の id の配列) を呼ぶ。 */
 function orderDrag(list, done) {
@@ -2187,24 +2191,52 @@ function orderDrag(list, done) {
   });
 }
 
-/* 計画の上のボタン（チップ）の順番を変える、下から出る画面。いちばん上が左はしのボタン */
-function planOrderSheet() {
-  const o = document.createElement('div');
-  o.className = 'modal sheet';
-  o.innerHTML = `<div class="modal-box sheet-box" role="dialog" aria-modal="true" aria-label="計画のボタンの順番">
-    <div class="sheet-h"><b>計画のボタンの順番</b><button type="button" class="btn sm primary" data-r="done">完了</button></div>
-    <p class="mute small" style="margin:0 0 4px">⋮⋮をつかんで上下に動かします。いちばん上が、左はしのボタンになります。</p>
-    <div class="od-list" id="od-plans">${plans().map((x) => `<div class="mg-row od-item" data-id="${x.id}">
-      <button type="button" class="od-grip" aria-label="${esc(x.name)}をつかんで動かす（↑↓キーでも動かせます）">⋮⋮</button>
-      <div class="mg-main"><div class="mat-name">${esc(x.name)}</div><div class="mute small">試験 ${mdY(x.date)}</div></div>
-    </div>`).join('')}</div></div>`;
-  o.addEventListener('click', (e) => {
-    if (e.target !== o && !e.target.closest('[data-r="done"]')) return;
-    o.remove(); route();
+/* 計画の上のボタン（チップ）を、長押しで持ち上げて、そのまま指でずらして並べ替える（12-18 ゆづちゃん「長押ししてドラッグすると順番変えれるようにしたい」）
+   ふつうのタップは今までどおり切り替え。長押しの前に指が動いたら、ふつうのスクロールにする。
+   持ち上げたあとは画面をスクロールさせず、指の下のボタンと入れ替える。離したら done(新しい順の id の配列)。
+   キーボードでは、ボタンを選んで Alt＋←→ で動かせる。 */
+const CHIP_HOLD = 400; // 長押しと見なす時間（ミリ秒）
+function chipDrag(box, done) {
+  if (!box) return;
+  const chips = () => [...box.querySelectorAll(':scope > .chip[data-id]')];
+  const sync = () => done(chips().map((c) => c.dataset.id));
+  let timer = 0, held = null, sx = 0, sy = 0, eat = false;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  box.addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('.chip[data-id]');
+    if (!c || e.button) return;
+    sx = e.clientX; sy = e.clientY;
+    stop();
+    timer = setTimeout(() => { timer = 0; held = c; c.classList.add('lift'); if (navigator.vibrate) navigator.vibrate(10); }, CHIP_HOLD);
   });
-  document.body.appendChild(o);
-  orderDrag(o.querySelector('#od-plans'), (ids) => { state.plans = sortByIds(plans(), ids); save(); });
-  o.querySelector('[data-r="done"]').focus();
+  box.addEventListener('pointermove', (e) => {
+    if (!held) { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) stop(); return; } // 長押しの前に動いたら、スクロール
+    e.preventDefault();
+    const over = chips().find((c) => { if (c === held) return false; const r = c.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+    if (!over) return;
+    const r = over.getBoundingClientRect();
+    box.insertBefore(held, e.clientX < r.left + r.width / 2 ? over : over.nextSibling);
+  });
+  const end = () => {
+    stop();
+    if (!held) return;
+    held.classList.remove('lift'); held = null; eat = true; // 離したときのタップで、計画が切り替わらないように
+    setTimeout(() => { eat = false; }, 350);
+    sync();
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  box.addEventListener('touchmove', (e) => { if (held) e.preventDefault(); }, { passive: false }); // 持ち上げている間は画面を動かさない
+  box.addEventListener('contextmenu', (e) => { if (held || timer) e.preventDefault(); });
+  box.addEventListener('click', (e) => { if (eat) { e.preventDefault(); e.stopPropagation(); eat = false; } }, true);
+  box.addEventListener('keydown', (e) => {
+    const c = e.target.closest('.chip[data-id]');
+    if (!c || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    if (e.key === 'ArrowLeft' && c.previousElementSibling) box.insertBefore(c, c.previousElementSibling);
+    else if (e.key === 'ArrowRight' && c.nextElementSibling) box.insertBefore(c.nextElementSibling, c);
+    sync(); c.focus();
+  });
 }
 
 /* ---------- AIでまとめて作る ----------
@@ -3749,16 +3781,18 @@ function planTodayRows(p, stats, ld) {
     if (s.post) {
       if (r && s.stage === 'rev' && roleOf(it).goal === 'auto') {
         const nums = r.rev; // 復習日のカード ＋ 前に出すカード（逆算の枚数）
-        return planPostRow({ ...s, nums, goal: s.know + nums.length });
+        return planPostRow({ ...s, nums, goal: s.know + nums.length }, nums.length && s.m.deck ? `（復習 ${r.revDone}/${r.revDone + nums.length}）` : '');
       }
       return planPostRow(s);
     }
     const nums = r ? s.nums.slice(0, r.neu.length) : s.nums;
     const left = nums.length;
-    // 復習の数は、新規の行の下にもう1行の薄い文字で出す（1行に続けると見切れるため）
-    const revText = rev ? `復習 ${rev}${unit}` : '';
-    const newText = left && s.m.deck ? `「分かる」あと${left}枚（今日 ${s.know}/${s.goal}）` : left ? `${s.m.deck ? 'カード' : '問'}${rangesText(nums)}${!s.m.deck && chapterOf(s.m, nums[0]) ? `（${esc(chapterOf(s.m, nums[0]))}）` : ''}` : rev ? '' : '今日の分は済みました';
-    const where = [newText, revText].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
+    // 薄い文字は短い1行（12-18 ゆづちゃん「（新規 2/5）（復習 0/12）みたいな感じにできる？」）。
+    // 一問一答は「（新規 済み/今日の分）（復習 済み/今日の分）」。問題の教材は問題番号に「（復習 済み/今日の分）」を続ける
+    const revText = rev ? `（復習 ${r.revDone}/${r.revDone + rev}）` : '';
+    const newText = s.m.deck ? (left ? `（新規 ${s.know}/${s.goal}）` : '')
+      : left ? `問${rangesText(nums)}${!rev && chapterOf(s.m, nums[0]) ? `（${esc(chapterOf(s.m, nums[0]))}）` : ''}` : '';
+    const where = `<small>${newText || revText ? newText + revText : '今日の分は済みました'}</small>`;
     const todo = left + rev;
     const inner = `<span class="dotp"><i class="dot ${todo ? 'new' : 'auto'}"></i></span>
       <span class="qmain"><b>${esc(s.m.name)}</b>${where}</span>
@@ -3771,10 +3805,10 @@ function planTodayRows(p, stats, ld) {
 
 // 新しい問題が尽きたあとの行（復習 →「分かる」へ → 自動化へ）。一問一答は、押すとその枚数でテストを始める
 const POST_LABEL = { rev: '復習', know: '「分かる」へ', auto: '自動化へ' };
-function planPostRow(s) {
+function planPostRow(s, short = '') {
   const m = s.m, left = s.nums.length, nums = [...s.nums].sort((a, b) => a - b);
-  const where = !left ? '今日の分は済みました' : m.deck ? `${s.stage === 'rev' ? '復習' : `${POST_LABEL[s.stage]} `}あと${left}枚（今日 ${s.know}/${s.goal}）`
-    : `${POST_LABEL[s.stage]} 問${rangesText(nums)}${chapterOf(m, nums[0]) ? `（${esc(chapterOf(m, nums[0]))}）` : ''}`;
+  const where = !left ? '今日の分は済みました' : short || (m.deck ? `（${POST_LABEL[s.stage]} ${s.know}/${s.goal}）`
+    : `${POST_LABEL[s.stage]} 問${rangesText(nums)}${chapterOf(m, nums[0]) ? `（${esc(chapterOf(m, nums[0]))}）` : ''}`);
   const inner = `<span class="dotp"><i class="dot ${left ? 'new' : 'auto'}"></i></span>
       <span class="qmain"><b>${esc(m.name)}</b><small>${where}</small></span>
       <span class="badge ${left ? 's-ok' : 's-auto'}">${left ? `${left}${m.deck ? '枚' : '問'}` : '✓'}</span>`;
@@ -3969,7 +4003,7 @@ function planView(id) {
   const todayRows = planTodayBox(p, stats, ld);
   const others = plans().filter((x) => x.id !== p.id);
   const body = `
-    ${others.length ? `<div class="chips">${plans().map((x) => `<a class="chip ${x.id === p.id ? 'on' : ''}" href="#/plan/${x.id}">${esc(x.name)}</a>`).join('')}<button type="button" class="chip chip-order" data-act="plan-order" aria-label="計画のボタンを並べ替える">↑↓</button></div>` : ''}
+    ${others.length ? `<div class="chips" id="plan-chips">${plans().map((x) => `<a class="chip ${x.id === p.id ? 'on' : ''}" href="#/plan/${x.id}" data-id="${x.id}">${esc(x.name)}</a>`).join('')}</div>` : ''}
     <section class="card dash-hero plan-hero">
       <div class="knob"><div class="knob-in"><b>${Math.max(0, left)}</b><span>${left > 0 ? '日後が試験' : left === 0 ? '今日が試験' : '試験は終わりました'}</span></div></div>
       <div class="dash-side"><div class="mute small plan-name">${esc(p.name)}</div><div class="mute small">試験 ${mdY(p.date)}</div>
@@ -3989,6 +4023,7 @@ function planView(id) {
     ${planSubjs(p).map((subj) => `<section class="card plan-list"><div class="dash-h"><b>${esc(subj || 'そのほか')}</b></div>${p.items.map((it, i) => ((it.subj || '') === subj ? planItemRow(p, it, stats[i]) : '')).join('')}</section>`).join('')}
     <div class="add-row"><a class="btn" href="#/plan/new">＋ 別の試験の計画を作る</a></div>`;
   render({ title: '計画', tab: 'plan', body });
+  chipDrag(document.getElementById('plan-chips'), (ids) => { state.plans = sortByIds(plans(), ids); save(); });
 }
 
 function planForm(p) {
@@ -5489,7 +5524,6 @@ const acts = {
     const m = find(el.dataset.m);
     m.chapters = m.chapters.filter((c) => c.id !== el.dataset.c); save(); route();
   },
-  'plan-order'() { planOrderSheet(); },
   'toggle-hidden'(el) {
     const m = find(el.dataset.m); if (!m) return;
     m.hidden = !m.hidden; save(); route();
@@ -5867,8 +5901,8 @@ document.addEventListener('submit', async (e) => {
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on', exam: d.exam === 'on' }) });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', exam: d.exam === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on', exam: d.exam === 'on', flatNum: d.flatnum === 'on' }) });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', exam: d.exam === 'on', flatNum: d.flatnum === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
