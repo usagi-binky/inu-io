@@ -960,6 +960,7 @@ function parseRange(str, max) {
 /* 表示用の問題番号。章がある教材では「章-章内番号」（例：2-1）で出し、
    章に book がある教材では「本-本内番号」（例：A-1）で出す。
    章がない教材や、どの章の範囲にも入らない番号は通し番号のまま出す。
+   教材の設定で「問題番号を通しで出す」（m.flatNum）にした教材は、章があっても通し番号で出す。
    表示だけの関数で、保存・判定・復習のキー（通し番号 n）には触らない。 */
 const _dispCache = new WeakMap(); // 教材オブジェクト -> {fp, segs}
 function dispSegs(m) {
@@ -996,6 +997,7 @@ function dispSegs(m) {
 }
 function dispNum(m, n) {
   n = +n;
+  if (m && m.flatNum) return String(n); // 教材の設定「問題番号を通しで出す」（チャート式など、章で番号が分かれない本）
   for (const s of dispSegs(m)) {
     if (s.set.has(n)) return s.book ? `${s.short}-${n - s.base + 1}` : `${s.ci + 1}-${n - s.lo + 1}`;
   }
@@ -2019,6 +2021,8 @@ function materialForm(m) {
     <p class="mute small">参考書で問題を管理しない場合は0にしてください。問題数は後から増やせます（減らしても記録は残ります）。</p>
     <label>もう解いた問題（任意）</label><input class="inp" name="solved" placeholder="例: 1-120, 135">
     <p class="mute small" style="margin-top:2px">このアプリを使う前に解いた問題の番号を入れると、その問題が最初から「理解」になります（まだ判定していない問題だけ）。復習が一度に来ないように、復習日は2週間に散らします。演習の記録や連続日数には数えません。</p>
+    <label class="check"><input type="checkbox" name="flatnum" value="on" ${m?.flatNum ? 'checked' : ''}> 問題番号を通しで出す（1, 2, 3…）</label>
+    <p class="mute small" style="margin-top:2px">チャート式のように、章が変わっても番号が続く本に。オフだと、章がある教材は「章-章の中の番号」（2-1など）で出します。表示が変わるだけで、記録はそのままです。</p>
     <label class="check"><input type="checkbox" name="timer" value="on" ${(m ? m.timer ?? m.kind !== '参考書' : true) ? 'checked' : ''}> 演習で1問ごとの時間を測る</label>
     <p class="mute small" style="margin-top:2px">問題がある教材だけで使えます。合計の勉強時間は記録しません。2回目からは目安時間と比べて色が変わります。</p>
     <label class="check"><input type="checkbox" name="rec" value="on" ${m?.rec ? 'checked' : ''}> 演習で自分の答えを録音する（スピーキング・面接など）</label>
@@ -5897,8 +5901,8 @@ document.addEventListener('submit', async (e) => {
     }
     const timer = d.timer === 'on';
     const recOn = d.rec === 'on';
-    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on', exam: d.exam === 'on' }) });
-    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', exam: d.exam === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
+    if (m) Object.assign(m, { lang: d.lang === 'on', langCode: d.langCode || m.langCode, ...(m.deck && d.tts !== undefined ? { tts: d.tts, ttsRate: d.ttsRate || m.ttsRate || '1' } : {}), name: d.name.trim(), kind: m.deck ? DECK_KIND : d.kind, count: m.deck ? m.cards.length : count, timer: m.deck ? false : timer, rec: m.deck ? false : recOn, ...(m.deck ? {} : { redSheet: d.redsheet === 'on', exam: d.exam === 'on', flatNum: d.flatnum === 'on' }) });
+    else { m = { id: uid(), name: d.name.trim(), kind: d.kind, count, timer, rec: recOn, redSheet: d.redsheet === 'on', exam: d.exam === 'on', flatNum: d.flatnum === 'on', lang: d.lang === 'on', langCode: d.langCode || 'en-US', questions: {}, chapters: [] }; state.materials.push(m); }
     save();
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
