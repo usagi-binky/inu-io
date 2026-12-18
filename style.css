@@ -403,7 +403,8 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 .od-grip { flex: none; touch-action: none; cursor: grab; background: none; border: 0; padding: 10px 8px 10px 0; margin: -10px 0; color: var(--mute); font-size: 18px; letter-spacing: -2px; line-height: 1; }
 .sheet-box .od-item.lift { background: var(--bg); }
 .od-item.lift .od-grip { cursor: grabbing; color: var(--btn); }
-.chip.chip-order { color: var(--mute); padding-left: 12px; padding-right: 12px; }
+#plan-chips .chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } /* 長押しで並べ替える（リンクのメニューや文字選択を出さない） */
+#plan-chips .chip.lift { transform: scale(1.06); outline: 1px solid var(--btn); position: relative; z-index: 5; }
 /* 下から出る画面 */
 .modal.sheet { align-items: flex-end; padding: 0; }
 .modal.sheet .sheet-box { max-width: 520px; max-height: 80vh; overflow: auto; border-radius: var(--radius) var(--radius) 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
