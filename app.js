@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.18-160';
+const APP_VERSION = '2026.12.19-161';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1695,7 +1695,7 @@ function detail(m, tab) {
   const c = counts(m, nums);
   const dueN = dueList([m.id]).length;
   const body = `
-    ${m.count ? `<section class="card">${m.deck ? deckBar(m) : `${bar(c, m.count)}${legend(c)}`}</section>` : ''}
+    ${m.count ? `<section class="card">${m.deck ? deckBar(m, true) : `${bar(c, m.count)}${legend(c)}`}</section>` : ''}
     ${m.deck ? '' : `<nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>`}
     ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
       <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
@@ -2559,12 +2559,16 @@ const DK = {
 const DK_CYCLE = ['', 'g', 'y', 'r'];
 const DK_SIZES = [10, 15, 20];
 // 一問一答のバー: 最後のテストで付けた色（分かる・曖昧・分からない）の数。まだテストしていないカードは「未テスト」
-function deckBar(m) {
+// withToday: 教材ページだけ、「未テスト」の行の右はしに、今日テストしたカードの数（同じカードは1枚）を小さく出す
+function deckBar(m, withToday) {
   const c = { g: 0, y: 0, r: 0, none: 0 };
-  for (const n of allNums(m)) c[getQ(m, n).c2 || 'none']++;
+  const t = today();
+  let done = 0;
+  for (const n of allNums(m)) { const q = getQ(m, n); c[q.c2 || 'none']++; if (q.last === t) done++; }
   const w = (k) => (m.count ? (c[k] / m.count) * 100 : 0);
+  const none = `<span><i class="dot new"></i>未テスト ${c.none}</span>`;
   return `<div class="bar"><i class="dkb-g" style="width:${w('g')}%"></i><i class="dkb-y" style="width:${w('y')}%"></i><i class="dkb-r" style="width:${w('r')}%"></i></div>
-    <div class="legend small">${['g', 'y', 'r'].map((k) => `<span><i class="dk-dot c-${k}"></i>${DK[k].name} ${c[k]}</span>`).join('')}<span><i class="dot new"></i>未テスト ${c.none}</span></div>`;
+    <div class="legend small">${['g', 'y', 'r'].map((k) => `<span><i class="dk-dot c-${k}"></i>${DK[k].name} ${c[k]}</span>`).join('')}${withToday ? `<span class="dk-tail">${none}<span class="dk-today">今日 ${done}</span></span>` : none}</div>`;
 }
 const dkCard = (m, n) => (m.cards || [])[n - 1] || { q: '', a: '' };
 
