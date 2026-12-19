@@ -644,6 +644,9 @@ label.due-label, label.flow-label { color: var(--deep); font-weight: 600; }
 .dk-dot.c-r, .dk-c.c-r { background: color-mix(in srgb, var(--weak) 30%, var(--bg)); box-shadow: inset 0 0 0 2px var(--weak); }
 .bar .dkb-g { background: var(--auto); } .bar .dkb-y { background: var(--ok); } .bar .dkb-r { background: var(--weak); }
 .legend .dk-dot { margin-right: 5px; }
+/* 一問一答の教材ページ: 「未テスト」と「今日 ◯」をひとまとまりにし、その行の右はしに今日の数を出す */
+.legend .dk-tail { flex: 1 1 auto; display: flex; justify-content: space-between; gap: 14px; }
+.legend .dk-today { white-space: nowrap; }
 .dk-legend { display: flex; justify-content: center; gap: 16px; color: var(--mute); }
 .dk-legend span { display: flex; align-items: center; gap: 6px; }
 .dk-list { padding: 4px 12px; }
