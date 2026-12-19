@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.19-161';
+const APP_VERSION = '2026.12.19-162';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -2093,6 +2093,7 @@ async function wipe(m, keys) {
     // 何も残っていない問題は記録ごと外す
     if (q.status === 'new' && !q.n && !q.memo && !q.title && !q.loc && !q.page && !q.apage && q.at == null && !(q.recs || []).length) delete m.questions[n];
   }
+  if (has('judge')) delete m.dayN; // 今日答えた数も消す
   if (has('pdf')) for (const k of ['q', 'a']) await removePdf(m, k).catch(() => {});
   if (has('audio')) await removeAudio(m).catch(() => {});
   save();
@@ -2559,12 +2560,18 @@ const DK = {
 const DK_CYCLE = ['', 'g', 'y', 'r'];
 const DK_SIZES = [10, 15, 20];
 // 一問一答のバー: 最後のテストで付けた色（分かる・曖昧・分からない）の数。まだテストしていないカードは「未テスト」
-// withToday: 教材ページだけ、「未テスト」の行の右はしに、今日テストしたカードの数（同じカードは1枚）を小さく出す
+// 今日この教材のテストで答えた数（1画面20問なら20ずつ増える。同じカードがもう一度出たら、そのぶんも数える）。
+// m.dayN = { d: 日付, n: 数 } に今日の分だけ持つ。記録がない日（この記録を足す前）は、今日判定したカードの数で代わりにする
+function deckToday(m) {
+  const t = today();
+  if (m.dayN && m.dayN.d === t) return m.dayN.n;
+  return allNums(m).filter((n) => getQ(m, n).last === t).length;
+}
+// withToday: 教材ページだけ、「未テスト」の行の右はしに、今日答えた数を小さく出す
 function deckBar(m, withToday) {
   const c = { g: 0, y: 0, r: 0, none: 0 };
-  const t = today();
-  let done = 0;
-  for (const n of allNums(m)) { const q = getQ(m, n); c[q.c2 || 'none']++; if (q.last === t) done++; }
+  for (const n of allNums(m)) c[getQ(m, n).c2 || 'none']++;
+  const done = withToday ? deckToday(m) : 0;
   const w = (k) => (m.count ? (c[k] / m.count) * 100 : 0);
   const none = `<span><i class="dot new"></i>未テスト ${c.none}</span>`;
   return `<div class="bar"><i class="dkb-g" style="width:${w('g')}%"></i><i class="dkb-y" style="width:${w('y')}%"></i><i class="dkb-r" style="width:${w('r')}%"></i></div>
@@ -2786,6 +2793,7 @@ function deckRun(m) {
 function dkCommit(m) {
   // 1枚にかかった時間 = この画面の時間 ÷ 枚数（直近30回。1分をこえた時は、数えるときに外す）
   if (dk.t0 && dk.order.length) m.spc = [...(m.spc || []), Math.round(((Date.now() - dk.t0) / 1000 / dk.order.length) * 10) / 10].slice(-30);
+  m.dayN = { d: today(), n: deckToday(m) + dk.order.length }; // 今日答えた数（判定でカードの日付が変わる前に数える）
   for (const n of dk.order) {
     const c1 = dk.c1[n], c2 = dk.c2[n];
     const pass = c2 === 'g';
