@@ -2560,18 +2560,19 @@ const DK = {
 const DK_CYCLE = ['', 'g', 'y', 'r'];
 const DK_SIZES = [10, 15, 20];
 // 一問一答のバー: 最後のテストで付けた色（分かる・曖昧・分からない）の数。まだテストしていないカードは「未テスト」
-// 今日この教材のテストで答えた数（1画面20問なら20ずつ増える。同じカードがもう一度出たら、そのぶんも数える）。
-// m.dayN = { d: 日付, n: 数 } に今日の分だけ持つ。記録がない日（この記録を足す前）は、今日判定したカードの数で代わりにする
+// 今日この教材でテストした単語の数（同じカードは1枚）
+const deckTodayWords = (m) => { const t = today(); return allNums(m).filter((n) => getQ(m, n).last === t).length; };
+// 今日この教材のテストで答えた回数（1画面20問なら20ずつ増える。同じカードがもう一度出たら、そのぶんも数える）。
+// m.dayN = { d: 日付, n: 回数 } に今日の分だけ持つ。記録がない日（この記録を足す前）は、単語の数で代わりにする
 function deckToday(m) {
-  const t = today();
-  if (m.dayN && m.dayN.d === t) return m.dayN.n;
-  return allNums(m).filter((n) => getQ(m, n).last === t).length;
+  if (m.dayN && m.dayN.d === today()) return m.dayN.n;
+  return deckTodayWords(m);
 }
-// withToday: 教材ページだけ、「未テスト」の行の右はしに、今日答えた数を小さく出す
+// withToday: 教材ページだけ、「未テスト」の行の右はしに「今日 153語・250回」（単語の数・答えた回数）を小さく出す
 function deckBar(m, withToday) {
   const c = { g: 0, y: 0, r: 0, none: 0 };
   for (const n of allNums(m)) c[getQ(m, n).c2 || 'none']++;
-  const done = withToday ? deckToday(m) : 0;
+  const done = withToday ? `${deckTodayWords(m)}語・${deckToday(m)}回` : '';
   const w = (k) => (m.count ? (c[k] / m.count) * 100 : 0);
   const none = `<span><i class="dot new"></i>未テスト ${c.none}</span>`;
   return `<div class="bar"><i class="dkb-g" style="width:${w('g')}%"></i><i class="dkb-y" style="width:${w('y')}%"></i><i class="dkb-r" style="width:${w('r')}%"></i></div>
