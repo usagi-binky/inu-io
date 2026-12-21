@@ -321,7 +321,7 @@ const ngActs = {
   'ng-save'() {
     const m = find(ngIn.mid); if (!m || !ngIn.rows || !ngIn.rows.length) return;
     ngSave(m, ngIn.rows);
-    let ngIn = { mid: null, text: '', from: 1, to: 0, rows: null, err: '' }; // 流れを入れる画面の状態
+    ngIn = { mid: null, text: '', from: 1, to: 0, rows: null, err: '' };
     toast('流れを入れました'); ngGo(`/flow/${m.id}`);
   },
 };
