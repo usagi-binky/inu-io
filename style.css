@@ -961,3 +961,38 @@ svg.tl .tl-name { font-size: 9.5px; }
 .qz-w.miss { border: 2px dashed var(--weak); background: color-mix(in srgb, var(--weak) 24%, var(--panel)); cursor: default; }
 .qz-sent { font-weight: 700; color: var(--deep); line-height: 1.6; margin-top: 2px; overflow-wrap: anywhere; }
 .qz-sep { border-top: 1px solid var(--line); margin: 12px 0 10px; }
+
+/* 読んで覚える（flow.js）: まとまりの一覧・流れのページ・テストのページ */
+.ng-units { padding: 4px 14px; }
+.ng-unit { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.ng-unit:first-child { border-top: none; }
+.ng-num { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--mute); }
+.ng-num.done { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
+.ng-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ng-main b { overflow-wrap: anywhere; }
+.ng-unit.on .ng-main b, .ng-go { color: var(--deep); }
+.ng-go { flex: none; font-weight: 600; }
+.ng-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; white-space: nowrap; margin: 0 0 10px; padding-bottom: 2px; scrollbar-width: none; }
+.ng-strip::-webkit-scrollbar { display: none; }
+.ng-step { flex: none; max-width: 62vw; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--mute); }
+.ng-step.on { color: var(--deep); border-color: var(--btn); background: var(--panel2); font-weight: 600; }
+.ng-arrow { flex: none; color: var(--mute); font-size: 12px; }
+.ng-text p { margin: 12px 0 0; font-size: 15.5px; line-height: 2; overflow-wrap: anywhere; }
+.ng-mk { background: color-mix(in srgb, var(--btn) 16%, transparent); color: var(--deep); font-weight: 600; border-radius: 5px; padding: 1px 3px; }
+.ng-mk sup { margin-left: 2px; font-size: 9.5px; font-weight: 400; color: var(--mute); }
+.ng-test { padding: 4px 14px; }
+.ng-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.ng-row:first-child { border-top: none; }
+.ng-q { margin: 2px 0 8px; overflow-wrap: anywhere; }
+.ng-reveal { border: none; background: color-mix(in srgb, var(--btn) 16%, transparent); color: var(--deep); font: inherit; font-size: 13px; border-radius: 10px; padding: 7px 22px; cursor: pointer; }
+.ng-ans { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ng-jb { display: flex; gap: 6px; }
+.ng-j { border: none; font: inherit; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.ng-j.ok { background: color-mix(in srgb, var(--auto) 14%, transparent); color: var(--auto); }
+.ng-j.ng { background: color-mix(in srgb, var(--weak) 28%, transparent); color: var(--text); }
+.ng-peek { font-weight: 600; }
+.ng-grab { width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
+.ng-range { align-items: center; gap: 8px; }
+.ng-range .inp { width: 96px; }
+.ng-prev > div { padding: 6px 0; border-top: 1px solid var(--line); }
+.ng-prev > div:first-child { border-top: none; }
