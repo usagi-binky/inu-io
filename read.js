@@ -117,6 +117,7 @@ function readsAdd(list) {
       const ids = new Set(r.sets.flatMap((s) => s.qs.map((q) => q.id)));
       ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write; ex.order = !!r.order; ex.unit = !!r.unit; ex.mkey = !!r.mkey; ex.quiz = !!r.quiz;
       ex.res = Object.fromEntries(Object.entries(ex.res || {}).filter(([k]) => ids.has(k)));
+      if (ex.sq) ex.sq = Object.fromEntries(Object.entries(ex.sq).filter(([k]) => ids.has(k))); // 4択ドリルの復習の記録
       updated++;
     } else { rdReads().push(r); added++; }
   }
@@ -184,6 +185,7 @@ function rdBaseQs(r, sid) {
 }
 /* 範囲: next=続き（まだ解いていない＋間違い）／fresh=未回答／ng=間違い／all=全部 */
 function rdScope(r, qs, k) {
+  if (r.quiz) return qzScope(r, qs, k); // 4択ドリルは、一問一答と同じ「続き」「今日の復習」（quiz.js）
   const res = r.res || {};
   if (k === 'all') return qs;
   return qs.filter((q) => { const e = res[q.id]; return k === 'next' ? !e || !e.ok : k === 'fresh' ? !e : !!e && !e.ok; });
@@ -202,7 +204,7 @@ function readSetup(r, p, key) {
   if (!rdSet || rdSet.key !== key) {
     const all = rdBaseQs(r, p[2]);
     // 並べ替えだけの教材は、ランダムが初期値。ほかは、ページ・行の順
-    rdSet = { key, rid: r.id, p, sids: p[2] === 'all' ? [] : [p[2]], range: p[3] === 'ng' ? 'ng' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
+    rdSet = { key, rid: r.id, p, sids: p[2] === 'all' ? [] : [p[2]], range: p[3] === 'ng' ? 'ng' : p[3] === 'due' && r.quiz ? 'due' : 'next', order: all.length && all.every((q) => q.type === 'order') ? 'random' : 'seq', count: 10 };
     if (rdSet.range === 'next' && !rdScope(r, all, 'next').length) rdSet.range = 'all';
   }
   const u = rdSet, unit = rdUnit(r);
@@ -213,7 +215,7 @@ function readSetup(r, p, key) {
   const rounds = size ? Math.ceil(n / size) : 0;
   const chip = (k, v, label) => `<button class="chip ${u[k] === v ? 'on' : ''}" data-act="rd-set" data-k="${k}" data-v="${v}">${label}</button>`;
   const workChip = (v, label) => `<button class="chip ${v === 'all' ? (u.sids.length ? '' : 'on') : u.sids.includes(v) ? 'on' : ''}" data-act="rd-work" data-v="${v}">${label}</button>`;
-  const ranges = [['next', '続き'], ['fresh', '未回答'], ['ng', '間違い'], ['all', '全部']];
+  const ranges = r.quiz ? [['next', '続き'], ['due', '今日の復習'], ['fresh', '未回答'], ['ng', '間違い'], ['all', '全部']] : [['next', '続き'], ['fresh', '未回答'], ['ng', '間違い'], ['all', '全部']];
   const body = `
     <section class="card">${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span></div></section>
@@ -226,7 +228,7 @@ function readSetup(r, p, key) {
       <div class="chips" style="margin-top:8px">${chip('order', 'seq', '順番')}${chip('order', 'random', 'ランダム')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">${r.quiz ? '解く数' : '続けて解く数'}</div>
       <div class="chips" style="margin-top:8px">${RD_COUNTS.map((v) => chip('count', v, v === 'all' ? '全部' : `${v}${unit}`)).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。${r.quiz ? `「順番」は、入れた順です。4択は${QZ_SCREEN}問ずつまとめて答え合わせ、並べ替えはそのあとに1問ずつ出ます。${n ? `${Math.min(n, size || n)}問を解きます。` : ''}` : r.mkey ? '「順番」は、やさしい順（基本 → 標準 → 応用）です。分野をしぼると、その分野の中でやさしい順です。' : r.unit ? '「順番」は、分野ごとに入っている順です。' : '「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。'}${r.quiz ? '' : n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">${r.quiz ? '「続き」は、まだ解いていない問題と、復習日が来た問題です（一問一答と同じ）。' : `「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。`}${r.quiz ? `「順番」は、入れた順です。4択は${QZ_SCREEN}問ずつまとめて答え合わせ、並べ替えはそのあとに1問ずつ出ます。${n ? `${Math.min(n, size || n)}問を解きます。` : ''}` : r.mkey ? '「順番」は、やさしい順（基本 → 標準 → 応用）です。分野をしぼると、その分野の中でやさしい順です。' : r.unit ? '「順番」は、分野ごとに入っている順です。' : '「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。'}${r.quiz ? '' : n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="rd-start" ${n ? '' : 'disabled'}>${n ? '始める' : u.range === 'next' ? '解くものはおしまいです' : '対象がありません'}</button></div>
     </section>`;
   render({ title: r.name, back: `/read/${r.id}`, body });
