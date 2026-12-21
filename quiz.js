@@ -8,7 +8,7 @@
      どちらでもないカードがまざっていたら、そのカードはふつうの一問一答として別に作る
    - 4択は1画面に10問まとめて選び、まとめて答え合わせ（間違えた問題は解説が開いた状態で出る）
    - 並べ替えは1問ずつ。語をタップで並べ、並べた語をタップすると戻る
-   - 分野（【 】の中）ごとにまとまり、教材ページに分野ごとの正解率が苦手な順に出る
+   - 分野（【 】の中）ごとにまとまる。「苦手な分野から」は正解率の低い分野から集める
    - 記録は state.reads の中だけ（一問一答のテスト・今日の復習・つまずきには混ざらない）
    read.js のあと、app.js より先に読み込む。
    ============================================================ */
@@ -104,7 +104,8 @@ function qzFromJson(x, i) {
   return { id: uid(), name: rdClip(x.name, 80) || `4択ドリル${i + 1}`, quiz: true, sets, res: {} };
 }
 
-/* ---------- 教材ページ（分野ごとの正解率、苦手な順） ---------- */
+/* ---------- 教材ページ（全体のバーと、始めるボタン） ---------- */
+/* 分野ごとの正解率（「苦手な分野から」の並びに使う） */
 function qzFieldStats(r) {
   const res = r.res || {};
   return r.sets.map((s) => {
@@ -123,21 +124,14 @@ function qzWeakQs(r, n = QZ_SCREEN) {
 function qzHome(r) {
   const c = readCounts(r);
   const done = c.ok + c.ng;
-  const st = qzFieldStats(r);
   const nOrd = r.sets.reduce((n, s) => n + s.qs.filter((q) => q.type === 'qzord').length, 0);
   const n4 = c.total - nOrd;
   const weak = qzWeakQs(r).length;
-  const row = ({ s, ok, done: d, rate }) => `<div class="qz-field">
-      <div class="qz-fname">${esc(s.title)}</div>
-      <div class="mute small qz-frate">${rate === null ? 'まだ' : `${ok}/${d}`}</div></div>`;
   const body = `
     <section class="card">
       <div class="mat-head"><div><div class="mat-name">${esc(r.name)}</div><div class="mute small">4択 ${n4}問${nOrd ? ` ・ 並べ替え ${nOrd}問` : ''} ・ ${r.sets.length}分野</div></div></div>
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span>${done ? `<span>正解率 ${Math.round((c.ok / done) * 100)}%</span>` : ''}</div></section>
-    <section class="card">
-      <div class="panel-title" style="font-size:15px">分野ごと<span class="mute small" style="font-weight:400;margin-left:8px">苦手な順</span></div>
-      <div class="qz-fields">${st.map(row).join('')}</div></section>
     <div class="col" style="display:grid;gap:8px">
       <button class="btn primary block" data-act="qz-weak" data-r="${r.id}" ${weak ? '' : 'disabled'}>${weak ? `苦手な分野から${weak}問` : '4択はぜんぶ正解です'}</button>
       <a class="btn block" href="#/read/${r.id}/all">分野をえらんで解く</a>
