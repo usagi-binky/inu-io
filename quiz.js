@@ -184,7 +184,7 @@ function qzBatch(r) {
     <div class="mute small" style="text-align:center">${done ? `${qs.length}問中 ${okN}問 正解${ngFields.size ? `（× ${[...ngFields].map(([f, n]) => `${esc(f)}${n}`).join('・')}）` : ''}` : `番号を選んで、まとめて答え合わせ（${screenNo}/${screens}画面）`}</div>
     <section class="card qz-list">${rows}</section>
     <div class="dk-foot">${foot}</div>`;
-  render({ title: done ? '答え合わせ' : `4択 ${bt.i + 1}〜${bt.i + bt.n}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  render({ title: done ? '答え合わせ' : '4択', back: `/read/${r.id}`, body });
 }
 
 /* ---------- 並べ替え：語をタップして並べる ---------- */
@@ -244,7 +244,7 @@ function qzOrder(r) {
       <button class="btn primary block" data-act="rd-next">${run.i + 1 >= run.qs.length ? '結果を見る' : '次へ'}</button>
       ${ok ? '' : '<div class="mute small" style="text-align:center;margin-top:10px">ずれた語だけ点線になる（前から順に比べる）</div>'}`;
   }
-  render({ title: `並べ替え ${run.i + 1}/${run.qs.length}`, back: `/read/${r.id}`, body });
+  render({ title: '並べ替え', back: `/read/${r.id}`, body });
 }
 
 /* 結果の画面に足す：分野ごとの間違いの数 */
