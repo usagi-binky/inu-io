@@ -116,12 +116,15 @@ function qzFieldStats(r) {
     return { s, ok, done, rate: done ? ok / done : null };
   }).sort((a, b) => (a.rate === null) - (b.rate === null) || (a.rate ?? 0) - (b.rate ?? 0) || a.done - b.done);
 }
-/* 苦手な分野から：間違えた問題 → まだ解いていない問題、の順に、苦手な分野から集める */
-function qzWeakQs(r, n = QZ_SCREEN) {
-  const res = r.res || {};
+/* 苦手な分野から（一問一答の「続き」と同じ流れ）：
+   復習日が来た問題・間違えた問題 → まだ解いていない問題、の順に、苦手な分野から全部ならべる。
+   10問ずつの画面で解き、間違えた問題は次の画面の先頭に戻る。次の画面の残りは新しい問題で埋まる */
+function qzWeakQs(r) {
+  const res = r.res || {}, M = qzM(r);
   const st = qzFieldStats(r).filter((x) => x.s.qs.some((q) => q.type === 'qz4'));
-  const pick = (f) => st.flatMap((x) => rdShuffle(x.s.qs.filter((q) => q.type === 'qz4' && f(res[q.id]))).map((q) => ({ ...q, work: x.s.title })));
-  return [...pick((e) => e && !e.ok), ...pick((e) => !e)].slice(0, n);
+  const pick = (f) => st.flatMap((x) => rdShuffle(x.s.qs.filter((q) => q.type === 'qz4' && f(q))).map((q) => ({ ...q, work: x.s.title })));
+  const again = (q) => qzIsDue(M, q.id) || (qzIsNew(M, q.id) && res[q.id] && !res[q.id].ok);
+  return [...pick(again), ...pick((q) => !again(q) && qzIsNew(M, q.id) && !res[q.id])];
 }
 function qzHome(r) {
   const c = readCounts(r);
@@ -136,12 +139,12 @@ function qzHome(r) {
       ${bar({ auto: c.ok, ok: 0, weak: c.ng }, c.total)}
       <div class="legend small"><span><i class="dot auto"></i>正解 ${c.ok}</span><span><i class="dot weak"></i>間違い ${c.ng}</span><span><i class="dot new"></i>未回答 ${c.none}</span>${done ? `<span>正解率 ${Math.round((c.ok / done) * 100)}%</span>` : ''}</div></section>
     <div class="col" style="display:grid;gap:8px">
-      <button class="btn primary block" data-act="qz-weak" data-r="${r.id}" ${weak ? '' : 'disabled'}>${weak ? `苦手な分野から${weak}問` : '4択はぜんぶ正解です'}</button>
+      <button class="btn primary block" data-act="qz-weak" data-r="${r.id}" ${weak ? '' : 'disabled'}>${weak ? '苦手な分野から解く' : '今は解く問題がありません'}</button>
       ${due ? `<a class="btn block" href="#/read/${r.id}/all/due">今日の復習 ${due}</a>` : '<button class="btn block" disabled>今日の復習 0</button>'}
       <a class="btn block" href="#/read/${r.id}/all">分野をえらんで解く</a>
       ${c.ng ? `<a class="btn block" href="#/read/${r.id}/all/ng">まちがえた問題 ${c.ng}</a>` : ''}
     </div>
-    <p class="mute small" style="margin:10px 2px 0">4択は${QZ_SCREEN}問ずつ番号を選んで、まとめて答え合わせ。並べ替えは語をタップして並べます。復習日は一問一答と同じ決め方で、間違えた問題は少しあとにもう一度出ます。復習はこのページの「今日の復習」から（ホームの今日の復習には入りません）。</p>
+    <p class="mute small" style="margin:10px 2px 0">4択は${QZ_SCREEN}問ずつ番号を選んで、まとめて答え合わせ。並べ替えは語をタップして並べます。「苦手な分野から解く」は一問一答の「続き」と同じで、間違えた問題は次の画面の先頭にもう一度出て、残りは新しい問題で埋まります。やめるときは左上の戻るで（答えはその都度記録されます）。復習日も一問一答と同じ決め方で、復習はこのページの「今日の復習」から（ホームの今日の復習には入りません）。</p>
     <div class="row center" style="margin-top:8px"><button class="btn sm danger" data-act="rd-del" data-r="${r.id}">この教材を削除</button></div>`;
   render({ title: r.name, back: '/mats', body });
 }
