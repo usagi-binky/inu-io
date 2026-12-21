@@ -7,7 +7,7 @@
    PDF本体は IndexedDB に端末内保存する（外部には送信しない）。
    ============================================================ */
 
-const APP_VERSION = '2026.12.21-168';
+const APP_VERSION = '2026.12.21-169';
 const KEY = 'jidouka-study-v1';
 const STATUS = { new: '未着手', weak: '未理解', ok: '理解', auto: '自動化' };
 const KINDS = ['参考書', '過去問', '問題集', 'プリント'];
@@ -1699,6 +1699,7 @@ function detail(m, tab) {
     ${m.deck ? '' : `<nav class="tabs"><a href="#/m/${m.id}/q" class="${tab === 'q' ? 'on' : ''}">問題一覧</a><a href="#/m/${m.id}/map" class="${tab === 'map' ? 'on' : ''}">範囲マップ</a></nav>`}
     ${m.deck ? `<div class="row grow"><a class="btn primary" href="#/deck/${m.id}">一問一答テスト</a>
       <button class="btn" data-act="deck-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button></div>
+      ${m.count ? ngEntry(m) : ''}
       <a class="btn block" href="#/words/${langOf(m).code}/${m.id}"><span style="display:block;text-align:center">カードを追加<span style="display:block;font-size:11.5px;font-weight:400;opacity:.75;margin-top:2px">拾った単語・スクショ・用語集から、AIで作って入れる</span></span></a>`
     : m.count ? `<div class="row grow">
       <button class="btn primary" data-act="practice-mat-due" data-m="${m.id}" ${dueN ? '' : 'disabled'}>今日の復習 ${dueN}</button>
@@ -5063,6 +5064,7 @@ function route() {
   if (p[0] !== 'practice' && session && session.i >= session.queue.length) session = null;
   if (p[0] !== 'read' || !p[2]) { rdRun = null; rdSet = null; } // 読解を解いている途中の状態は、画面を離れたら終わり（記録は1問ごとに保存済み）
   if (p[0] !== 'deck') dk = null; // 一問一答のテストは、画面を離れたら終わり（判定は1画面ごとに記録済み）
+  if (p[0] !== 'flow') ng = null; // 読んで覚える（flow.js）は記録しないので、画面を離れたら終わり
   speakStop(); // 画面が変わったら、読み上げは止める
   // 参考書を見ているあいだ止めていた演習のタイマーを、参考書から離れたら再開する
   if (p[0] !== 'look' && ui.look && ui.look.paused) {
@@ -5087,6 +5089,7 @@ function route() {
   if (p[0] === 'new') return materialForm(null);
   if (p[0] === 'ai') return aiView();
   if (p[0] === 'deck' && p[1]) return deckView(p[1]);
+  if (p[0] === 'flow' && p[1]) return ngView(p);
   if (p[0] === 'read' && p[1]) return readView(p);
   if (p[0] === 'manage') return manageView();
   if (p[0] === 'm' && p[1]) {
@@ -5671,6 +5674,7 @@ const acts = {
 
 Object.assign(acts, taskActs);
 Object.assign(acts, readActs);
+Object.assign(acts, ngActs);
 Object.assign(acts, focusActs);
 Object.assign(acts, planActs);
 Object.assign(acts, {
