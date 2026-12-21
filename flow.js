@@ -109,6 +109,13 @@ function ngParse(text, m) {
   return { rows, err: rows.length ? '' : 'まとまりを読み取れませんでした。units の中に title・text・cards があるか確かめてください。' };
 }
 
+// お願い文に入れた範囲のカードのうち、どのまとまりにも入らなかった枚数
+function ngMiss(m, rows) {
+  const got = new Set(rows.flatMap((r) => r.n));
+  let k = 0;
+  for (let n = ngIn.from; n <= Math.min(ngIn.to, m.count); n++) if (!got.has(n)) k++;
+  return k;
+}
 /* 入れる: 新しいまとまりと同じカードを持つ、前のまとまりは入れかえる。カード番号の小さい順に並べる */
 function ngSave(m, rows) {
   const cur = ngUnits(m);
@@ -235,7 +242,7 @@ function ngImport(m) {
   const have = ngData(m);
   const big = m.count > NG_PROMPT_MAX;
   const prev = s.rows ? (s.rows.length ? `<section class="card"><div class="panel-title" style="font-size:15px">④ 確認して入れる</div>
-      <p class="mute small" style="margin:4px 0 8px">${s.rows.length}まとまり・カード${s.rows.reduce((a, r) => a + r.n.length, 0)}枚。${have ? '同じカードを持つ前のまとまりは、入れかわります。' : ''}</p>
+      <p class="mute small" style="margin:4px 0 8px">${s.rows.length}まとまり・カード${s.rows.reduce((a, r) => a + r.n.length, 0)}枚。${ngMiss(m, s.rows) ? `お願い文のカードのうち${ngMiss(m, s.rows)}枚が、どのまとまりにも入っていません（入れたあとも、そのカードは流れに出ません）。` : ''}${have ? '同じカードを持つ前のまとまりは、入れかわります。' : ''}</p>
       <div class="ng-prev">${s.rows.slice(0, 40).map((r) => `<div><b>${esc(r.t)}</b> <span class="mute small">${r.n.length}枚（No.${Math.min(...r.n)}〜${Math.max(...r.n)}）</span></div>`).join('')}${s.rows.length > 40 ? `<div class="mute small">ほか${s.rows.length - 40}まとまり</div>` : ''}</div>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="ng-save">この内容で入れる</button></div></section>`
     : `<div class="warn">${esc(s.err)}</div>`) : '';
@@ -244,7 +251,7 @@ function ngImport(m) {
     <section class="card">
       <div class="panel-title" style="font-size:15px">① お願い文をコピー</div>
       <p class="mute small" style="margin:4px 0 10px">この教材のカードが入った文です。${big ? `カードが多いので、1回に${NG_PROMPT_MAX}枚までにしています。番号を変えて、何回かに分けて入れてください（入れた分は足されていきます）。` : ''}</p>
-      <div class="row ng-range"><span class="small">No.</span><input class="inp" type="number" min="1" max="${m.count}" data-ng="from" value="${s.from}" aria-label="はじめの番号"><span class="small">〜</span><input class="inp" type="number" min="1" max="${m.count}" data-ng="to" value="${s.to}" aria-label="おわりの番号"></div>
+      ${big ? `<div class="row ng-range"><span class="small">No.</span><input class="inp" type="number" min="1" max="${m.count}" data-ng="from" value="${s.from}" aria-label="はじめの番号"><span class="small">〜</span><input class="inp" type="number" min="1" max="${m.count}" data-ng="to" value="${s.to}" aria-label="おわりの番号"></div>` : ''}
       <div class="row" style="margin-top:10px"><button class="btn primary" data-act="ng-copy" data-m="${m.id}">お願い文をコピー</button></div>
       <details style="margin-top:10px"><summary class="mute small">お願い文の中身を見る</summary>
         <textarea id="ng-prompt" class="ai-prompt" readonly>${esc(ngPrompt(m, s.from, s.to))}</textarea></details>
@@ -261,6 +268,8 @@ function ngImport(m) {
 }
 
 const ngCur = () => (ng ? find(ng.mid) : null);
+// 同じ画面のままのときも描き直す（location.hash が同じだと hashchange が起きないため）
+const ngGo = (h) => { if (location.hash === '#' + h) { window.scrollTo(0, 0); route(); } else go(h); };
 const ngActs = {
   'ng-flip'() { if (!ng) return; ng.phase = 'test'; window.scrollTo(0, 0); route(); },
   'ng-open'(el) { if (!ng) return; ng.open[+el.dataset.n] = true; const y = window.scrollY; route(); window.scrollTo(0, y); },
@@ -279,7 +288,7 @@ const ngActs = {
     const nx = ng.u + 1;
     save(); ng = null;
     if (nx < m.nagare.units.length) go(`/flow/${m.id}/${nx}`);
-    else { toast('全部のまとまりを読みました'); go(`/flow/${m.id}`); }
+    else { toast('全部のまとまりを読みました'); ngGo(`/flow/${m.id}`); }
   },
   async 'ng-reset'(el) {
     const m = find(el.dataset.m); if (!m || !ngData(m)) return;
@@ -313,7 +322,7 @@ const ngActs = {
     const m = find(ngIn.mid); if (!m || !ngIn.rows || !ngIn.rows.length) return;
     ngSave(m, ngIn.rows);
     let ngIn = { mid: null, text: '', from: 1, to: 0, rows: null, err: '' }; // 流れを入れる画面の状態
-    toast('流れを入れました'); go(`/flow/${m.id}`);
+    toast('流れを入れました'); ngGo(`/flow/${m.id}`);
   },
 };
 
