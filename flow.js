@@ -4,7 +4,7 @@
    読んで覚える（一問一答のインプット）
    一問一答の教材ページから開く。カードを内容の「まとまり」に分け、まとまりごとに
      ① 流れのページ（流れの文。カードの答えの語に色とカード番号）を読む
-     ② めくってテストのページ。そのまとまりのカードを「タップで答え」→「思い出せた／まだ」で確かめる。
+     ② めくってテストのページ。そのまとまりのカードを思い出して「タップで答え」で確かめる。いつでも次へ進める。
         迷ったら「流れを見る」で、流れを下から引き出して見られる
    をくり返す。ここで押したものは記録に入れない（バー・今日の復習・FSRS・計画には触らない）。
    残すのは、読み終わったまとまり（done）と、続きの位置（at）だけ。
@@ -17,7 +17,7 @@
 const NG_KIND = '流れ';
 const NG_PROMPT_MAX = 400; // お願い文に入れるカードの数の上限（多いと AI が途中で切れやすい）
 
-let ng = null; // 今のまとまりの状態 { mid, u, phase: 'read'|'test', open: {番号:true}, j: {番号:'ok'|'ng'} }
+let ng = null; // 今のまとまりの状態 { mid, u, phase: 'read'|'test', open: {番号:true} }
 let ngIn = { mid: null, text: '', from: 1, to: 0, rows: null, err: '' }; // 流れを入れる画面の状態
 
 const ngData = (m) => (m && m.nagare && Array.isArray(m.nagare.units) && m.nagare.units.length ? m.nagare : null);
@@ -142,7 +142,7 @@ function ngView(p) {
   if (p[2] !== undefined && p[2] !== '') {
     const u = parseInt(p[2], 10);
     if (!(u >= 0 && u < m.nagare.units.length)) return go(`/flow/${m.id}`);
-    if (!ng || ng.mid !== m.id || ng.u !== u) ng = { mid: m.id, u, phase: 'read', open: {}, j: {} };
+    if (!ng || ng.mid !== m.id || ng.u !== u) ng = { mid: m.id, u, phase: 'read', open: {} };
     m.nagare.at = u; save();
     return ng.phase === 'test' ? ngTest(m, u) : ngRead(m, u);
   }
@@ -194,27 +194,17 @@ function ngTest(m, u) {
   const x = m.nagare.units[u];
   const rows = x.n.map((n) => {
     const c = dkCard(m, n);
-    const j = ng.j[n];
-    let tail;
-    if (!ng.open[n]) tail = `<button class="ng-reveal" data-act="ng-open" data-n="${n}">タップで答え</button>`;
-    else {
-      const ans = `<div class="dk-a">${c.a ? mathHtml(c.a) : '<span class="mute">（答えが空です）</span>'}</div>`;
-      tail = j
-        ? `<div class="ng-ans">${ans}<button class="ng-j ${j}" data-act="ng-undo" data-n="${n}" aria-label="付け直す">${j === 'ok' ? '思い出せた' : 'まだ'}</button></div>`
-        : `<div class="ng-ans">${ans}<span class="ng-jb"><button class="chip" data-act="ng-j" data-n="${n}" data-v="ok">思い出せた</button><button class="chip" data-act="ng-j" data-n="${n}" data-v="ng">まだ</button></span></div>`;
-    }
+    const tail = ng.open[n]
+      ? `<div class="ng-ans"><div class="dk-a">${c.a ? mathHtml(c.a) : '<span class="mute">（答えが空です）</span>'}</div></div>`
+      : `<button class="ng-reveal" data-act="ng-open" data-n="${n}">タップで答え</button>`;
     return `<div class="ng-row"><div class="mute small">No.${n}</div><div class="ng-q">${mathHtml(c.q)}</div>${tail}</div>`;
   }).join('');
-  const left = x.n.filter((n) => !ng.j[n]).length;
-  const nots = x.n.filter((n) => ng.j[n] === 'ng').length;
   const last = u >= m.nagare.units.length - 1;
-  const foot = left
-    ? `<button class="btn primary block" disabled>あと${left}枚</button>`
-    : `${nots ? `<button class="btn block" data-act="ng-again" style="margin-bottom:8px">まだの${nots}枚をもう一度</button>` : ''}<button class="btn primary block" data-act="ng-done">${last ? 'おわる' : '次のまとまりへ'}</button>`;
+  const foot = `<button class="btn primary block" data-act="ng-done">${last ? 'おわる' : '次のまとまりへ'}</button>`;
   const body = `${ngHead(m, u, 2)}
     <div class="row" style="justify-content:center;margin-bottom:10px"><button class="chip ng-peek" data-act="ng-peek">流れを見る ▲</button></div>
     <section class="card ng-test">${rows}</section>
-    <p class="mute small" style="margin:10px 4px 0">ここで押したものは記録に入りません。色が付くのは一問一答テストのときだけです。</p>
+    <p class="mute small" style="margin:10px 4px 0">答えを見ても記録には入りません。色が付くのは一問一答テストのときだけです。</p>
     <div class="dk-foot">${foot}</div>`;
   render({ title: '読んで覚える', back: `/flow/${m.id}`, body });
 }
@@ -274,13 +264,6 @@ const ngGo = (h) => { if (location.hash === '#' + h) { window.scrollTo(0, 0); ro
 const ngActs = {
   'ng-flip'() { if (!ng) return; ng.phase = 'test'; window.scrollTo(0, 0); route(); },
   'ng-open'(el) { if (!ng) return; ng.open[+el.dataset.n] = true; const y = window.scrollY; route(); window.scrollTo(0, y); },
-  'ng-j'(el) { if (!ng) return; ng.j[+el.dataset.n] = el.dataset.v === 'ok' ? 'ok' : 'ng'; const y = window.scrollY; route(); window.scrollTo(0, y); },
-  'ng-undo'(el) { if (!ng) return; delete ng.j[+el.dataset.n]; const y = window.scrollY; route(); window.scrollTo(0, y); },
-  'ng-again'() {
-    if (!ng) return;
-    for (const [n, v] of Object.entries(ng.j)) if (v === 'ng') { delete ng.j[n]; delete ng.open[n]; }
-    window.scrollTo(0, 0); route();
-  },
   'ng-peek'() { const m = ngCur(); if (m && ngData(m)) ngPeek(m, ng.u); },
   'ng-done'() {
     const m = ngCur(); if (!m || !ngData(m)) return;
