@@ -987,10 +987,6 @@ svg.tl .tl-name { font-size: 9.5px; }
 .ng-q { margin: 2px 0 8px; overflow-wrap: anywhere; }
 .ng-reveal { border: none; background: color-mix(in srgb, var(--btn) 16%, transparent); color: var(--deep); font: inherit; font-size: 13px; border-radius: 10px; padding: 7px 22px; cursor: pointer; }
 .ng-ans { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.ng-jb { display: flex; gap: 6px; }
-.ng-j { border: none; font: inherit; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
-.ng-j.ok { background: color-mix(in srgb, var(--auto) 14%, transparent); color: var(--auto); }
-.ng-j.ng { background: color-mix(in srgb, var(--weak) 28%, transparent); color: var(--text); }
 .ng-peek { font-weight: 600; }
 .ng-grab { width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
 .ng-range { align-items: center; gap: 8px; }
