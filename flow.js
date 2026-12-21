@@ -48,7 +48,8 @@ function ngText(s, m) {
       if (!k) return esc(x);
       const n = +k[2];
       const ok = m && n >= 1 && n <= m.count;
-      return ok ? `<span class="ng-mk">${esc(k[1])}<sup>${n}</sup></span>` : esc(k[1]);
+      // 短い語は途中で折り返さない（長い語だけ、画面からはみ出さないように折り返す）
+      return ok ? `<span class="ng-mk${[...k[1]].length <= 10 ? ' nb' : ''}">${esc(k[1])}<sup>${n}</sup></span>` : esc(k[1]);
     }).join('');
     return `<p>${html}</p>`;
   }).join('');
@@ -222,7 +223,7 @@ function ngTest(m, u) {
 function ngPeek(m, u) {
   const x = m.nagare.units[u];
   const o = document.createElement('div');
-  o.className = 'modal sheet';
+  o.className = 'modal sheet ng-sheet';
   o.innerHTML = `<div class="modal-box sheet-box" role="dialog" aria-modal="true">
     <div class="ng-grab" aria-hidden="true"></div>
     <div class="sheet-h"><b>流れ</b><button class="chip" data-ng-close>テストにもどる</button></div>
@@ -326,6 +327,8 @@ const ngActs = {
   },
 };
 
+// 画面が変わったら（戻るボタンなど）、下から出した流れは閉じる
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => document.querySelectorAll('.ng-sheet').forEach((e) => e.remove()));
 // 番号の範囲を変えたら、お願い文の中身も変える
 if (typeof document !== 'undefined') document.addEventListener('change', (e) => {
   const el = e.target; if (!el.dataset || !el.dataset.ng) return;

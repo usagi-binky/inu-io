@@ -979,6 +979,7 @@ svg.tl .tl-name { font-size: 9.5px; }
 .ng-arrow { flex: none; color: var(--mute); font-size: 12px; }
 .ng-text p { margin: 12px 0 0; font-size: 15.5px; line-height: 2; overflow-wrap: anywhere; }
 .ng-mk { background: color-mix(in srgb, var(--btn) 16%, transparent); color: var(--deep); font-weight: 600; border-radius: 5px; padding: 1px 3px; }
+.ng-mk.nb { white-space: nowrap; }
 .ng-mk sup { margin-left: 2px; font-size: 9.5px; font-weight: 400; color: var(--mute); }
 .ng-test { padding: 4px 14px; }
 .ng-row { padding: 12px 0; border-top: 1px solid var(--line); }
