@@ -934,10 +934,9 @@ svg.tl .tl-name { font-size: 9.5px; }
 
 /* ---- 4択ドリル（quiz.js） ---- */
 .qz-fields { display: grid; gap: 10px; margin-top: 10px; }
-.qz-field { display: grid; grid-template-columns: 5.5em 1fr 3.2em; align-items: center; gap: 10px; }
+.qz-field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
 .qz-fname { font-size: 14px; overflow-wrap: anywhere; }
-.qz-field .bar { margin: 0; }
-.qz-frate { text-align: right; }
+.qz-frate { text-align: right; white-space: nowrap; }
 .qz-list { padding: 4px 14px; text-align: left; }
 .qz-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .qz-row:last-child { border-bottom: 0; }

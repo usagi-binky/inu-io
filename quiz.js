@@ -129,7 +129,6 @@ function qzHome(r) {
   const weak = qzWeakQs(r).length;
   const row = ({ s, ok, done: d, rate }) => `<div class="qz-field">
       <div class="qz-fname">${esc(s.title)}</div>
-      ${bar({ auto: ok, ok: 0, weak: d - ok }, s.qs.length)}
       <div class="mute small qz-frate">${rate === null ? 'まだ' : `${ok}/${d}`}</div></div>`;
   const body = `
     <section class="card">
