@@ -931,3 +931,38 @@ svg.tl .tl-name { font-size: 9.5px; }
 .mx-q .katex, .mx-res .katex, .rd-opt .katex { font-size: 1.05em; }
 /* キーの中に数式があるときは、下線が数式の下の文字（lim の x→∞ など）に重ならないよう、かたまりで囲む */
 .mx-key:has(.katex) { display: inline-block; padding: 3px 5px; line-height: 1.3; vertical-align: middle; }
+
+/* ---- 4択ドリル（quiz.js） ---- */
+.qz-fields { display: grid; gap: 10px; margin-top: 10px; }
+.qz-field { display: grid; grid-template-columns: 5.5em 1fr 3.2em; align-items: center; gap: 10px; }
+.qz-fname { font-size: 14px; overflow-wrap: anywhere; }
+.qz-field .bar { margin: 0; }
+.qz-frate { text-align: right; }
+.qz-list { padding: 4px 14px; text-align: left; }
+.qz-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.qz-row:last-child { border-bottom: 0; }
+.qz-head { display: flex; gap: 8px; align-items: flex-start; }
+.qz-no { flex: none; min-width: 1.4em; font-weight: 700; font-size: 13px; color: var(--mute); line-height: 1.7; }
+.qz-no.ok { color: var(--ok); font-size: 15px; }
+.qz-no.ng { color: var(--weak); font-size: 15px; }
+.qz-stem { flex: 1; line-height: 1.7; overflow-wrap: anywhere; }
+.qz-head .badge { flex: none; margin-top: 2px; }
+.qz-opts { margin: 8px 0 0 calc(1.4em + 8px); gap: 6px; }
+.qz-pill { font-size: 13.5px; }
+.qz-pill:disabled { cursor: default; opacity: 1; }
+.qz-pill.right { border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--panel)); color: var(--text); font-weight: 600; box-shadow: none; }
+.qz-pill.miss { border: 2px dashed var(--weak); background: color-mix(in srgb, var(--weak) 24%, var(--panel)); color: var(--text); box-shadow: none; }
+.qz-pill.dim { opacity: .55; }
+.qz-you { margin: 8px 0 0 calc(1.4em + 8px); color: var(--deep); font-weight: 700; }
+.qz-exp { margin: 6px 0 0 calc(1.4em + 8px); }
+.qz-exp summary { cursor: pointer; }
+.qz-exp > div { margin-top: 4px; padding: 8px 10px; border-radius: 12px; background: var(--panel2); line-height: 1.7; }
+.qz-ans { text-align: left; padding: 14px 16px; }
+.qz-line { display: flex; flex-wrap: wrap; gap: 6px; min-height: 44px; align-items: center; margin-top: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.qz-pool { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.qz-w { font: inherit; font-size: 15.5px; padding: 7px 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; line-height: 1.4; }
+.qz-w.ghost { border-style: dashed; background: transparent; color: var(--mute); opacity: .55; cursor: default; }
+.qz-w.right { border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--panel)); cursor: default; }
+.qz-w.miss { border: 2px dashed var(--weak); background: color-mix(in srgb, var(--weak) 24%, var(--panel)); cursor: default; }
+.qz-sent { font-weight: 700; color: var(--deep); line-height: 1.6; margin-top: 2px; overflow-wrap: anywhere; }
+.qz-sep { border-top: 1px solid var(--line); margin: 12px 0 10px; }

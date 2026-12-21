@@ -12,12 +12,12 @@
 
 const RD_TYPES = ['choice', 'multi', 'short', 'tf', 'order']; // order=並べ替え（items を正しい順に書く。表示のときにシャッフルする）
 /* 読解の kind。「英文読解」は、本文を読む → 頭でイメージ → 自分の言葉で書く → 模範と比べる、の段落ごとの教材（type は 'para'） */
-const rdIsRead = (x) => !!x && ['読解', '英文読解', '英作文', '並べ替え', '単位ラボ', '数学キー'].includes(rdClip(x.kind, 20));
+const rdIsRead = (x) => !!x && ['読解', '英文読解', '英作文', '並べ替え', '単位ラボ', '数学キー', '4択'].includes(rdClip(x.kind, 20));
 /* 「単位ラボ」は、物理の単位の隠し教材（unit.js）。問題は unit.js の中の自作のものだけで、JSON は出すための合図 */
 /* 「英作文」は、英文読解と同じ形のデータ（text=英文、model=和訳）で、和訳を見て自分で英文を書き、本物の英文と比べる（r.write） */
 const rdUnit = (r) => (r.eng && !r.write ? '段落' : '問');
-const rdKindName = (r) => (r.mkey ? '数学キー' : r.unit ? '単位ラボ' : r.write ? '英作文' : r.eng ? '英文読解' : r.order ? '並べ替え' : '読解');
-const rdWorkName = (r) => (r.mkey || r.unit ? '分野' : r.write ? '長文' : r.eng ? '長文' : '作品');
+const rdKindName = (r) => (r.quiz ? '4択ドリル' : r.mkey ? '数学キー' : r.unit ? '単位ラボ' : r.write ? '英作文' : r.eng ? '英文読解' : r.order ? '並べ替え' : '読解');
+const rdWorkName = (r) => (r.quiz || r.mkey || r.unit ? '分野' : r.write ? '長文' : r.eng ? '長文' : '作品');
 const rdReads = () => (state.reads = Array.isArray(state.reads) ? state.reads : []);
 const rdFind = (id) => rdReads().find((r) => r.id === id);
 const rdHash = (s) => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
@@ -62,6 +62,7 @@ function readsFromJson(mats) {
   return (Array.isArray(mats) ? mats : []).filter(rdIsRead).slice(0, 10).map((x, i) => {
     if (rdClip(x.kind, 20) === '単位ラボ') return ulFromJson(x);
     if (rdClip(x.kind, 20) === '数学キー') return mxFromJson(x);
+    if (rdClip(x.kind, 20) === '4択') return qzFromJson(x, i); // quiz.js
     if (['英文読解', '英作文'].includes(rdClip(x.kind, 20))) return engFromJson(x, i);
     const used = new Set();
     const works = new Map();
@@ -114,7 +115,7 @@ function readsAdd(list) {
     const ex = rdReads().find((x) => x.name.trim() === r.name.trim());
     if (ex) {
       const ids = new Set(r.sets.flatMap((s) => s.qs.map((q) => q.id)));
-      ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write; ex.order = !!r.order; ex.unit = !!r.unit; ex.mkey = !!r.mkey;
+      ex.sets = r.sets; ex.eng = !!r.eng; ex.write = !!r.write; ex.order = !!r.order; ex.unit = !!r.unit; ex.mkey = !!r.mkey; ex.quiz = !!r.quiz;
       ex.res = Object.fromEntries(Object.entries(ex.res || {}).filter(([k]) => ids.has(k)));
       updated++;
     } else { rdReads().push(r); added++; }
@@ -153,7 +154,7 @@ function readsSection() {
 function readsPreview(list) {
   return list.map((r) => `<div class="ai-mat"><div class="mat-name">${esc(r.name)}</div>
     <div class="mute small">${rdKindName(r)} ・ ${readTotal(r)}${rdUnit(r)} ・ ${r.sets.length}${rdWorkName(r)}${rdReads().some((x) => x.name.trim() === r.name.trim()) ? ' ・ 同じ名前の読解教材を上書き（解いた記録は残る）' : ''}</div>
-    <details><summary class="mute small">${r.mkey || r.unit ? '分野を見る' : '作品とページを見る'}</summary><div class="ai-toc">${r.sets.map((s) => `<div>・${esc(s.title)} ${esc(s.pages)} （${s.qs.length}問）</div>`).join('')}</div></details></div>`).join('');
+    <details><summary class="mute small">${r.quiz || r.mkey || r.unit ? '分野を見る' : '作品とページを見る'}</summary><div class="ai-toc">${r.sets.map((s) => `<div>・${esc(s.title)} ${esc(s.pages)} （${s.qs.length}問）</div>`).join('')}</div></details></div>`).join('');
 }
 
 /* ---------- 読解教材のトップ ---------- */
@@ -190,8 +191,9 @@ function rdScope(r, qs, k) {
 function readView(p) {
   const r = rdFind(p[1]);
   if (!r) return go('/mats');
-  if (!p[2]) return readHome(r);
+  if (!p[2]) return r.quiz ? qzHome(r) : readHome(r);
   const key = p.slice(1).join('/');
+  if (p[2] === 'weak' && (!rdRun || rdRun.key !== key)) return go(`/read/${r.id}`); // 4択ドリルの「苦手な分野から」は、教材ページから始める
   if (!rdRun || rdRun.key !== key) return readSetup(r, p, key);
   return readRun(r);
 }
@@ -222,9 +224,9 @@ function readSetup(r, p, key) {
       <div class="chips" style="margin-top:8px">${ranges.map(([k, label]) => chip('range', k, `${label} ${rdScope(r, all, k).length}`)).join('')}</div>
       <div class="panel-title" style="font-size:15px;margin-top:14px">並び順</div>
       <div class="chips" style="margin-top:8px">${chip('order', 'seq', '順番')}${chip('order', 'random', 'ランダム')}</div>
-      <div class="panel-title" style="font-size:15px;margin-top:14px">続けて解く数</div>
+      <div class="panel-title" style="font-size:15px;margin-top:14px">${r.quiz ? '解く数' : '続けて解く数'}</div>
       <div class="chips" style="margin-top:8px">${RD_COUNTS.map((v) => chip('count', v, v === 'all' ? '全部' : `${v}${unit}`)).join('')}</div>
-      <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。${r.mkey ? '「順番」は、やさしい順（基本 → 標準 → 応用）です。分野をしぼると、その分野の中でやさしい順です。' : r.unit ? '「順番」は、分野ごとに入っている順です。' : '「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。'}${n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
+      <p class="mute small" style="margin:10px 0 0">「続き」は、まだ解いていない${unit === '問' ? '問題' : unit}と、前回間違えた${unit === '問' ? '問題' : unit}です。${r.quiz ? `「順番」は、入れた順です。4択は${QZ_SCREEN}問ずつまとめて答え合わせ、並べ替えはそのあとに1問ずつ出ます。${n ? `${Math.min(n, size || n)}問を解きます。` : ''}` : r.mkey ? '「順番」は、やさしい順（基本 → 標準 → 応用）です。分野をしぼると、その分野の中でやさしい順です。' : r.unit ? '「順番」は、分野ごとに入っている順です。' : '「順番」は、教科書のページ・行の順（並べ替えと英文読解は、書いた順）です。'}${r.quiz ? '' : n ? (rounds > 1 ? `${n}${unit}を${size}${unit}ずつ、${rounds}回に分けます。1回ごとに結果が出て、続きに進めます。` : `${n}${unit}を続けて解きます。`) : ''}</p>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="rd-start" ${n ? '' : 'disabled'}>${n ? '始める' : u.range === 'next' ? '解くものはおしまいです' : '対象がありません'}</button></div>
     </section>`;
   render({ title: r.name, back: `/read/${r.id}`, body });
@@ -246,6 +248,8 @@ function readRun(r) {
   if (q.type === 'order') return readOrder(r);
   if (q.type === 'unit') return ulRun(r);
   if (q.type === 'mkey') return mxRun(r);
+  if (q.type === 'qz4') return qzBatch(r);
+  if (q.type === 'qzord') return qzOrder(r);
   if (!run.opts) run.opts = rdOpts(q);
   const done = run.stage === 'done';
   const pct = (run.i / run.qs.length) * 100;
@@ -489,7 +493,7 @@ function rdMiss(r, run, ng) {
   if (!ng.length) return '';
   const qOf = (id) => run.qs.find((q) => q.id === id);
   return `<section class="card"><div class="panel-title" style="font-size:15px">間違えた問題</div>
-      ${ng.map((x) => { const q = qOf(x.id), para = q.type === 'para', memo = ((r.res || {})[x.id] || {}).memo; return `<div class="rd-miss"><div class="mute small">${esc(q.work)} ・ ${esc(q.ref)}</div><div>${esc(para && q.q.length > 80 ? `${q.q.slice(0, 80)}…` : q.q)}</div><div class="small" style="margin-top:4px">${para ? '模範' : '正解'}：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div>${memo ? `<div class="small" style="margin-top:4px">メモ：${esc(memo)}</div>` : ''}</div>`; }).join('')}</section>`;
+      ${ng.map((x) => { const q = qOf(x.id), para = q.type === 'para', memo = ((r.res || {})[x.id] || {}).memo; return `<div class="rd-miss"><div class="mute small">${[q.work, q.ref].filter(Boolean).map(esc).join(' ・ ')}</div><div>${esc(para && q.q.length > 80 ? `${q.q.slice(0, 80)}…` : q.q)}</div><div class="small" style="margin-top:4px">${para ? '模範' : '正解'}：<b style="white-space:pre-line">${esc(q.type === 'multi' ? q.correct.join('、') : q.a)}</b></div>${memo ? `<div class="small" style="margin-top:4px">メモ：${esc(memo)}</div>` : ''}</div>`; }).join('')}</section>`;
 }
 
 /* 続けて解く数ぶん解いたときの、途中の結果 */
@@ -512,9 +516,10 @@ function readDone(r) {
   const body = `
     <section class="card empty"><h2>${run.okN} / ${run.qs.length} ${rdUnit(r)} 正解</h2>
       <p>${ng.length ? `間違い ${ng.length}${rdUnit(r)}は、下から続けてやり直せます。` : 'ぜんぶ正解でした。'}</p>
+      ${r.quiz ? qzDoneNote(run) : ''}
       <div class="row center">${ng.length ? '<button class="btn primary" data-act="rd-retry">間違いをやり直す</button>' : ''}<a class="btn" href="#/read/${r.id}">教材に戻る</a></div></section>
     ${rdMiss(r, run, ng)}`;
-  render({ title: r.mkey ? '問題文のキーの結果' : r.unit ? '単位ラボの結果' : '読解の結果', back: `/read/${r.id}`, body });
+  render({ title: r.quiz ? '4択ドリルの結果' : r.mkey ? '問題文のキーの結果' : r.unit ? '単位ラボの結果' : '読解の結果', back: `/read/${r.id}`, body });
 }
 
 function rdRecord(ok, picked, extra) {
@@ -596,7 +601,8 @@ const readActs = {
     if (!qs.length) return;
     if (u.order === 'random') qs = rdShuffle(qs);
     else if (r.mkey) qs = mxSortLv(qs); // 数学キーは、分野をまたいでやさしい順
-    rdRun = { key: u.key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, bn: u.count === 'all' ? 0 : u.count, bs: 0, bLog: 0 };
+    if (r.quiz) qs = qzSortRun(u.count === 'all' ? qs : qs.slice(0, u.count)); // 4択ドリルは、解く数だけ出す（4択を先にまとめる）
+    rdRun = { key: u.key, rid: r.id, qs, i: 0, stage: 'ask', okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, bn: u.count === 'all' || r.quiz ? 0 : u.count, bs: 0, bLog: 0 };
     window.scrollTo(0, 0);
     readRun(r);
   },
@@ -641,7 +647,7 @@ const readActs = {
     const ids = new Set(run.log.filter((x) => !x.ok).map((x) => x.id));
     const qs = run.qs.filter((q) => ids.has(q.id));
     if (!qs.length) return;
-    rdRun = { ...run, qs, i: 0, bn: 0, bs: 0, bLog: 0, stage: 'ask', rd: false, perm: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
+    rdRun = { ...run, qs, i: 0, bn: 0, bs: 0, bLog: 0, stage: 'ask', rd: false, perm: null, bt: null, qp: null, okN: 0, log: [], opts: null, sel: [], typed: '', lastOk: null, picked: undefined };
     window.scrollTo(0, 0);
     readRun(rdFind(run.rid));
   },
